@@ -10,7 +10,7 @@ namespace Periapsis.Data.Parts;
 public sealed record PartInfoRow(string Label, string Value);
 
 /// <summary>Plan 1471: a part's info as the hover card draws it: the title, where the part comes from, and the rows in order.</summary>
-public sealed record PartInfoCard(string Title, string? Origin, IReadOnlyList<PartInfoRow> Rows);
+public sealed record PartInfoCard(string Title, string? Origin, IReadOnlyList<PartInfoRow> Rows, string? Description = null);
 
 /// <summary>
 /// Plan 554: the info lines a catalogue tile shows on hover, read from the part's config alone (the editor has no
@@ -35,7 +35,7 @@ public static class PartInfoLines
     /// The card of a part. <paramref name="costText"/> replaces the plain cost (the funds line of a career game, written "Cost 500 (dry 316)"); its leading
     /// "Cost" label is split off so the row reads like the others.
     /// </summary>
-    public static PartInfoCard Card(PartDefinition part, string title, string? costText = null)
+    public static PartInfoCard Card(PartDefinition part, string title, string? costText = null, string? description = null)
     {
         var rows = new List<PartInfoRow>();
         var node = part.SourceNode;
@@ -69,7 +69,7 @@ public static class PartInfoLines
         foreach (var module in node.Nodes.Where(n => n.Name == "MODULE"))
             AddModule(rows, module, node);
         var origin = part.Origin == Periapsis.Data.Content.ModOrigin.StockLabel ? T("#PERI_pi_origin_stock") : part.Origin;
-        return new PartInfoCard(title, origin, rows);
+        return new PartInfoCard(title, origin, rows, string.IsNullOrWhiteSpace(description) ? null : description);
     }
 
     /// <summary>The lines as one block of text.</summary>

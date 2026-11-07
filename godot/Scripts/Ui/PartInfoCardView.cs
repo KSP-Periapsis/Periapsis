@@ -42,6 +42,18 @@ public static class PartInfoCardView
             root.AddChild(origin);
         }
 
+        if (!string.IsNullOrWhiteSpace(card.Description))
+        {
+            // Plan 1517: the part's description under the title, as the original's part tooltip shows it.
+            var description = UiKit.Text(card.Description, UiTheme.FontChip);
+            description.Name = "Description";
+            description.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            description.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            description.CustomMinimumSize = new Vector2(UiTheme.Px(Width), 0);
+            root.AddChild(Rule());
+            root.AddChild(description);
+        }
+
         if (card.Rows.Count > 0)
         {
             root.AddChild(Rule());
@@ -73,6 +85,8 @@ public static class PartInfoCardView
         var lines = new List<string> { card.Title };
         if (!string.IsNullOrWhiteSpace(card.Origin))
             lines.Add(card.Origin);
+        if (!string.IsNullOrWhiteSpace(card.Description))
+            lines.Add(card.Description);
         foreach (var row in card.Rows)
             lines.Add(row.Label.Length == 0 ? row.Value : row.Label + " " + row.Value);
         if (notes is not null)

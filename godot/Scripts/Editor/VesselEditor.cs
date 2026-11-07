@@ -550,6 +550,7 @@ public sealed partial class VesselEditor : Node
         // Plan 1483: the building's part limit, like the pad's mass limit, stops the launch (FacilityLimitRules.Violations), never a placement; the count shows in the danger colour while over.
         _placement.Refused += Note;
         _placement.ReRootClicked += id => ReRootOn(id);
+        _placement.RootPlaced += FrameRootPart;
         AddChild(_placement);
         _gizmo = new EditorGizmo(_scene, () => _draft);
         _gizmo.Changed += OnDraftChanged;
@@ -632,7 +633,8 @@ public sealed partial class VesselEditor : Node
         _ui.AddChild(_toolStrip);
         _partWindows = new EditorPartWindows(() => _draft, _models.Definition, DisplayName, _localization) { CostLine = EntryCostLine, Servos = () => Servos, Inventory = InventoryContext };
         _partWindows.InventoryRefused += why => Note("Inventory: " + why);
-        _cataloguePanel.IsStorableItem = part => ItemCatalogue.Get(part.Name) is { IsStorable: true };
+        _cataloguePanel.Description = part => PartNameResolver.ResolveDescription(part, _localization);
+        _cataloguePanel.IsStorableItem =part => ItemCatalogue.Get(part.Name) is { IsStorable: true };
         _partWindows.ServoChanged += _ => OnServoChanged();
         _partWindows.FairingBuildRequested += id =>
         {
@@ -842,6 +844,16 @@ public sealed partial class VesselEditor : Node
         _ui.Visible = false;
         _modal.Visible = false;
         ProcessMode = ProcessModeEnum.Disabled;
+    }
+
+    /// <summary>Plan 1517: the first part was placed: the orbit target goes to the middle of its box and the camera to the distance that makes it fill a sensible share of the view (<see cref="EditorRootFraming"/>).</summary>
+    public void FrameRootPart()
+    {
+        if (_scene.CraftBounds() is not { } box)
+            return;
+        var camera = _scene.Camera;
+        camera.CentreOn(box.GetCenter());
+        camera.Distance = EditorRootFraming.Distance(box.Size.Length() * 0.5, camera.Fov);
     }
 
     /// <summary>Points the camera at the middle of the draft (the origin when empty).</summary>

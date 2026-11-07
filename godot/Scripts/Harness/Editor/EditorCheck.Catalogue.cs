@@ -279,6 +279,16 @@ public sealed partial class EditorCheck
         {
             // The first part of an empty draft is the root: it is placed at once, as a click on the old list did.
             Check(Editor.Draft.Entries.Count == 1 && Editor.Draft.Entries[0].PartName == (string?)_report["clickedTile"], "a click on a tile in an empty draft must place that part as the root");
+            // Plan 1517: placing the root frames the camera on it: the target is the middle of its box, the distance the framing distance of the box's half-diagonal.
+            if (Editor.Scene.CraftBounds() is { } rootBox)
+            {
+                var expected = Math.Clamp(Periapsis.Data.Scene.EditorRootFraming.Distance(rootBox.Size.Length() * 0.5, Editor.Scene.Camera.Fov), Editor.Scene.Camera.DistanceLimits.Min, Editor.Scene.Camera.DistanceLimits.Max);
+                _report["rootFraming"] = new Dictionary<string, object?> { ["boxSize"] = new[] { rootBox.Size.X, rootBox.Size.Y, rootBox.Size.Z }, ["expectedDistance"] = Math.Round(expected, 3), ["distance"] = Math.Round(Editor.Scene.Camera.Distance, 3), ["targetToCentre"] = Math.Round(Editor.Scene.Camera.Target.DistanceTo(rootBox.GetCenter()), 3) };
+                Check(Math.Abs(Editor.Scene.Camera.Distance - expected) < 0.01, "placing the root must set the camera distance from the part's bounds");
+                Check(Editor.Scene.Camera.Target.DistanceTo(rootBox.GetCenter()) < 0.05, "placing the root must put the orbit target at the part's centre");
+            }
+            else
+                Check(false, "the placed root must have bounds");
             var name = Editor.Catalogue.ListedPartNames[1];
             _report["clickedTileInHand"] = name;
             FlowCheckInput.Click(View, Editor.Catalogue.ButtonFor(name)!.GetGlobalRect().GetCenter());
@@ -308,6 +318,11 @@ public sealed partial class EditorCheck
             var button = Editor.Catalogue.ButtonFor(Editor.Catalogue.ListedPartNames[0])!;
             _report["hoverTooltip"] = button.TooltipText;
             Check(button.TooltipText.Contains("Crash tolerance") && button.TooltipText.Contains("Mass "), "a tile's tooltip must list mass and crash tolerance");
+            // Plan 1517: the tooltip carries the part's localised description.
+            if (_catalogue.TryGet(Editor.Catalogue.ListedPartNames[0], out var described) && Editor.Catalogue.Description?.Invoke(described) is { Length: > 0 } text)
+                Check(button.TooltipText.Contains(text), "a tile's tooltip must include the part's description: " + text);
+            else
+                Check(false, "the first engine part must have a resolvable description");
             FlowCheckInput.Motion(View, button.GetGlobalRect().GetCenter());
         });
         Add(() => _stepSeconds > 0.3);

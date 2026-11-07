@@ -128,6 +128,9 @@ public sealed partial class EditorPlacementController : Node
     /// <summary>Raised after the draft changed (a part placed, picked off, restored or deleted).</summary>
     public event Action? DraftChanged;
 
+    /// <summary>Plan 1517: raised after the first (root) part was placed, drawn and the draft reported changed (the editor frames the camera on it).</summary>
+    public event Action? RootPlaced;
+
     /// <summary>Plan 393: raised with the entry id of the part a click chose while the Re-root tool is active (the editor re-roots the craft on it).</summary>
     public event Action<string>? ReRootClicked;
 
@@ -200,6 +203,7 @@ public sealed partial class EditorPlacementController : Node
         {
             draft.PlaceRoot(part.Name);
             Changed();
+            RootPlaced?.Invoke();
             // Plan 485: a fairing base placed as the root goes straight into its build mode, as one placed on the craft does.
             if (FairingBuild.IsFairingBase(part) && draft.RootEntryId is { } rootId)
                 BeginFairingBuild(rootId);

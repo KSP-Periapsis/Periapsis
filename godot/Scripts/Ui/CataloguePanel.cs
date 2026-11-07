@@ -771,7 +771,7 @@ public sealed partial class CataloguePanel : Control
         };
         // Plan 554: the tooltip is the part's info (mass, size, crash tolerance, temperature limits, modules); the lock words follow the title.
         // Plan 1471: drawn as a card (title, mod, rows, notes); TooltipText keeps the same facts as plain text, which is what makes the engine ask for the card.
-        var card = PartInfoLines.Card(part, _displayName(part), _costLine?.Invoke(part));
+        var card = PartInfoLines.Card(part, _displayName(part), _costLine?.Invoke(part), Description?.Invoke(part));
         if (partLock?.Words is { Length: > 0 } lockWords)
             notes.Add(new PartInfoCardView.Note(lockWords, UiTheme.Warning));
         button.AddChild(stack);
@@ -820,6 +820,9 @@ public sealed partial class CataloguePanel : Control
         _tilePictures[part.Name] = picture;
         return button;
     }
+
+    /// <summary>Plan 1517: a part's localised description for the tile's hover card (set by the editor); null or unset shows none.</summary>
+    public Func<PartDefinition, string?>? Description { get; set; }
 
     /// <summary>Plan 486: the label ("Test for #7") of a part an accepted contract asks to test, or null; set by the editor.</summary>
     public Func<PartDefinition, string?>? ContractTest { get; set; }

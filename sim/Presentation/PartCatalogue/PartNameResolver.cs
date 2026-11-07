@@ -69,4 +69,27 @@ public static class PartNameResolver
         // Rule 3 — type id (covers no title, or a #autoLOC key the dictionary did not resolve).
         return part.Name;
     }
+
+    /// <summary>
+    /// Plan 1517: the part's config <c>description</c>, localised as the title is (a key the dictionary resolves, or a literal text); null when the part has none
+    /// or the key does not resolve (a key is never shown as text).
+    /// </summary>
+    public static string? ResolveDescription(PartDefinition part, LocalizationDictionary? localization = null, string? language = null)
+    {
+        if (part is null)
+            throw new ArgumentNullException(nameof(part));
+        language ??= DefaultLanguage;
+        var values = part.SourceNode.GetValues("description");
+        var raw = values.Count > 0 ? values[0]?.Trim() : null;
+        if (string.IsNullOrEmpty(raw))
+            return null;
+        if (raw[0] == '#')
+        {
+            if (localization is null || !LocalizationDictionary.IsAutoLocReference(raw) || !localization.KeyExists(language, raw))
+                return null;
+            raw = localization.Resolve(language, raw)?.Trim();
+            return string.IsNullOrEmpty(raw) ? null : raw;
+        }
+        return raw;
+    }
 }
