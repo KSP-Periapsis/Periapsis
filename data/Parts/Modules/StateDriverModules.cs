@@ -52,7 +52,9 @@ public static class StateDriverModules
     internal static string? Renderers(ConfigNode module, string singularKey)
     {
         var raw = new List<string>();
-        foreach (var key in new[] { singularKey, singularKey + "s" })
+        // Plan 1530: SystemHeat's colour animator names the same filter `includedTransformList` / `excludedTransformList` (the Near Future nuclear fuel containers'
+        // `WasteLights,WasteLightsGlow`); with it unread, the colour filtered nothing and made the whole container, its hull too, an additive black surface: drawn black.
+        foreach (var key in new[] { singularKey, singularKey + "s", singularKey.Replace("Renderer", "TransformList", StringComparison.Ordinal) })
             if (Text(module, key) is { } text)
                 raw.AddRange(text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         return raw.Count == 0 ? null : string.Join(",", raw);

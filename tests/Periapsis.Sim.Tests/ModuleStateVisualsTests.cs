@@ -134,6 +134,40 @@ public class ModuleStateVisualsTests
         Assert.Equal("ServiceBay", spec.Colour.ExcludedRenderer);
     }
 
+    private const string TransformListPartText = """
+        PART
+        {
+            name = test.heatlist
+            title = Test transform list
+            category = Utility
+            mass = 0.1
+            MODULE
+            {
+                name = ModuleSystemHeatColorAnimator
+                moduleID = wasteColor
+                includedTransformList = WasteLights,WasteLightsGlow
+                shaderProperty = _TintColor
+                redCurve
+                {
+                    key = 0 0
+                    key = 1 1
+                }
+            }
+        }
+        """;
+
+    /// <summary>
+    /// Plan 1530: SystemHeat's colour animator names its filter <c>includedTransformList</c>. Unread, the colour filtered nothing and the Near Future nuclear fuel containers' hull became an
+    /// additive black surface (drawn pure black in the catalogue).
+    /// </summary>
+    [Fact]
+    public void A_heat_colour_animators_included_transform_list_filters_the_surfaces_it_colours()
+    {
+        var part = PartCatalogue.FromText(TransformListPartText).ByName["test_heatlist"];
+        var spec = Assert.Single(PartGlowData.Parse(part));
+        Assert.Equal("WasteLights,WasteLightsGlow", spec.Colour!.IncludedRenderer);
+    }
+
     [Fact]
     public void Rcs_emissive_drives_the_nozzle_meshes_from_the_blocks_thrust_scalar_with_the_alpha_as_a_grey()
     {
