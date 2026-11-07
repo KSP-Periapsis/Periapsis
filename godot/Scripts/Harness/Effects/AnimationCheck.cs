@@ -206,7 +206,8 @@ public sealed partial class AnimationCheck
     private int _lightSamplesOn, _lightSamplesOff, _lightMismatch;
     private readonly Dictionary<int, double> _fullSince = new();
     private double _sunErrorFinal = double.NaN, _sunErrorMax = double.NaN, _sunFloorFinal = double.NaN, _simFacingGapFinal = double.NaN;
-    private int _sunSamples, _panelCount, _gearCount;
+    private int _sunSamples, _panelCount, _gearCount, _otherDeployCount;
+    private bool _closeShot;
 
     // Chute.
     private readonly HashSet<ParachutePhase> _chutePhasesSeen = new();
@@ -249,6 +250,7 @@ public sealed partial class AnimationCheck
     {
         _gearCount = 0;
         _panelCount = 0;
+        _otherDeployCount = 0;
         for (var i = 0; i < parts.Count && i < _vessel.Deploys.Count; i++)
         {
             if (_vessel.Deploys[i] is { } deploy)
@@ -258,6 +260,8 @@ public sealed partial class AnimationCheck
                     _gearCount++;
                 if (deploy.TracksSun)
                     _panelCount++;
+                else if (!deploy.Spec.IsWheelDeployment)
+                    _otherDeployCount++;   // plan 1542: an antenna, a radiator or a boom that does not track the sun
                 var end = fraction < 1e-9 ? 0 : fraction > 1.0 - 1e-9 ? 1 : -1;
                 if (end >= 0)
                     CompareEnd(i, deploy, end);
@@ -295,7 +299,10 @@ public sealed partial class AnimationCheck
             stats.MaxPosition = Math.Max(stats.MaxPosition, (position - new Vector3(expected.Position.X, expected.Position.Y, expected.Position.Z)).Length());
             stats.MaxScale = Math.Max(stats.MaxScale, (scale - new Vector3(expected.Scale.X, expected.Scale.Y, expected.Scale.Z)).Length());
             var q = new Quaternion(expected.Rotation.X, expected.Rotation.Y, expected.Rotation.Z, expected.Rotation.W);
-            stats.MaxRotationDegrees = Math.Max(stats.MaxRotationDegrees, 2.0 * Math.Acos(Math.Clamp(Math.Abs(rotation.Dot(q)), 0.0, 1.0)) * 180.0 / Math.PI);
+            // The angle of the relative rotation from its vector part: acos of a dot near 1 turns a 1e-8 rounding into 0.02 degrees.
+            var relative = rotation.Normalized() * q.Normalized().Inverse();
+            var rotationError = 2.0 * Math.Atan2(new Vector3(relative.X, relative.Y, relative.Z).Length(), Math.Abs(relative.W)) * 180.0 / Math.PI;
+            stats.MaxRotationDegrees = Math.Max(stats.MaxRotationDegrees, rotationError);
             stats.Poses[(index, target.Path)] = (position, rotation);
             stats.Samples++;
         }
@@ -306,6 +313,7 @@ public sealed partial class AnimationCheck
         var duration = clip.Duration;
         var time = atClipEnd ? duration : 0.0;
         double? px = null, py = null, pz = null, rx = null, ry = null, rz = null, rw = null, sx = null, sy = null, sz = null;
+        double? ex = null, ey = null, ez = null;
         foreach (var curve in clip.Curves)
         {
             if (curve.Kind != AnimationCurveKind.Transform || curve.Keys.Count == 0 || curve.TargetPath != path)
@@ -320,12 +328,22 @@ public sealed partial class AnimationCheck
                 case ClipPose.LocalRotationY: ry = value; break;
                 case ClipPose.LocalRotationZ: rz = value; break;
                 case ClipPose.LocalRotationW: rw = value; break;
+                case ClipPose.LocalEulerX: ex = value; break;
+                case ClipPose.LocalEulerY: ey = value; break;
+                case ClipPose.LocalEulerZ: ez = value; break;
                 case ClipPose.LocalScaleX: sx = value; break;
                 case ClipPose.LocalScaleY: sy = value; break;
                 case ClipPose.LocalScaleZ: sz = value; break;
             }
         }
         var q = new Quaternion(rx ?? rest.Rotation.X, ry ?? rest.Rotation.Y, rz ?? rest.Rotation.Z, rw ?? rest.Rotation.W).Normalized();
+        if (rx is null && ry is null && rz is null && rw is null && (ex is not null || ey is not null || ez is not null))
+        {
+            // Plan 1542: Euler channels (degrees); an axis the clip does not drive keeps the rest angle.
+            var (restX, restY, restZ) = ClipPose.ToEulerDegrees(rest.Rotation);
+            var e = ClipPose.FromEulerDegrees(ex ?? restX, ey ?? restY, ez ?? restZ);
+            q = new Quaternion((float)e.X, (float)e.Y, (float)e.Z, (float)e.W);
+        }
         return new ClipTransformPose(
             new SimVec3(px ?? rest.Position.X, py ?? rest.Position.Y, pz ?? rest.Position.Z),
             new Periapsis.Sim.Math.Quat(q.X, q.Y, q.Z, q.W),
@@ -614,7 +632,7 @@ public sealed partial class AnimationCheck
         }
         var moved = Movement();
         var bothEnds = _retractedStats.Samples > 0 && _extendedStats.Samples > 0;
-        var endsOk = (_gearCount > 0 || _panelCount > 0)
+        var endsOk = (_gearCount > 0 || _panelCount > 0 || _otherDeployCount > 0)
             && _extendedStats.Samples > 0 && (_gearCount == 0 || _retractedStats.Samples > 0)
             && Math.Max(_retractedStats.MaxPosition, _extendedStats.MaxPosition) < PoseTolerance
             && Math.Max(_retractedStats.MaxScale, _extendedStats.MaxScale) < PoseTolerance
@@ -629,6 +647,7 @@ public sealed partial class AnimationCheck
         {
             gearParts = _gearCount,
             panelParts = _panelCount,
+            otherDeployParts = _otherDeployCount,
             retractedEnd = new { samples = _retractedStats.Samples, maxPositionError = _retractedStats.MaxPosition, maxRotationErrorDegrees = _retractedStats.MaxRotationDegrees, maxScaleError = _retractedStats.MaxScale },
             extendedEnd = new { samples = _extendedStats.Samples, maxPositionError = _extendedStats.MaxPosition, maxRotationErrorDegrees = _extendedStats.MaxRotationDegrees, maxScaleError = _extendedStats.MaxScale },
             extendedPosesOfFirstPart = _extendedStats.Poses.Where(kv => kv.Key.Item1 == _extendedStats.Poses.Keys.Select(k => k.Item1).DefaultIfEmpty(-1).Min())
@@ -893,7 +912,18 @@ public sealed partial class AnimationCheck
             var bodyX = (_vessel.Root.GlobalBasis * GodotFrames.Direction(SimVec3.UnitX)).Normalized();
             var bodyY = (_vessel.Root.GlobalBasis * GodotFrames.Direction(SimVec3.UnitY)).Normalized();
             var bodyZ = (_vessel.Root.GlobalBasis * GodotFrames.Direction(SimVec3.UnitZ)).Normalized();
-            camera.SetFreeView(target + bodyX * 5.0 - bodyY * 1.0 + bodyZ * 1.5, target, bodyY);
+            if (_closeShot)
+            {
+                // An antenna is small: look at it from outside the craft (away from the vessel's origin), 1.2 m off and a little above.
+                var outward = (target - _vessel.Root.GlobalPosition).Normalized();
+                if (outward.LengthSquared() > 0.5)
+                {
+                    camera.SetFreeView(target + outward * 1.2 + bodyY * 0.5, target, bodyY);
+                    return;
+                }
+            }
+            var scale = 1.0;
+            camera.SetFreeView(target + (bodyX * 5.0 - bodyY * 1.0 + bodyZ * 1.5) * scale, target, bodyY);
             return;
         }
         var (distance, rise) = _scenario switch
@@ -934,6 +964,12 @@ public sealed partial class AnimationCheck
                     // One gear (or else one panel) fills the shot.
                     if (nodes.Count == 0 && _vessel.Deploys[i] is { } d && (d.Spec.IsWheelDeployment || d.TracksSun))
                         nodes.AddRange(d.Targets.Select(t => t.Node));
+                    // Plan 1542: a craft with only an antenna, radiator or boom shoots that.
+                    if (nodes.Count == 0 && i == _vessel.PartNodes.Count - 1 && _vessel.Deploys.FirstOrDefault(x => x is not null) is { } any)
+                    {
+                        nodes.AddRange(any.Targets.Select(t => t.Node));
+                        _closeShot = true;
+                    }
                     break;
                 case Harness.ChuteScenario:
                     if (_vessel.Chutes[i] is { } c)

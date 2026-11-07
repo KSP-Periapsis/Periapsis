@@ -50,10 +50,6 @@ are the record. Entries fixed before 2026-10-09 are in git history
 (`git log -S "<title>" -- docs/plans/known-bugs.md`).
 
 
-### HG-20 antenna does not animate on deploy - [reported]
-
-Owner report 2026-11-07: "HG-20 antenna is missing animation on deployment." No stock config or the stock dictionary names "HG-20" (stock dishes are HG-5 and HG-55), so the part is likely from a mod in the owner's game (search the modded copy `KSP-modtest` and its localization for the title). Find its deploy module (`ModuleDeployableAntenna` or a mod's) and why the clip does not play; fix generally.
-
 ### Parachute deploy puffs - [reported, not reproduced]
 
 Owner report 2026-11-05 (night, ocean, low altitude, Mk16 chute opening on a two-pod stack): two hard-edged half-disc "smoke puffs" at a deploy, one among the shroud lines where they converge, one beside the pod. Plan 1491 found no source: no stock chute config has an `EFFECTS` node, no deploy effect exists in the head, and real descents (`chute` with `PERIAPSIS_CHUTE_LOOK=descent`, stock install and the modded copy's ReStock chute, semi and full stage, side and behind, 1 s and 5 s after each) show no emitting particle system and no puff. Needed: the craft file and mod list of that flight (or its save), or the part names of the two pods; then run the same harness on it (`PERIAPSIS_CHUTE_DESCENT=height:speed` for the speed and height, `-craft`). The census in `harness-chute.json` (`particleSystemsAtFullStage`, `chutePartMeshes`) names whatever draws.

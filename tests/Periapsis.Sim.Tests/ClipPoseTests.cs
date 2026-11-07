@@ -47,6 +47,42 @@ public class ClipPoseTests
     }
 
     [Fact]
+    public void SampleAll_euler_channels_turn_the_target_and_an_undriven_axis_keeps_the_rest_angle()
+    {
+        var clip = new AnimationClip("test", new[]
+        {
+            Curve("arm", ClipPose.LocalEulerY, Key(0, 0f), Key(1, -90f)),
+        });
+        var rest = new Dictionary<string, ClipTransformPose>
+        {
+            ["arm"] = new(Vec3.Zero, ClipPose.FromEulerDegrees(0, 0, 30), new Vec3(1, 1, 1)),
+        };
+
+        var end = ClipPose.SampleAll(clip, 1.0, rest, out _)["arm"].Rotation;
+        var (x, y, z) = ClipPose.ToEulerDegrees(end);
+        Assert.Equal(0.0, x, 6);
+        Assert.Equal(-90.0, y, 6);
+        Assert.Equal(30.0, z, 6);
+
+        // A quarter turn about Y alone is the quaternion (0, sin 45, 0, cos 45).
+        var quarter = ClipPose.FromEulerDegrees(0, 90, 0);
+        Assert.Equal(System.Math.Sqrt(0.5), quarter.Y, 9);
+        Assert.Equal(System.Math.Sqrt(0.5), quarter.W, 9);
+    }
+
+    [Fact]
+    public void Euler_degrees_round_trip_off_gimbal_lock()
+    {
+        foreach (var (a, b, c) in new[] { (10.0, 20.0, 30.0), (-40.0, 120.0, -75.0), (80.0, -170.0, 5.0) })
+        {
+            var (x, y, z) = ClipPose.ToEulerDegrees(ClipPose.FromEulerDegrees(a, b, c));
+            Assert.Equal(a, x, 6);
+            Assert.Equal(b, y, 6);
+            Assert.Equal(c, z, 6);
+        }
+    }
+
+    [Fact]
     public void SampleAll_rotation_normalised()
     {
         var clip = new AnimationClip("test", new[]

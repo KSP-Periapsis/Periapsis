@@ -43,6 +43,13 @@ public static class ClipPose
     public const string LocalRotationY = "m_LocalRotation.y";
     public const string LocalRotationZ = "m_LocalRotation.z";
     public const string LocalRotationW = "m_LocalRotation.w";
+    /// <summary>
+    /// A rotation authored as Euler angles in degrees (plan 1542), as a mod's clip stores it instead of the quaternion channels (the
+    /// HG-20 relay's arms turn on these). Unity's order: about Z, then X, then Y.
+    /// </summary>
+    public const string LocalEulerX = "localEulerAnglesRaw.x";
+    public const string LocalEulerY = "localEulerAnglesRaw.y";
+    public const string LocalEulerZ = "localEulerAnglesRaw.z";
     public const string LocalScaleX = "m_LocalScale.x";
     public const string LocalScaleY = "m_LocalScale.y";
     public const string LocalScaleZ = "m_LocalScale.z";
@@ -80,8 +87,11 @@ public static class ClipPose
         var sx = new Dictionary<string, double>(StringComparer.Ordinal);
         var sy = new Dictionary<string, double>(StringComparer.Ordinal);
         var sz = new Dictionary<string, double>(StringComparer.Ordinal);
+        var ex = new Dictionary<string, double>(StringComparer.Ordinal);
+        var ey = new Dictionary<string, double>(StringComparer.Ordinal);
+        var ez = new Dictionary<string, double>(StringComparer.Ordinal);
 
-        var t = SysMath.Max(0.0, clipTime);
+        var t =SysMath.Max(0.0, clipTime);
         var duration = clip.Duration;
         if (duration > 0 && t > duration)
             t = duration;
@@ -108,6 +118,9 @@ public static class ClipPose
                 case LocalRotationY: ry[path] = value; break;
                 case LocalRotationZ: rz[path] = value; break;
                 case LocalRotationW: rw[path] = value; break;
+                case LocalEulerX: ex[path] = value; break;
+                case LocalEulerY: ey[path] = value; break;
+                case LocalEulerZ: ez[path] = value; break;
                 case LocalScaleX: sx[path] = value; break;
                 case LocalScaleY: sy[path] = value; break;
                 case LocalScaleZ: sz[path] = value; break;
@@ -116,7 +129,7 @@ public static class ClipPose
 
         // Collect all target paths.
         var allPaths = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var d in new[] { px, py, pz, rx, ry, rz, rw, sx, sy, sz })
+        foreach (var d in new[] { px, py, pz, rx, ry, rz, rw, sx, sy, sz, ex, ey, ez })
             foreach (var k in d.Keys)
                 allPaths.Add(k);
 
@@ -134,6 +147,16 @@ public static class ClipPose
             var qz = rz.TryGetValue(path, out var rvz) ? rvz : rest.Rotation.Z;
             var qw = rw.TryGetValue(path, out var rvw) ? rvw : rest.Rotation.W;
             var rotation = NormaliseQuat(qx, qy, qz, qw);
+            if (!rx.ContainsKey(path) && !ry.ContainsKey(path) && !rz.ContainsKey(path) && !rw.ContainsKey(path)
+                && (ex.ContainsKey(path) || ey.ContainsKey(path) || ez.ContainsKey(path)))
+            {
+                // An axis the clip does not drive keeps the rest pose's own angle about it.
+                var (restX, restY, restZ) = ToEulerDegrees(rest.Rotation);
+                rotation = FromEulerDegrees(
+                    ex.TryGetValue(path, out var evx) ? evx : restX,
+                    ey.TryGetValue(path, out var evy) ? evy : restY,
+                    ez.TryGetValue(path, out var evz) ? evz : restZ);
+            }
 
             var scale = new Vec3(
                 sx.TryGetValue(path, out var svx) ? svx : rest.Scale.X,
@@ -196,6 +219,40 @@ public static class ClipPose
             keys[i] = Keyframe.Explicit(k.Time, k.Value, inSlope, outSlope);
         }
         return new HermiteCurve(keys);
+    }
+
+    /// <summary>The rotation of Euler angles in degrees in Unity's order (about Z, then X, then Y): <c>qy * qx * qz</c>.</summary>
+    public static Quat FromEulerDegrees(double xDegrees, double yDegrees, double zDegrees)
+    {
+        const double halfRad = SysMath.PI / 360.0;
+        double sx = SysMath.Sin(xDegrees * halfRad), cx = SysMath.Cos(xDegrees * halfRad);
+        double sy = SysMath.Sin(yDegrees * halfRad), cy = SysMath.Cos(yDegrees * halfRad);
+        double sz = SysMath.Sin(zDegrees * halfRad), cz = SysMath.Cos(zDegrees * halfRad);
+        return NormaliseQuat(
+            cy * sx * cz + sy * cx * sz,
+            sy * cx * cz - cy * sx * sz,
+            cy * cx * sz - sy * sx * cz,
+            cy * cx * cz + sy * sx * sz);
+    }
+
+    /// <summary>The Euler angles in degrees (Unity's order) of a rotation; the inverse of <see cref="FromEulerDegrees"/> up to gimbal lock.</summary>
+    public static (double X, double Y, double Z) ToEulerDegrees(Quat q)
+    {
+        const double deg = 180.0 / SysMath.PI;
+        var sinX = SysMath.Clamp(2.0 * (q.W * q.X - q.Y * q.Z), -1.0, 1.0);
+        var x = SysMath.Asin(sinX);
+        double y, z;
+        if (SysMath.Abs(sinX) < 0.99999)
+        {
+            y = SysMath.Atan2(2.0 * (q.X * q.Z + q.W * q.Y), 1.0 - 2.0 * (q.X * q.X + q.Y * q.Y));
+            z = SysMath.Atan2(2.0 * (q.X * q.Y + q.W * q.Z), 1.0 - 2.0 * (q.X * q.X + q.Z * q.Z));
+        }
+        else
+        {
+            y = SysMath.Atan2(-2.0 * (q.X * q.Z - q.W * q.Y), 1.0 - 2.0 * (q.Y * q.Y + q.Z * q.Z));
+            z = 0.0;
+        }
+        return (x * deg, y * deg, z * deg);
     }
 
     private static Quat NormaliseQuat(double x, double y, double z, double w)

@@ -43,6 +43,13 @@ values of word 0. The `m_` prefix is an engine field name, and the `_Name` form 
 are byte-match literals a loader must recognise. `[C]` for the partition; the "component" reading of `2` is
 `[P]`.
 
+**Mod clips (plan 1542).** The counts above are the stock install. A modded copy adds a fourth transform spelling:
+`localEulerAnglesRaw.{x,y,z}`, a rotation as Euler angles in degrees (8 of the modded copy's `.mu` files, none in the stock
+install; the ReStock HG-20 relay turns its arm on them, and a sampler that ignores them leaves the antenna folded when deployed
+[C], measured: the arm's `lower pivot` is 0 degrees at both ends before the change, 0 and -90 about Y after). The reading is
+Unity's `Quaternion.Euler`, rotating about Z, then X, then Y [P]; an axis the clip does not drive keeps the rest pose's own angle.
+`ClipPose.FromEulerDegrees` and `ToEulerDegrees` are the one implementation.
+
 Words 1 and 2 are **`8, 8` on 13,098 of 13,098**. A constant cannot be decoded from the corpus. `[H]`: these are
 the curve's pre- and post-extrapolation modes, and `8` means "hold the end value". That fits every clip sampled
 so far, but nothing here distinguishes it from any other constant.
