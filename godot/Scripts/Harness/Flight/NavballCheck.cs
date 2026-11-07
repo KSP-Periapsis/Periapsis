@@ -160,7 +160,8 @@ public sealed partial class NavballCheck
                 rimSamples.Add(new[] { degrees, scale, edge });
         }
         // Plan 647: the rim arrow of a marker on the back points along its sideways part (screen +y down); none on the face.
-        static bool Near(float? a, double b) => a is { } v && Math.Abs(v - b) < 1e-4;
+        // The angle is compared as a direction: straight left is pi or -pi (Atan2 of a negative zero), the same arrow.
+        static bool Near(float? a, double b) => a is { } v && Math.Abs(Math.Cos(v) - Math.Cos(b)) < 1e-4 && Math.Abs(Math.Sin(v) - Math.Sin(b)) < 1e-4;
         var arrowOk = NavballView.RimArrowAngle(new Sim.Math.Vec3(0, 0, 1)) is null
             && NavballView.RimArrowAngle(new Sim.Math.Vec3(0.1, 0, 0.01)) is null
             && Near(NavballView.RimArrowAngle(new Sim.Math.Vec3(0.5, 0, -0.866)), 0.0)

@@ -7,6 +7,7 @@ using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Save;
 
 namespace Periapsis.GodotHead;
 
@@ -559,7 +560,7 @@ public sealed class PartWindowCheck
     }
 
     private readonly FlightInput _input;
-    private Vector2 _evaPosA, _evaPosB;
+    private Vector2 _evaPosA, _evaPosB, _evaSizeA, _evaSizeB;
     private string _evaCrew = "";
 
     /// <summary>Plan 567: pinned windows belong to their vessel; they hide on EVA and come back, same parts and positions, on boarding.</summary>
@@ -580,6 +581,8 @@ public sealed class PartWindowCheck
             var windows = _hud.Windows!;
             _evaPosA = windows.Find(0, _podId)?.Position ?? Vector2.Zero;
             _evaPosB = windows.Find(0, _engineId)?.Position ?? Vector2.Zero;
+            _evaSizeA = windows.Find(0, _podId)?.Size ?? Vector2.Zero;
+            _evaSizeB = windows.Find(0, _engineId)?.Size ?? Vector2.Zero;
             _evaCrew = _session.World.Vessels[0].Crew?.SelectMany(kv => kv.Value).FirstOrDefault() ?? "";
             // Plan 583: the craft's switches as the player left them.
             _session.BrakeLatched = true;
@@ -612,9 +615,19 @@ public sealed class PartWindowCheck
             var windows = _hud.Windows!;
             var a = windows.Find(0, _podId);
             var b = windows.Find(0, _engineId);
+            // A window the player has placed keeps its place as an anchor to the nearest screen edge (plan 363, DraggablePanel.ApplyAnchor), resolved with the window's size at that
+            // moment: when its content is a row shorter after the trip (344 to 316 px for the engine) the same anchor resolves to another top-left. The place is the same anchor.
+            var view = _picker.GetViewport().GetVisibleRect().Size;
+            static Vector2 Placed(Vector2 position, Vector2 before, Vector2 after, Vector2 view)
+            {
+                var anchor = WindowLayout.AnchorOf(position.X, position.Y, before.X, before.Y, view.X, view.Y);
+                var (x, y) = WindowLayout.Resolve(anchor, after.X, after.Y, view.X, view.Y);
+                return new Vector2((float)x, (float)y);
+            }
             Check("eva: both windows are back, visible, pinned, at their positions",
-                a is { Visible: true, Pinned: true } && b is { Visible: true, Pinned: true } && a.Position.DistanceTo(_evaPosA) < 1 && b.Position.DistanceTo(_evaPosB) < 1,
-                $"count {windows.Windows.Count}; pod {a?.Position} (was {_evaPosA}); engine {b?.Position} (was {_evaPosB})");
+                a is { Visible: true, Pinned: true } && b is { Visible: true, Pinned: true }
+                && a.Position.DistanceTo(Placed(_evaPosA, _evaSizeA, a.Size, view)) < 1 && b.Position.DistanceTo(Placed(_evaPosB, _evaSizeB, b.Size, view)) < 1,
+                $"count {windows.Windows.Count}; pod {a?.Position} size {a?.Size} (was {_evaPosA} size {_evaSizeA}); engine {b?.Position} size {b?.Size} (was {_evaPosB} size {_evaSizeB})");
             return 0;
         }));
     }

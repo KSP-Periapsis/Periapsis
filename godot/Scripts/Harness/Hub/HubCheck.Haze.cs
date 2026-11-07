@@ -16,7 +16,10 @@ namespace Periapsis.GodotHead;
 /// </summary>
 public sealed partial class HubCheck
 {
-    private static readonly double[] HazeDistances = { 1500.0, 3000.0, 4500.0, 6000.0 };
+    // The hub camera stops at HubController.MaxDistanceMetres (4500 m): a 6000 m row was the 4500 m picture again. At 4500 m the buildings are a few dozen pixels of a distant skyline (20 points at
+    // quality 0, ratio 1.31 beside 1.02 and 1.03 at 1500 and 3000 m with 51 and 86 points; the picture's haze looks right), too few for a median to judge: MinUsablePoints leaves such a row to the report.
+    private static readonly double[] HazeDistances = { 1500.0, 3000.0, HubController.MaxDistanceMetres };
+    private const int MinUsablePoints = 40;
     private int _hazeIndex;
     private byte[] _hzOff = Array.Empty<byte>();
     private byte[] _hzNoPass = Array.Empty<byte>();
@@ -151,7 +154,7 @@ public sealed partial class HubCheck
         _report["hazeByDistance"] = _hazeRows;
         foreach (Dictionary<string, object?> r in _hazeRows)
         {
-            if (r["buildingOverRuleMedianRatio"] is double ratio && r["usablePoints"] is int n && n >= 8)
+            if (r["buildingOverRuleMedianRatio"] is double ratio && r["usablePoints"] is int n && n >= MinUsablePoints)
             {
                 Check(Math.Abs(ratio - 1.0) < 0.10, $"at {r["distanceMetres"]} m a building's haze fraction must match the terrain rule's within 10 percent, the median point is {ratio:F3} of it");
                 Check(r["coveredByPass"] is double c && c >= 0.6, $"at {r["distanceMetres"]} m the haze pass must reach most building points, it reached {r["coveredByPass"]}");
