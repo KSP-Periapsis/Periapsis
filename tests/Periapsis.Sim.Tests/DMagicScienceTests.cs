@@ -108,6 +108,40 @@ public class DMagicScienceTests
         Assert.Equal("shutterDeploy", clip);
     }
 
+    private static string BoomText(string extra) => $$"""
+        PART
+        {
+            name = dm.boom
+            title = Boom
+            category = Science
+            mass = 0.1
+            MODULE
+            {
+                name = DMModuleScienceAnimate
+                animationName = magBoom
+                experimentID = magScan
+                endEventGUIName = Retract Magnetometer
+                toggleEventGUIName = Toggle Magnetometer
+                {{extra}}
+            }
+        }
+        """;
+
+    /// <summary>Plan 1548: the boom's config shows only the toggle event; the part still plays back (no A/B cubes needed), by the mod's published rule.</summary>
+    [Fact]
+    public void An_animate_module_that_shows_a_toggle_or_end_event_can_be_retracted_by_hand()
+    {
+        var shown = PartCatalogue.FromText(BoomText("showEndEvent = false\nshowStartEvent = false\nshowToggleEvent = true")).ByName["dm_boom"];
+        Assert.True(Periapsis.Sim.Craft.AnimateGenericDeploy.IsToggleable(shown, null));
+        Assert.Equal("Retract Magnetometer", Periapsis.Sim.Craft.AnimateGenericDeploy.ButtonLabel(shown, atFullTime: true));
+        Assert.Equal("Toggle Magnetometer", Periapsis.Sim.Craft.AnimateGenericDeploy.ActionLabel(shown, "x"));
+        // The mod's defaults: the end event is shown, the toggle is not.
+        Assert.True(Periapsis.Sim.Craft.AnimateGenericDeploy.IsToggleable(PartCatalogue.FromText(BoomText("")).ByName["dm_boom"], null));
+        Assert.False(Periapsis.Sim.Craft.AnimateGenericDeploy.IsToggleable(PartCatalogue.FromText(BoomText("showEndEvent = false")).ByName["dm_boom"], null));
+        Assert.False(Periapsis.Sim.Craft.AnimateGenericDeploy.IsToggleable(PartCatalogue.FromText(BoomText("oneWayAnimation = true")).ByName["dm_boom"], null));
+        Assert.False(Periapsis.Sim.Craft.AnimateGenericDeploy.IsToggleable(PartCatalogue.FromText(BoomText("oneShot = true")).ByName["dm_boom"], null));
+    }
+
     private static string? AnimateGenericDeployClip(PartDefinition part) =>
         Periapsis.Sim.Craft.AnimateGenericDeploy.FindModule(part)?.GetValues("animationName") is { Count: > 0 } v ? v[0] : null;
 
@@ -211,6 +245,29 @@ public class DMagicScienceTests
         Run(gore, 1);
         Assert.Null(gore.RunExperiment(0, sat, 0));
         Assert.Equal("dmRadiometerScan@KerbinInSpaceHigh", gore.ScienceStateOf(0, sat).Module(0).Data!.SubjectId);
+    }
+
+    /// <summary>Plan 1548: the modded copy's magnetometer boom deploys with its experiment and the part window and the action group offer to retract it.</summary>
+    [InstallFact]
+    [Trait("Tier", "Install")]
+    public void Install_the_magnetometer_boom_can_be_retracted_after_it_deployed()
+    {
+        var s = Pad("dmmagBoom", above: true);
+        if (s is null)
+            return;
+        Run(s, 2);
+        var boom = PartOf(s, "dmmagBoom");
+        Assert.Null(s.RunExperiment(0, boom, 0));
+        Run(s, 6);
+        Assert.Equal(Periapsis.Sim.Craft.DeployPhase.Extended, s.World.Vessels[0].DeployStates![boom].Phase);
+        var toggle = Assert.Single(s.GetAvailableActions(0, boom), a => a.ActionId == DemoFreePlaySession.ActionToggleAnimation);
+        Assert.Equal("Retract Magnetometer", toggle.Label);
+        Assert.True(toggle.Enabled);
+        Assert.Null(s.ExecuteAction(0, boom, DemoFreePlaySession.ActionToggleAnimation));
+        Assert.Equal(Periapsis.Sim.Craft.DeployPhase.Retracting, s.World.Vessels[0].DeployStates![boom].Phase);
+        Run(s, 6);
+        Assert.Equal(Periapsis.Sim.Craft.DeployPhase.Retracted, s.World.Vessels[0].DeployStates![boom].Phase);
+        Assert.Equal("Deploy Magnetometer", Assert.Single(s.GetAvailableActions(0, boom), a => a.ActionId == DemoFreePlaySession.ActionToggleAnimation).Label);
     }
 
     /// <summary>The recon scope counts five times the body's space threshold as "in space low": a place that is in space high for any other experiment.</summary>

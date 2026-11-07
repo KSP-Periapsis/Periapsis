@@ -33,6 +33,7 @@ public static class HarnessDefaults
         ["variants"] = new(KerbalX, null),
         ["heat"] = new(KerbalX, null),
         ["glow"] = new(KerbalX, null),
+        ["map-plume"] = new(KerbalX, null),
         ["sound"] = new(KerbalX, null),
         ["resources"] = new(KerbalX, null),
         ["transfer"] = new(SlimShuttle, null), // plan 758

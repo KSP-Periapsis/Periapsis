@@ -21,6 +21,10 @@ Entries are marked with how much confidence to place in them:
 
 No data file names a clip for crew and EVA (jetpack, footsteps; observation Q-29-clips) or the 104 `EFFECTS` groups no module names (`docs/29` section 8 question 2; observation Q-29-unnamed-groups); `docs/observations/OBS-2026-11-03-embedded-audio-clip-bindings.md` found no jetpack or footstep clip anywhere in the data (`[P]`) and nothing that binds the 104 groups; those stay undone because the install holds no data to take them from. No occlusion. Plan 620 did the listener effects (a low-pass on the effects bus by air density, a further cut and -6 dB in the cockpit view; values `[H]`, the install holds none). Plans 504 and 617 did the ambience beds (hub day and night, editors, menu, four space tracks) and Doppler.
 
+### An engine flame shows for about half a second after the map closes — [reported, blocked]
+
+Owner, 2026-11-07: stop a burn with the map open, close the map, and the flame is drawn for about half a second. Plan 1548 ruled out the plume nodes: `-harness map-plume` (cuts the throttle behind the open map and closes it two frames later; 10 of 16 frames behind the map still showed a flame, as plan 1487's five-a-second posing allows) found 0 of 68 frames after the close with a plume tube shown or an engine running, because `Boot.PoseNodes` poses the craft on the first frame the map is not active. What is left is unmeasured: the upscaler change when the map closes (`DisplayApplier.SetTemporalSuspended`, FSR 2.2 comes back, plan 473) with a history picture of the last flight frame, or a picture-level effect the nodes do not show. Needs a screenshot run with FSR 2.2 on (`-harness map-plume` with the upscaler setting) before a change.
+
 ### Unrun observation queue blocks several items above — [verified as a dependency]
 
 `docs/observations/QUEUE.md` is entirely unrun — `docs/00-project-plan.md` §8 carries it as a live

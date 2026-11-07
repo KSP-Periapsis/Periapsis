@@ -110,6 +110,14 @@ public sealed class DMagicScienceModuleDefinition : ModuleBehaviourDefinition
             animation.Add(new ConfigPair("animationName", clip));
             animation.Add(new ConfigPair("startEventGUIName", ModuleBehaviourRegistry.Text(module, "startEventGUIName") ?? "Deploy"));
             animation.Add(new ConfigPair("endEventGUIName", ModuleBehaviourRegistry.Text(module, "endEventGUIName") ?? "Retract"));
+            // Plan 1548: the mod's published code lets the clip be played back by hand unless oneWayAnimation or oneShot is set, and shows the button when showEndEvent
+            // (default true) or showToggleEvent (default false) is on; its toggle, deploy and retract actions are in the action groups whatever the buttons show.
+            var oneWay = ModuleBehaviourRegistry.Bool(module, "oneWayAnimation", false) || ModuleBehaviourRegistry.Bool(module, "oneShot", false);
+            var shown = ModuleBehaviourRegistry.Bool(module, "showEndEvent", true) || ModuleBehaviourRegistry.Bool(module, "showToggleEvent", false);
+            if (!oneWay && shown)
+                animation.Add(new ConfigPair("periapsisManualToggle", "true")); // the key AnimateGenericDeploy.ManualToggleKey reads (the mod project does not reference sim)
+            if (ModuleBehaviourRegistry.Text(module, "toggleEventGUIName") is { } toggleName)
+                animation.Add(new ConfigPair("actionGUIName", toggleName));
             animation.SourceFile = module.SourceFile;
             list.Add(animation);
         }

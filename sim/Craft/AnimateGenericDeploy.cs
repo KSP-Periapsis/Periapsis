@@ -60,8 +60,12 @@ public static class AnimateGenericDeploy
     /// </summary>
     public static bool IsToggleable(PartDefinition def, PartDragCubes? cubes)
     {
-        if (cubes is null || FindModule(def) is null
-            || !cubes.ByLabel.ContainsKey(TimeOneCubeLabel) || !cubes.ByLabel.ContainsKey(TimeZeroCubeLabel))
+        if (FindModule(def) is not { } module)
+            return false;
+        // Plan 1548: a mod's animate module that says its clip may be played both ways by hand needs no A/B cubes (a mod part has none).
+        var manual = IsManualToggle(module);
+        if (!manual && (cubes is null
+            || !cubes.ByLabel.ContainsKey(TimeOneCubeLabel) || !cubes.ByLabel.ContainsKey(TimeZeroCubeLabel)))
             return false;
         foreach (var node in def.SourceNode.Nodes)
         {
@@ -72,6 +76,19 @@ public static class AnimateGenericDeploy
                 return false;
         }
         return true;
+    }
+
+    /// <summary>
+    /// Plan 1548: key a mod's stock-equivalent animate block carries when the mod lets the player play the clip back by hand (the part window button and the action group toggle). Written by
+    /// the mod's definition (<c>DMagicScienceModuleDefinition</c>), read here; a byte-matched data literal of this project's own.
+    /// </summary>
+    public const string ManualToggleKey = "periapsisManualToggle";
+
+    /// <summary>True when the animate block carries <see cref="ManualToggleKey"/> = true.</summary>
+    public static bool IsManualToggle(Periapsis.Data.Config.ConfigNode module)
+    {
+        var values = module.GetValues(ManualToggleKey);
+        return values is { Count: > 0 } && string.Equals(values[0].Trim(), "true", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>True when the part is a grapple claw (<c>ModuleGrappleNode</c>); its animate module is the arming animation (plan 531).</summary>
