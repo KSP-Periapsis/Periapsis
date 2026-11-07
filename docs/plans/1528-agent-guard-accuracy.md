@@ -16,8 +16,8 @@ On 2026-11-07 two such entries held two of the three slots for hours while one a
 ## Change
 
 The guard keeps no state. On PreToolUse for `Agent` it reads Claude Code's own subagent records under the project's
-transcript folder (parent of the payload's `transcript_path`, every session of the project, so parallel orchestrator
-sessions share the limit): `<session>/subagents/agent-<id>.meta.json` gets `"finished":true` when an agent ends, and
+transcript folder, for the calling session only (`<project>/<session>/` beside the payload's `transcript_path`; owner,
+2026-11-07: each orchestrator session has its own limit of 3, a first version that counted every session was changed): `<session>/subagents/agent-<id>.meta.json` gets `"finished":true` when an agent ends, and
 `agent-<id>.jsonl` is written on every step. An agent counts as running when its meta lacks `finished` and its log
 was written in the last 30 minutes (a stopped agent never gets `finished` and drops out once quiet; 30 minutes
 covers a long foreground test run). `post` and `stop` modes are kept as no-ops so the settings entries stay valid.

@@ -3,13 +3,13 @@
 #   pre : PreToolUse on Agent. Counts the subagents that are really running and denies (exit 2) at the limit.
 #   post, stop: no-ops, kept so existing settings entries stay valid.
 # Plan 1528: the guard no longer keeps its own list (a refused launch and a stopped agent stayed in it for 3 hours).
-# It reads Claude Code's own subagent records in the project's transcript folder (the parent of the payload's
-# transcript_path, every session of this project, so parallel sessions share the limit):
+# It reads Claude Code's own subagent records of this session only (owner, 2026-11-07: each orchestrator session
+# has its own limit of 3), next to the payload's transcript_path (<project>/<session>.jsonl):
 #   <project>/<session>/subagents/agent-<id>.meta.json   ("finished":true once the agent ended)
 #   <project>/<session>/subagents/agent-<id>.jsonl       (written on every step of the agent)
 # Running = meta without "finished":true and a .jsonl written in the last 30 minutes (a stopped agent never gets
 # "finished" and drops out when its log goes quiet; 30 min covers a long foreground test run).
-# PERIAPSIS_ALLOW_AGENTS=<n> raises the limit. PERIAPSIS_AGENT_PROJECT_DIR overrides the folder (tests).
+# PERIAPSIS_ALLOW_AGENTS=<n> raises the limit. PERIAPSIS_AGENT_SESSION_DIR overrides the session folder (tests).
 # A payload that cannot be parsed is refused (fail closed, like guard-shell); an unreadable record is skipped.
 param([string]$Mode = 'pre')
 $raw = [Console]::In.ReadToEnd()
@@ -25,18 +25,16 @@ $override = 0
 if ([int]::TryParse([string]$env:PERIAPSIS_ALLOW_AGENTS, [ref]$override) -and $override -gt 0) { $limit = $override }
 $quiet = [TimeSpan]::FromMinutes(30)
 
-$projectDir = $env:PERIAPSIS_AGENT_PROJECT_DIR
-if ([string]::IsNullOrWhiteSpace($projectDir)) {
+$sessionDir = $env:PERIAPSIS_AGENT_SESSION_DIR
+if ([string]::IsNullOrWhiteSpace($sessionDir)) {
     $tp = [string]$payload.transcript_path
     if ([string]::IsNullOrWhiteSpace($tp)) { exit 0 }   # nothing to count against: allow
-    $projectDir = Split-Path -Parent $tp
+    $sessionDir = Join-Path (Split-Path -Parent $tp) ([IO.Path]::GetFileNameWithoutExtension($tp))
 }
-if (-not (Test-Path -LiteralPath $projectDir)) { exit 0 }
 
 $now = [DateTime]::UtcNow
 $running = @()
-foreach ($session in @(Get-ChildItem -LiteralPath $projectDir -Directory -ErrorAction SilentlyContinue)) {
-    $sub = Join-Path $session.FullName 'subagents'
+foreach ($sub in @(Join-Path $sessionDir 'subagents')) {
     if (-not (Test-Path -LiteralPath $sub)) { continue }
     foreach ($log in @(Get-ChildItem -LiteralPath $sub -Filter 'agent-*.jsonl' -File -ErrorAction SilentlyContinue)) {
         if (($now - $log.LastWriteTimeUtc) -ge $quiet) { continue }

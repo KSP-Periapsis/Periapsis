@@ -1,7 +1,7 @@
 # Tests for guard-agent-count.ps1. Run: powershell -NoProfile -File .claude/hooks/guard-agent-count.tests.ps1
 $hook = Join-Path $PSScriptRoot 'guard-agent-count.ps1'
 $root = Join-Path ([IO.Path]::GetTempPath()) ("agent-guard-test-" + [guid]::NewGuid().ToString('N'))
-$env:PERIAPSIS_AGENT_PROJECT_DIR = $root
+$env:PERIAPSIS_AGENT_SESSION_DIR = Join-Path $root 's1'
 $env:PERIAPSIS_ALLOW_AGENTS = ''
 $fail = 0
 function Run([string]$mode, [string]$stdin) {
@@ -27,8 +27,10 @@ function Agent([string]$session, [string]$id, [bool]$finished, [int]$ageMin, [bo
 Check 'no folder allows' (Pre) 0
 Agent 's1' 'a1' $false 1; Agent 's1' 'a2' $false 2
 Check 'two running allow' (Pre) 0
-Agent 's2' 'a3' $false 0
-Check 'three running across sessions deny' (Pre) 2
+Agent 's2' 'b1' $false 0; Agent 's2' 'b2' $false 0; Agent 's2' 'b3' $false 0
+Check 'another session''s agents do not count' (Pre) 0
+Agent 's1' 'a3' $false 0
+Check 'three running in this session deny' (Pre) 2
 Agent 's1' 'a2' $true 0
 Check 'finished agent frees slot' (Pre) 0
 Agent 's1' 'a2' $false 45
@@ -43,7 +45,7 @@ Check 'corrupt meta still counts' (Pre) 2
 Check 'malformed pre refused' (Run 'pre' 'not json') 2
 Check 'post is a no-op' (Run 'post' 'not json') 0
 Check 'stop is a no-op' (Run 'stop' '{}') 0
-$env:PERIAPSIS_AGENT_PROJECT_DIR = ''
+$env:PERIAPSIS_AGENT_SESSION_DIR = ''
 Check 'no transcript path allows' (Run 'pre' '{"tool_name":"Agent"}') 0
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail -eq 0) { Write-Output 'all passed' }
