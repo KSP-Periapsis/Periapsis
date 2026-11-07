@@ -83,6 +83,19 @@ public class LaunchKeepsOtherVesselsTests
     }
 
     [Fact]
+    public void A_revert_without_a_record_leaves_no_wreck_of_the_flown_craft_behind()
+    {
+        var (s, path, catalogue, densities) = Setup();
+        Assert.True(s.TrySpawnCraftOnPad(path, catalogue, densities)); // no RecordLaunch: a run from the command line
+        Assert.True(s.TryPrimaryPhys(out var phys, out _));
+        s.SetPrimaryPhysics(phys with { Position = phys.Position + phys.Position.Normalized * 3000.0 }); // the flown craft is somewhere else than the launch point
+        s.Step(0.1);
+        s.DiscardFlownCraftForRevert();
+        Assert.True(s.TrySpawnCraftOnPad(path, catalogue, densities));
+        AssertStation(s, 2);
+    }
+
+    [Fact]
     public void A_revert_to_the_building_keeps_the_station()
     {
         var (s, path, catalogue, densities) = Setup();

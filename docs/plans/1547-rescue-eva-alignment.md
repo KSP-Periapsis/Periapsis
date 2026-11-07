@@ -21,6 +21,10 @@ Cause: every stock pod has a ladder at its hatch, and a person who steps out of 
 
 `GoEva` takes the ladder start only when the head's camera direction is unknown (`EvaCameraForward` null: headless, tests) or `EvaCameraBeforeLadder` is false. In the game the camera is always known, so the person takes the hatch exit aligned with the camera (0.01 deg) and grabs the ladder with the grab key. **Owner-visible consequence (a design choice for the owner to confirm or reverse):** a person no longer starts out holding the ladder in the game; the other way to satisfy "aligned" is to move the camera, which cannot give the person's up (the camera's up is the world's, the ladder's is the pod's axis).
 
+## Reversed by plan 1549 (owner, 2026-11-07: "should start on the ladder")
+
+`EvaCameraBeforeLadder` now defaults to false: a person steps out holding the hatch ladder as in the original, and is aligned with the camera on letting go (0.2 deg, measured above). The text and numbers below describe the 1547 behaviour with the flag on.
+
 ## Outcome
 
 Rescue cabin: 0.01 / 0.02 deg at the exit, 0.23 / 0.25 deg after 1.5 s; launched pod 0.01 / 0.01, 0.23 / 0.25. Test: `EvaLadderSituation520Tests.A_person_stepping_out_with_a_camera_is_aligned_with_it_and_not_put_on_the_ladder` (install tier).

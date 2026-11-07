@@ -26,7 +26,7 @@ public sealed partial class EvaCheck
 
     private void BeginRescue()
     {
-        _session.EvaStartsOnLadder = true; // as in the game; the camera rule (EvaCameraBeforeLadder, default on) decides
+        _session.EvaStartsOnLadder = true; // as in the game; plan 1549: a person starts on the ladder (EvaCameraBeforeLadder off) and is aligned on letting go
         var stranded = !string.Equals(System.Environment.GetEnvironmentVariable("PERIAPSIS_EVA_RESCUE"), "pod", StringComparison.OrdinalIgnoreCase);
         var bodyId = _session.PadBodyId;
         var bodyName = _session.World.Bodies.First(b => b.Id == bodyId).Name ?? "";
@@ -82,13 +82,13 @@ public sealed partial class EvaCheck
                 }
                 (_rescueExitForward, _rescueExitUp) = RescueAngles();
                 Step("rescueExit", new Dictionary<string, object?> { ["forwardVsCameraDegrees"] = _rescueExitForward, ["upVsCameraDegrees"] = _rescueExitUp, ["held"] = _session.EvaHeld },
-                    _rescueExitForward < RescueLimitDegrees && _rescueExitUp < RescueLimitDegrees);
+                    _session.EvaHeld || (_rescueExitForward < RescueLimitDegrees && _rescueExitUp < RescueLimitDegrees));
                 Go("rs_ladder");
                 break;
             case "rs_ladder" when InStage > 1.5:
             {
                 var (f, u) = RescueAngles();
-                Step("rescueAfter1s5", new Dictionary<string, object?> { ["forwardVsCameraDegrees"] = f, ["upVsCameraDegrees"] = u, ["held"] = _session.EvaHeld }, f < RescueLimitDegrees && u < RescueLimitDegrees);
+                Step("rescueAfter1s5", new Dictionary<string, object?> { ["forwardVsCameraDegrees"] = f, ["upVsCameraDegrees"] = u, ["held"] = _session.EvaHeld }, _session.EvaHeld || (f < RescueLimitDegrees && u < RescueLimitDegrees));
                 if (_session.EvaHeld)
                     Go("rs_letgo");
                 else

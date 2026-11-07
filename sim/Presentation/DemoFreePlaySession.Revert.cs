@@ -49,6 +49,13 @@ public sealed partial class DemoFreePlaySession
         return record;
     }
 
+    /// <summary>
+    /// Plan 1549: a revert of a flight that carries no launch record (a run started from the command line, an old save) launches the craft file again; the flown craft and what the flight
+    /// made go first, as <see cref="RestoreLaunchClock"/> does for a record. Without it the flown craft stayed behind whenever it was not resting on the launch point (a crashed or flown craft:
+    /// the player saw a second, wrecked vessel in the tracking station beside the fresh one).
+    /// </summary>
+    public void DiscardFlownCraftForRevert() => PutBackLaunchOthers();
+
     /// <summary>Plan 792: the vessels that existed besides the launched craft when it was launched (null for a flight resumed from a save, which has no such snapshot).</summary>
     private List<WorldVessel>? _launchOthers;
 

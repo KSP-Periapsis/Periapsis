@@ -90,7 +90,6 @@ public sealed partial class EvaCheck
         _site = site;
         // Plan 420: only the ladder script starts a person on the pod's ladder; the other scripts measure the plain hatch exit, the fall and the jetpack.
         _session.EvaStartsOnLadder = site == "ladder";
-        _session.EvaCameraBeforeLadder = site != "ladder"; // plan 1547: the ladder script measures the ladder start itself
         _finish = finish;
         _saveShot = saveShot;
         _outDir = outDir;

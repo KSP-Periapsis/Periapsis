@@ -177,10 +177,11 @@ public sealed partial class DemoFreePlaySession
     public bool EvaStartsOnLadder { get; set; } = true;
 
     /// <summary>
-    /// Plan 1547: true (the game) when a person who steps out while the head's camera direction is known (<see cref="EvaCameraForward"/>) is aligned with the camera instead of starting on the ladder
-    /// (<see cref="EvaStartsOnLadder"/>), whose pose faces the rungs. False lets a script that measures the ladder start have it with a camera present.
+    /// Plan 1547: true makes a person who steps out while the head's camera direction is known (<see cref="EvaCameraForward"/>) aligned with the camera instead of starting on the ladder
+    /// (<see cref="EvaStartsOnLadder"/>), whose pose faces the rungs. Plan 1549 (owner, 2026-11-07: "should start on the ladder"): false is the default, as in the original; the person holds the ladder
+    /// and is aligned with the camera on letting go (0.2 deg, plan 1547).
     /// </summary>
-    public bool EvaCameraBeforeLadder { get; set; } = true;
+    public bool EvaCameraBeforeLadder { get; set; }
 
     /// <summary>The ladder a person who leaves a part starts on (plan 420): where they are put, the hold, their attitude and the way they face.</summary>
     private readonly record struct LadderStart(Vec3 Position, EvaLadderHold Hold, Quat Attitude, Vec3 Facing);

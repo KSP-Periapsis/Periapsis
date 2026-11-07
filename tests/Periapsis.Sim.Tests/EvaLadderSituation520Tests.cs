@@ -117,7 +117,7 @@ public class EvaLadderSituation520Tests
         }
     }
 
-    /// <summary>Plan 1547: with the head's camera known the person who steps out is aligned with it and not held to the rungs (which face another way); the ladder start still works for a script that asks.</summary>
+    /// <summary>Plan 1547: with <c>EvaCameraBeforeLadder</c> on and the head's camera known the person who steps out is aligned with it and not held to the rungs (which face another way). Plan 1549: the default is off, the person starts on the ladder.</summary>
     [InstallTheory]
     [InlineData(true)]
     [InlineData(false)]
@@ -132,6 +132,7 @@ public class EvaLadderSituation520Tests
             s.TryPrimaryPhys(out var pod, out _);
             var up = pod.Position.Normalized;
             var east = Vec3.Cross(Vec3.UnitZ, up).Normalized;
+            Assert.False(s.EvaCameraBeforeLadder, "plan 1549: the default is to start on the ladder");
             s.EvaStartsOnLadder = true;
             s.EvaCameraBeforeLadder = cameraBeforeLadder;
             s.EvaCameraForward = (east * 0.8 + up * 0.2).Normalized;

@@ -238,6 +238,7 @@ public partial class Boot
         }
         var path = target.CraftPath;
         var runway = target.Site.IsRunway();
+        _session!.DiscardFlownCraftForRevert(); // plan 1549: the flown craft is no vessel of the new flight (it was kept when it did not rest on the launch point)
         var entry = new CraftListEntry(Path.GetFileNameWithoutExtension(path), path, CraftSource.Game, runway ? CraftFacility.Sph : CraftFacility.Vab, DateTime.UtcNow);
         LaunchFromHub(entry, target.Site);
         RevertCount++;
