@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Settings;
 
@@ -45,7 +46,7 @@ public static class RcsSoundSource
 /// <summary>One engine's inputs for a frame. <paramref name="Key"/> is stable for the part (its instance id).</summary>
 /// <param name="DistanceMetres">How far the engine is from the listener's own vessel; 0 for the controlled vessel's parts, whose distance the head's player applies itself (plan 399).</param>
 /// <param name="Remote">True for a part of another vessel: the director applies <see cref="SoundRules.DistanceGain"/> and the head's player does not attenuate.</param>
-public readonly record struct EngineSoundInput(string Key, EngineSoundSource Source, bool Running, double Throttle, double DistanceMetres = 0.0, bool Remote = false);
+public readonly record struct EngineSoundInput(string Key, EngineSoundSource Source, bool Running, double Throttle, double DistanceMetres = 0.0, bool Remote = false, bool Secondary = false);
 
 /// <summary>One parachute's state for a frame (plan 399); its sounds come from the part's legacy <c>deploy</c> and <c>activate</c> keys.</summary>
 public readonly record struct ChuteSoundInput(string Key, PartSoundSpec Spec, Periapsis.Sim.Craft.ParachutePhase Phase, double DistanceMetres = 0.0, bool Remote = false);
@@ -119,6 +120,8 @@ public sealed class FlightSoundDirector
                 var voice = voices[i];
                 if (!voice.Loop || !PartSoundSpec.IsLoopRole(voice.Role) || !engine.Running)
                     continue;
+                if (voice.Mode >= 0 && voice.Mode != (engine.Secondary ? 1 : 0))
+                    continue; // plan 1552: the other mode of a dual-mode engine is not the one burning
                 var level = SoundRules.EngineLoop(voice, power);
                 var volume = level.Volume * air * effects * reach;
                 if (volume <= 0.0)
@@ -129,7 +132,7 @@ public sealed class FlightSoundDirector
             if (_primed && _running.TryGetValue(engine.Key, out var before) && before != engine.Running)
             {
                 var role = engine.Running ? SoundRole.Engage : engine.Throttle > SoundRules.ThrottleUpThreshold ? SoundRole.Flameout : SoundRole.Disengage;
-                foreach (var voice in engine.Source.Spec.OfRole(role))
+                foreach (var voice in engine.Source.Spec.OfRole(role).Where(v => v.Mode < 0 || v.Mode == (engine.Secondary ? 1 : 0)))
                 {
                     var level = SoundRules.EngineLoop(voice, 1.0);
                     var volume = level.Volume * air * effects * reach;

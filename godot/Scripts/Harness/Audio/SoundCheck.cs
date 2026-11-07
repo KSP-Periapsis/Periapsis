@@ -178,7 +178,17 @@ public sealed class SoundCheck
         for (var i = 1; i < pts.Count; i++)
         {
             if (x <= pts[i].X)
-                return pts[i - 1].Y + (pts[i].Y - pts[i - 1].Y) * (x - pts[i - 1].X) / (pts[i].X - pts[i - 1].X);
+            {
+                var a = pts[i - 1];
+                var b = pts[i];
+                var h = b.X - a.X;
+                var u = (x - a.X) / h;
+                if (a.OutTangent is { } m0 && b.InTangent is { } m1 && double.IsFinite(m0) && double.IsFinite(m1))
+                    return a.Y * (1 + 2 * u) * (1 - u) * (1 - u) + m0 * h * u * (1 - u) * (1 - u) + b.Y * u * u * (3 - 2 * u) + m1 * h * u * u * (u - 1);
+                if (a.OutTangent is not null && b.InTangent is not null)
+                    return u < 1.0 ? a.Y : b.Y;
+                return a.Y + (b.Y - a.Y) * u;
+            }
         }
         return pts[^1].Y;
     }
@@ -215,6 +225,8 @@ public sealed class SoundCheck
             {
                 var voice = spec.Voices[v];
                 if (!voice.Loop || !(voice.Role is SoundRole.Running or SoundRole.Power or SoundRole.Spool) || !parts[i].EngineRunning)
+                    continue;
+                if (voice.Mode >= 0 && voice.Mode != (parts[i].EngineSecondaryMode ? 1 : 0))
                     continue;
                 var power = solid ? 1.0 : Math.Clamp(throttle, 0.0, 1.0);
                 double vol, pitch;

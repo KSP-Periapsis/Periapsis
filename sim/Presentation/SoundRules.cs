@@ -192,7 +192,19 @@ public static class SoundRules
             if (x <= b.X)
             {
                 var span = b.X - a.X;
-                return span <= 1e-12 ? b.Y : a.Y + (b.Y - a.Y) * ((x - a.X) / span);
+                if (span <= 1e-12)
+                    return b.Y;
+                var u = (x - a.X) / span;
+                // Plan 1552: keys written with tangents (time value in out) are joined by the cubic Hermite a Unity animation curve is; an infinite tangent holds the value until the next key.
+                if (a.OutTangent is { } m0 && b.InTangent is { } m1)
+                {
+                    if (double.IsNaN(m0) || double.IsNaN(m1) || double.IsInfinity(m0) || double.IsInfinity(m1))
+                        return u < 1.0 ? a.Y : b.Y;
+                    var u2 = u * u;
+                    var u3 = u2 * u;
+                    return (2 * u3 - 3 * u2 + 1) * a.Y + (u3 - 2 * u2 + u) * m0 * span + (-2 * u3 + 3 * u2) * b.Y + (u3 - u2) * m1 * span;
+                }
+                return a.Y + (b.Y - a.Y) * u;
             }
         }
         return points[points.Count - 1].Y;

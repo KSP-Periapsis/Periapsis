@@ -403,6 +403,9 @@ dotnet run --project analysis-tools/muprobe -c Release -- <GameData>/Squad/FX wa
    name them; the EVA and fireworks groups have no naming key at all. Either consumers use fixed default names or some
    other module binds them. *Settles by:* observation (does an engine without `engageEffectName` still play `engage` on
    ignition?) — data cannot.
+   > **Implementation default (plan 1552, `[P]`):** an engine part whose engine module names no group for a role plays the group of
+   > that role's conventional name (`running`, `power`, `engage`, `disengage`, `flameout`) when the part has one. The stock Spark,
+   > Twitch and Cub and B9's engines name none and carry exactly these; without it they were silent. The EVA and fireworks groups stay unplayed.
    > **Data side closed 2026-11-03 (`observations/OBS-2026-11-03-embedded-audio-clip-bindings.md` §3.4) — negative.** No
    > serialized record in the 39 player files names a group: `running`, `disengage` and `bananaOne` occur in no player file;
    > `engage` occurs only inside the clip key `sounds/sound_click_engage`; `flameout` only in the prefab names

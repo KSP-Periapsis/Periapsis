@@ -30,8 +30,11 @@ public enum SoundRole
     Other,
 }
 
-/// <summary>One curve keyframe: an input in 0..1 and the output there.</summary>
-public readonly record struct SoundCurvePoint(double X, double Y);
+/// <summary>
+/// One curve keyframe: an input in 0..1 and the output there. A key written with four numbers (<c>time value inTangent outTangent</c>, the form a Unity animation
+/// curve is saved in, e.g. B9's <c>volume = 0.1 1.12 0.145 0.145</c>) carries its tangents (plan 1552); a two-number key has none and is joined linearly.
+/// </summary>
+public readonly record struct SoundCurvePoint(double X, double Y, double? InTangent = null, double? OutTangent = null);
 
 /// <summary>
 /// One sound a part can make. <see cref="Volume"/> and <see cref="Pitch"/> are control curves over a 0..1 input (docs/29 section 2.4: the input is not in
@@ -46,11 +49,15 @@ public sealed record SoundVoice(
     IReadOnlyList<SoundCurvePoint> Pitch,
     double? MaxVolumeDistance,
     bool FromEffects,
-    string Group);
+    string Group,
+    int Mode = -1);
 
 /// <summary>All sounds of a part, in config order.</summary>
 public sealed record PartSoundSpec(string PartName, IReadOnlyList<SoundVoice> Voices)
 {
+    /// <summary>The voices of the engine mode <paramref name="secondary"/> selects (a part with two engine modes; a voice bound by the other mode's module is left out, plan 1552), and every voice of a part with one.</summary>
+    public IEnumerable<SoundVoice> OfMode(bool secondary) => Voices.Where(v => v.Mode < 0 || v.Mode == (secondary ? 1 : 0));
+
     /// <summary>The voices with <paramref name="role"/>.</summary>
     public IEnumerable<SoundVoice> OfRole(SoundRole role) => Voices.Where(v => v.Role == role);
 
@@ -103,28 +110,43 @@ public static class PartSoundData
 
         // EFFECTS groups, bound to a role by a module key.
         var effects = node.Nodes.FirstOrDefault(n => n.Name == "EFFECTS");
-        var bound = new List<(string Group, SoundRole Role)>();
-        foreach (var module in node.Nodes.Where(n => n.Name == "MODULE"))
+        var bound = new List<(string Group, SoundRole Role, int Mode)>();
+        var modules = node.Nodes.Where(n => n.Name == "MODULE").ToList();
+        var engineModules = modules.Where(IsEngineModule).ToList();
+        foreach (var module in modules)
         {
+            var mode = ModeOf(module, modules, engineModules);
             foreach (var (key, role) in ModuleBindings)
             {
                 foreach (var value in module.GetValues(key))
                 {
                     var group = value.Trim();
                     if (group.Length > 0)
-                        bound.Add((group, role));
+                        bound.Add((group, role, mode));
                 }
             }
         }
         if (effects is not null)
         {
-            foreach (var (group, role) in bound)
+            // Plan 1552 [P]: an engine whose module names no group for a role still plays the group the part keeps under that role's conventional name (the stock Spark,
+            // Twitch and Cub and B9's jet pods name none and carry exactly these groups; docs/29 section 8 question 2). A group some module already names, or a role a module
+            // already binds, is left as the module says.
+            if (engineModules.Count > 0)
+            {
+                foreach (var (name, role) in ConventionalGroups)
+                {
+                    if (bound.Any(b => b.Role == role) || bound.Any(b => b.Group == name) || effects.Nodes.All(n => n.Name != name))
+                        continue;
+                    bound.Add((name, role, -1));
+                }
+            }
+            foreach (var (group, role, mode) in bound)
             {
                 var groupNode = effects.Nodes.FirstOrDefault(n => n.Name == group);
                 if (groupNode is null)
                     continue;
                 foreach (var audio in groupNode.Nodes.Where(n => Array.IndexOf(AudioNodeNames, n.Name) >= 0))
-                    if (ParseAudio(audio, role, group) is { } voice)
+                    if (ParseAudio(audio, role, group, mode) is { } voice)
                         voices.Add(voice);
             }
         }
@@ -156,7 +178,50 @@ public static class PartSoundData
         return audio is null ? null : ParseAudio(audio, SoundRole.Other, group);
     }
 
-    private static SoundVoice? ParseAudio(ConfigNode audio, SoundRole role, string group)
+    /// <summary>The group names a part keeps for each engine role when no module key names one (plan 1552, <c>[P]</c>).</summary>
+    private static readonly (string Name, SoundRole Role)[] ConventionalGroups =
+    {
+        ("running", SoundRole.Running),
+        ("power", SoundRole.Power),
+        ("engage", SoundRole.Engage),
+        ("disengage", SoundRole.Disengage),
+        ("flameout", SoundRole.Flameout),
+    };
+
+    private static string ModuleName(ConfigNode module)
+    {
+        var names = module.GetValues("name");
+        return names.Count > 0 ? names[0].Trim() : "";
+    }
+
+    private static bool IsEngineModule(ConfigNode module)
+    {
+        var n = ModuleName(module);
+        return n.StartsWith("ModuleEngines", StringComparison.Ordinal) || n.StartsWith("ModuleRCS", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The engine mode a module's sounds belong to: 0 or 1 for the two engine modules of a part with a <c>MultiModeEngine</c> (its <c>primaryEngineID</c> and
+    /// <c>secondaryEngineID</c> name them; else their order), -1 for everything else (a part with one engine, any other module).
+    /// </summary>
+    private static int ModeOf(ConfigNode module, List<ConfigNode> modules, List<ConfigNode> engineModules)
+    {
+        if (!IsEngineModule(module) || engineModules.Count < 2)
+            return -1;
+        var multi = modules.FirstOrDefault(m => ModuleName(m) == "MultiModeEngine");
+        if (multi is null)
+            return -1;
+        var id = module.GetValues("engineID") is { Count: > 0 } ids ? ids[0].Trim() : "";
+        var primary = multi.GetValues("primaryEngineID") is { Count: > 0 } p ? p[0].Trim() : "";
+        var secondary = multi.GetValues("secondaryEngineID") is { Count: > 0 } s ? s[0].Trim() : "";
+        if (id.Length > 0 && id == secondary)
+            return 1;
+        if (id.Length > 0 && id == primary)
+            return 0;
+        return engineModules.IndexOf(module) == 0 ? 0 : 1;
+    }
+
+    private static SoundVoice? ParseAudio(ConfigNode audio, SoundRole role, string group, int mode = -1)
     {
         var clips = audio.GetValues("clip");
         if (clips.Count == 0 || string.IsNullOrWhiteSpace(clips[0]))
@@ -169,7 +234,7 @@ public static class PartSoundData
         var distances = audio.GetValues("maxVolumeDistance");
         if (distances.Count > 0 && TryNumber(distances[0], out var d))
             distance = d;
-        return new SoundVoice(role, clips[0].Trim(), loop, Curve(audio.GetValues("volume")), Curve(audio.GetValues("pitch")), distance, true, group);
+        return new SoundVoice(role, clips[0].Trim(), loop, Curve(audio.GetValues("volume")), Curve(audio.GetValues("pitch")), distance, true, group, mode);
     }
 
     /// <summary>A repeated <c>x y</c> key as a curve; a single number as a constant; nothing as an empty list.</summary>
@@ -180,7 +245,12 @@ public static class PartSoundData
         {
             var parts = raw.Split(new[] { ' ', ',', '\t' }, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length >= 2 && TryNumber(parts[0], out var x) && TryNumber(parts[1], out var y))
-                points.Add(new SoundCurvePoint(x, y));
+            {
+                if (parts.Length >= 4 && TryNumber(parts[2], out var tin) && TryNumber(parts[3], out var tout))
+                    points.Add(new SoundCurvePoint(x, y, tin, tout));
+                else
+                    points.Add(new SoundCurvePoint(x, y));
+            }
             else if (parts.Length == 1 && TryNumber(parts[0], out var constant))
                 points.Add(new SoundCurvePoint(0.0, constant));
         }

@@ -281,7 +281,7 @@ public sealed partial class FlightSound : Node
             }
             if (source is not null)
             {
-                _engines.Add(new EngineSoundInput(id, source, part.EngineRunning, session.CurrentControls.Throttle));
+                _engines.Add(new EngineSoundInput(id, source, part.EngineRunning, session.CurrentControls.Throttle, Secondary: part.EngineSecondaryMode));
                 if (i < vessel.PartNodes.Count)
                     _partNodes[id] = vessel.PartNodes[i];
             }
@@ -451,7 +451,7 @@ public sealed partial class FlightSound : Node
                 if (source is not null)
                 {
                     var burning = part.EngineRunning || ForceRemoteBurn;
-                    _engines.Add(new EngineSoundInput(key, source, burning, ForceRemoteBurn ? 1.0 : session.OtherVesselThrottle(index), distance, Remote: true));
+                    _engines.Add(new EngineSoundInput(key, source, burning, ForceRemoteBurn ? 1.0 : session.OtherVesselThrottle(index), distance, Remote: true, Secondary: part.EngineSecondaryMode));
                     _partNodes[key] = node;
                     for (var v = 0; v < source.Spec.Voices.Count; v++)
                         RemoteVoices[key + "/" + v] = (source.Spec.Voices[v], distance, burning);
