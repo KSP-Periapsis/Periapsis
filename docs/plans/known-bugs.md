@@ -49,9 +49,9 @@ plan that fixes an entry deletes it here and names it on the plan's `**Fixes:**`
 are the record. Entries fixed before 2026-10-09 are in git history
 (`git log -S "<title>" -- docs/plans/known-bugs.md`).
 
-### Reaction wheels keep draining EC during rails warp - [reported]
+### Terrain bake layer pool full at low altitude - [owner decision]
 
-Owner report 2026-11-07: if SAS was using electric charge (reaction wheels torquing) when time warp starts, the drain continues through the warp at the last rate, although SAS does nothing on rails. Likely cause [H]: the last step's wheel EC demand is held and integrated by the rails resource step. Fix (original's behaviour): on rails no attitude control runs, so wheels/SAS draw no EC; only steady consumers (probe cores' idle draw etc.) and producers continue.
+Plans 1516 and 1524: the ground bake holds 160 layers; at 300 m 6 of 166 chunks (badlands) and 17 of 177 (moon) are left on the full shader. Owner decision 2026-11-07: raise the capacity to 192 (+12.8 MiB per body). Check by numbers that all chunks bake at those views.
 
 ### Parachute deploy puffs - [reported, not reproduced]
 
