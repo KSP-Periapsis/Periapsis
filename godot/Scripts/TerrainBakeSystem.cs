@@ -31,10 +31,10 @@ public sealed class TerrainBakeSystem
     public const int MaxBakedLevel = TerrainNodes.MaxLevel;
 
     /// <summary>
-    /// Layers of the texture array: 53 MiB, fixed (the renderer reports 72 MiB more video texture memory with it; on the integrated GPU the process working set grows by several hundred MiB, the driver's padding of array layers). The hub draws 213 chunks on the home body and bakes the ones without a shore in them (plan 1516: snowy chunks too, with a 128 x 128 snow texture on the same layer, 13 MiB more); a view over open inland ground
+    /// Layers of the texture array: 64 MiB with the snow array's 16 MiB (plan 1526: 192 layers, up from 160, so the 166 chunks of the badlands view at 300 m and the 177 of the moon's all bake), fixed (the renderer reports 72 MiB more video texture memory with it; on the integrated GPU the process working set grows by several hundred MiB, the driver's padding of array layers). The hub draws 213 chunks on the home body and bakes the ones without a shore in them (plan 1516: snowy chunks too, with a 128 x 128 snow texture on the same layer, 13 MiB more); a view over open inland ground
     /// can bake most of 213. A chunk with no layer to take draws with the full shader (the deepest levels are baked first).
     /// </summary>
-    public const int LayerCapacity = 160;
+    public const int LayerCapacity = 192;
 
     /// <summary>One chunk's bake state; owned by the terrain's chunk handle.</summary>
     public sealed class Slot
