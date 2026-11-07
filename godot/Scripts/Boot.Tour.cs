@@ -140,7 +140,7 @@ public partial class Boot
         stats["bakeWorkerMsMax"] = System.Math.Round(bake.BakeMillisecondsMax, 1);
         stats["bakeMainThreadUploadMsTotal"] = System.Math.Round(bake.UploadMillisecondsTotal, 1);
         stats["bakeDroppedForLayers"] = bake.DroppedForLayers;
-        stats["bakeRejectedForSnow"] = bake.RejectedForSnow;
+        stats["bakeSnowyBaked"] = bake.SnowyBaked;
         stats["bakeStolenLayers"] = bake.Stolen;
         stats["bakeTextureKiB"] = TerrainBakeSystem.LayerBytes / 1024;
         stats["bakeArrayMiB"] = System.Math.Round(TerrainBakeSystem.ArrayBytes / 1048576.0, 1);

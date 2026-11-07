@@ -13,7 +13,7 @@ namespace Periapsis.Data.Geometry;
 /// <remarks>
 /// <para>The texture holds, per texel, the ground colour with the fine noise left out (the linear colour over <see cref="ColourScale"/>, sRGB-coded) and the coarse noise value in alpha. The
 /// shader multiplies the colour by the ratio the fine noise makes to the brightness factor <c>max(1 + 1.1 n_mid + 0.8 n_fine, 0.3)</c>, the only place the fine noise enters apart from the snow patch
-/// edges (a chunk with snow is not baked: <see cref="BakeChunk"/> returns null). The fine octaves' strength follows the second coarse octave (2.5 km cells), which the shader makes itself, one lookup a pixel.</para>
+/// edges (plan 1516: a chunk with snow also gets a snow texture, the ground at full cover, and the shader mixes by the cover it makes per pixel). The fine octaves' strength follows the second coarse octave (2.5 km cells), which the shader makes itself, one lookup a pixel.</para>
 /// <para>A texel is placed at its position on the chunk's 32 x 32 grid and gets its vertex attributes the way the GPU would interpolate them across the grid's triangles (the same diagonal), so the
 /// baked and the live ground agree up to the texel size. The octave retirement (<c>vis</c>) uses the texel's own footprint, so the texture carries no noise finer than it can hold.</para>
 /// </remarks>
@@ -226,7 +226,7 @@ public static class TerrainGroundBake
     /// Bakes one chunk: <paramref name="size"/> x <paramref name="size"/> texels (a power of two), texel (0, 0) at the chunk's first grid vertex and texel (size-1, size-1) at its last, with the mip chain.
     /// <paramref name="lodBias"/> is the preset's octave retirement bias (the shader's <c>lod_bias</c>); <paramref name="biomeOn"/> false leaves the biome dressing out.
     /// </summary>
-    public static byte[]? BakeChunk(Surface surface, ChunkAttributes grid, int size, float lodBias, bool biomeOn)
+    public static BakeResult BakeChunk(Surface surface, ChunkAttributes grid, int size, float lodBias, bool biomeOn)
     {
         var quads = Side - 1;
         var snowy = false;
@@ -246,7 +246,7 @@ public static class TerrainGroundBake
                 var fx = sx - i;
                 Interpolate(grid, i, j, fx, fy, attribute);
                 var footprint = QuadFootprint(grid, i, j) / texelsPerQuad * PixelPerTexel;
-                Ground(surface, attribute, footprint, lodBias, biomeOn, out var r, out var g, out var b, out var nMid, out var snow);
+                Ground(surface, attribute, footprint, lodBias, biomeOn, 0.0f, 0.0f, out var r, out var g, out var b, out var nMid, out var snow, out _);
                 if (snow)
                     snowy = true;
                 var o = (y * size + x) * 4;
@@ -256,12 +256,65 @@ public static class TerrainGroundBake
                 colour[o + 3] = Math.Clamp(nMid * 0.5f + 0.5f, 0.0f, 1.0f);
             }
         }
-        // Snow lies in patches whose edges the fine noise moves (the shader's snow cover adds half of it): a chunk with snow in it keeps the full shader.
-        return snowy ? null : EncodeWithMips(colour, size);
+        var ground = EncodeWithMips(colour, size);
+        if (!snowy)
+            return new BakeResult(ground, null);
+        // Plan 1516: snow lies in patches whose edges the fine noise moves (the shader's snow cover adds half of it), so a snowy chunk's texture above holds the ground at snow cover 0 and this second,
+        // smaller texture the ground at cover 1 and the cover's argument without the fine noise. The shader makes the cover per pixel and mixes the two (the ground is linear in the cover but for the
+        // rock share's clamp). The footprint is the full-size texel's, so both textures retire the noise octaves the same way.
+        var snowColour = _snowScratch is { } keptSnow && keptSnow.Length == SnowSize * SnowSize * 4 ? keptSnow : (_snowScratch = new float[SnowSize * SnowSize * 4]);
+        for (var y = 0; y < SnowSize; y++)
+        {
+            var sy = y / (float)(SnowSize - 1) * quads;
+            var j = Math.Min((int)sy, quads - 1);
+            var fy = sy - j;
+            for (var x = 0; x < SnowSize; x++)
+            {
+                var sx = x / (float)(SnowSize - 1) * quads;
+                var i = Math.Min((int)sx, quads - 1);
+                var fx = sx - i;
+                Interpolate(grid, i, j, fx, fy, attribute);
+                var footprint = QuadFootprint(grid, i, j) / texelsPerQuad * PixelPerTexel;
+                Ground(surface, attribute, footprint, lodBias, biomeOn, 1.0f, footprint * SnowArgumentFootprintScale, out var r, out var g, out var b, out _, out _, out var argument);
+                var o = (y * SnowSize + x) * 4;
+                snowColour[o] = r / SnowColourScale;
+                snowColour[o + 1] = g / SnowColourScale;
+                snowColour[o + 2] = b / SnowColourScale;
+                snowColour[o + 3] = Math.Clamp((argument + SnowArgumentRange) / (2.0f * SnowArgumentRange), 0.0f, 1.0f);
+            }
+        }
+        return new BakeResult(ground, EncodeWithMips(snowColour, SnowSize));
     }
 
-    /// <summary>A family snow share above this at a texel marks the chunk as snowy (the baked ground leaves the fine noise out of the snow cover, so the patch edges would differ).</summary>
+    /// <summary>Test and tooling: the ground colour (linear, no fine noise) at one place of a chunk's grid at the given snow cover (0 to 1), with the cover's argument.</summary>
+    public static (float R, float G, float B, float Argument) GroundAt(Surface surface, ChunkAttributes grid, int quadI, int quadJ, float fx, float fy, float footprint, float lodBias, bool biomeOn, float cover)
+    {
+        var attribute = new float[16];
+        Interpolate(grid, quadI, quadJ, fx, fy, attribute);
+        Ground(surface, attribute, footprint, lodBias, biomeOn, cover, footprint * SnowArgumentFootprintScale, out var r, out var g, out var b, out _, out _, out var argument);
+        return (r, g, b, argument);
+    }
+
+    /// <summary>The baked textures of one chunk: the ground (cover 0 for a snowy chunk) and, for a chunk with snow in it, the snow texture.</summary>
+    public sealed record BakeResult(byte[] Ground, byte[]? Snow);
+
+    /// <summary>A family snow share above this at a texel marks the chunk as snowy (it gets the snow texture besides the ground one).</summary>
     public const float SnowShareThreshold = 0.02f;
+
+    /// <summary>Texels a side of a snowy chunk's snow texture: a quarter of the ground texture's texels. What it holds (the full-snow colour, the cover's argument) is as smooth as the ground's coarse part.</summary>
+    public const int SnowSize = 128;
+
+    /// <summary>The footprint the snow cover's argument retires the coarse octaves with, as a share of the ground texture's (a pixel facing the ground covers 0.3 to 0.65 of a texel; the shader's own pixel is what the full block uses).</summary>
+    public const float SnowArgumentFootprintScale = 0.4f;
+
+    /// <summary>The snow texture's colour is stored over this (sRGB coded): snow under a bright noise value and the colour map's tint passes 1.5.</summary>
+    public const float SnowColourScale = 2.5f;
+
+    /// <summary>The snow cover's argument (coarse noise plus the snow share's term) is stored as (argument + this) / (2 x this), clamped: the cover's ramp spans -0.15 to 0.25 and saturates well inside.</summary>
+    public const float SnowArgumentRange = 0.8f;
+
+    [ThreadStatic]
+    private static float[]? _snowScratch;
 
     [ThreadStatic]
     private static float[]? _colourScratch;
@@ -353,7 +406,7 @@ public static class TerrainGroundBake
 
     // ---- the shader's ground block ------------------------------------------------------------------------------------------------
 
-    private static void Ground(Surface s, float[] a, float footprint, float lodBias, bool biomeOn, out float outR, out float outG, out float outB, out float nMid, out bool snow)
+    private static void Ground(Surface s, float[] a, float footprint, float lodBias, bool biomeOn, float forcedCover, float argumentFootprint, out float outR, out float outG, out float outB, out float nMid, out bool snow, out float coverArgument)
     {
         var u = a[0];
         var v = a[1];
@@ -407,7 +460,13 @@ public static class TerrainGroundBake
         var wg = fx * scale;
         var ws = fz * scale;
         var wn = fw * scale;
-        var snowCover = SmoothStep(-0.15f, 0.25f, nMid + (fw - 0.5f) * 0.8f);
+        // The snow patches are the far tail of the coarse noise (a share of a few per cent needs the sum to reach 0.2 or more), so the cover argument keeps the octaves a pixel keeps (a pixel covers well under
+        // a texel, see PixelPerTexel), not the ones the texel keeps: with the texel's footprint the 128 and 256 m octaves were retired in the coarser chunks and most of the small patches were gone.
+        var nArgument = nMid;
+        if (argumentFootprint > 0.0f)
+            CoarseNoise(bx, by, bz, argumentFootprint, lodBias, out nArgument, out _);
+        coverArgument = nArgument + (fw - 0.5f) * 0.8f;
+        var snowCover = forcedCover;
         wn *= snowCover;
         rock = Clamp(rock + fw * (1.0f - snowCover), 0.0f, 1.0f);
 

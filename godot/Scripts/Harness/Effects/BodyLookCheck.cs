@@ -232,7 +232,7 @@ public sealed class BodyLookCheck
             {
                 ApplyVariant("");
                 var rows = Variants.Select((text, i) => new { variant = text.Length == 0 ? "(unchanged)" : text, p20MedianOfRoundsMs = Math.Round(_vGpu[i].OrderBy(x => x).ElementAt(_vGpu[i].Count / 2), 2), p20MinMs = Math.Round(_vGpu[i].Min(), 2), roundsMs = _vGpu[i].Select(x => Math.Round(x, 2)).ToArray() }).ToArray();
-                _measurements.Add(new { heightMetres = HeightAbove(), variants = rows, bakedDrawn = terrain.Bake is null ? -1 : terrain.BakedDrawn().Baked, bakeEligible = terrain.Bake is null ? -1 : terrain.BakedDrawn().Eligible, bakeRejectedForSnow = terrain.Bake?.RejectedForSnow ?? -1, bakeDroppedForLayers = terrain.Bake?.DroppedForLayers ?? -1 });
+                _measurements.Add(new { heightMetres = HeightAbove(), variants = rows, bakedDrawn = terrain.Bake is null ? -1 : terrain.BakedDrawn().Baked, bakeEligible = terrain.Bake is null ? -1 : terrain.BakedDrawn().Eligible, bakeSnowyBaked = terrain.Bake?.SnowyBaked ?? -1, bakeDroppedForLayers = terrain.Bake?.DroppedForLayers ?? -1 });
                 _log($"[Periapsis.Godot] bodylook measure {HeightAbove():F0} m: {System.Text.Json.JsonSerializer.Serialize(_measurements[^1])}");
                 _vSlot = -1;
                 _vGpu = null;
@@ -292,7 +292,7 @@ public sealed class BodyLookCheck
             primitivesVisible = Math.Round(Med(_mPrim)), drawCalls = Math.Round(Med(_mCalls)), chunksInFrustum = Med(_mFrustum), chunksBelowHorizon = Med(_mHorizon),
             waterChunksInFrustum = Med(_mWater), vertexSpacingPxMedian = Math.Round(Med(_mMedianPx), 1), vertexSpacingPxMax = Math.Round(Med(_mMaxPx), 1), levels = _mLevels,
             bakedDrawn = terrain.Bake is null ? -1 : terrain.BakedDrawn().Baked, bakeEligible = terrain.Bake is null ? -1 : terrain.BakedDrawn().Eligible, bakeWaitFrames = _bakeWaitFrames,
-            bakeRejectedForSnow = terrain.Bake?.RejectedForSnow ?? -1, bakeDroppedForLayers = terrain.Bake?.DroppedForLayers ?? -1, bakeTotalBaked = terrain.Bake?.BakedTotal ?? -1,
+            bakeSnowyBaked = terrain.Bake?.SnowyBaked ?? -1, bakeDroppedForLayers = terrain.Bake?.DroppedForLayers ?? -1, bakeTotalBaked = terrain.Bake?.BakedTotal ?? -1,
         });
         Samples.Add(new ViewSample(
             $"look-{_bodyId}{_tag}-{(int)Heights[_height]}m.png", HeightAbove(), Math.Round(Med(_mGpu), 2), Math.Round(_mGpu.Average(), 2), Math.Round(Med(_mCpu), 2), Math.Round(Med(_mPrim) / 1000.0, 1),

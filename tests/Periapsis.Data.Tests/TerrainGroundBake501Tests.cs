@@ -67,11 +67,11 @@ public class TerrainGroundBake501Tests
         var attributes = Attributes(new TerrainQuadtreeKey(4, 6, 20, 21), Hill);
         var first = TerrainGroundBake.BakeChunk(surface, attributes, Size, 1.5f, false);
         var second = TerrainGroundBake.BakeChunk(surface, attributes, Size, 1.5f, false);
-        Assert.NotNull(first);
-        Assert.Equal(TerrainGroundBake.ByteCount(Size), first!.Length);
+        Assert.Equal(TerrainGroundBake.ByteCount(Size), first.Ground.Length);
         // 64 + 32 + ... + 1 texels, four bytes each.
-        Assert.Equal((64 * 64 + 32 * 32 + 16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4, first.Length);
-        Assert.Equal(first, second);
+        Assert.Equal((64 * 64 + 32 * 32 + 16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4, first.Ground.Length);
+        Assert.Equal(first.Ground, second.Ground);
+        Assert.Null(first.Snow);
     }
 
     [Fact]
@@ -80,8 +80,8 @@ public class TerrainGroundBake501Tests
         // Texel (size - 1, y) of a chunk and texel (0, y) of the next chunk along the face's u axis are the same place: with the same sampler they hold the same colour and noise value, so a
         // chunk border has no step in it. (Not exactly equal: each is rounded to a byte, and the attributes a chunk interpolates between its own grid vertices are not the neighbour's.)
         var surface = FlatSurface();
-        var left = TerrainGroundBake.BakeChunk(surface, Attributes(new TerrainQuadtreeKey(4, 6, 20, 21), Hill), Size, 1.5f, false)!;
-        var right = TerrainGroundBake.BakeChunk(surface, Attributes(new TerrainQuadtreeKey(4, 6, 21, 21), Hill), Size, 1.5f, false)!;
+        var left = TerrainGroundBake.BakeChunk(surface, Attributes(new TerrainQuadtreeKey(4, 6, 20, 21), Hill), Size, 1.5f, false).Ground;
+        var right = TerrainGroundBake.BakeChunk(surface, Attributes(new TerrainQuadtreeKey(4, 6, 21, 21), Hill), Size, 1.5f, false).Ground;
         var worst = 0;
         for (var y = 0; y < Size; y++)
         {
@@ -97,7 +97,7 @@ public class TerrainGroundBake501Tests
     public void TheBakedColourIsSensibleAndTheCoarseNoiseFillsTheAlpha()
     {
         var surface = FlatSurface();
-        var bytes = TerrainGroundBake.BakeChunk(surface, Attributes(new TerrainQuadtreeKey(4, 6, 20, 21), Hill), Size, 1.5f, false)!;
+        var bytes = TerrainGroundBake.BakeChunk(surface, Attributes(new TerrainQuadtreeKey(4, 6, 20, 21), Hill), Size, 1.5f, false).Ground;
         var alphaMin = 255;
         var alphaMax = 0;
         for (var p = 0; p < Size * Size; p++)
@@ -111,14 +111,60 @@ public class TerrainGroundBake501Tests
     }
 
     [Fact]
-    public void ASnowyChunkIsNotBaked()
+    public void ASnowyChunkGetsASnowTextureAndABareOneDoesNot()
     {
-        // Above the snow line the family shares carry snow; the full shader's snow cover takes the fine noise in, which the baked colour leaves out, so such a chunk keeps the full shader.
+        // Above the snow line the family shares carry snow; the full shader's snow cover takes the fine noise in, so such a chunk also holds the full-snow colour and the cover's argument (plan 1516).
         var surface = FlatSurface();
         var snowy = TerrainGroundBake.BakeChunk(surface, Attributes(new TerrainQuadtreeKey(4, 6, 20, 21), (lat, lon) => 3000.0), Size, 1.5f, false);
-        Assert.Null(snowy);
+        Assert.NotNull(snowy.Snow);
+        Assert.Equal(TerrainGroundBake.ByteCount(TerrainGroundBake.SnowSize), snowy.Snow!.Length);
+        Assert.Equal(TerrainGroundBake.ByteCount(Size), snowy.Ground.Length);
         var bare = TerrainGroundBake.BakeChunk(surface, Attributes(new TerrainQuadtreeKey(4, 6, 20, 21), (lat, lon) => 500.0), Size, 1.5f, false);
-        Assert.NotNull(bare);
+        Assert.Null(bare.Snow);
+    }
+
+    [Fact]
+    public void TheSnowTextureHoldsTheFullSnowColourBrighterThanTheGroundAndTheCoverArgument()
+    {
+        var surface = FlatSurface();
+        var bake = TerrainGroundBake.BakeChunk(surface, Attributes(new TerrainQuadtreeKey(4, 6, 20, 21), (lat, lon) => 3000.0), Size, 1.5f, false);
+        var snow = bake.Snow!;
+        double ground = 0, white = 0;
+        var argumentMin = 255;
+        var argumentMax = 0;
+        for (var p = 0; p < TerrainGroundBake.SnowSize * TerrainGroundBake.SnowSize; p++)
+        {
+            white += snow[p * 4 + 1];
+            argumentMin = Math.Min(argumentMin, snow[p * 4 + 3]);
+            argumentMax = Math.Max(argumentMax, snow[p * 4 + 3]);
+        }
+        for (var p = 0; p < Size * Size; p++)
+            ground += bake.Ground[p * 4 + 1];
+        Assert.True(white / (TerrainGroundBake.SnowSize * TerrainGroundBake.SnowSize) > ground / (Size * Size) * 0.8, "full snow cover is about as bright as, or brighter than, the cover-0 ground");
+        Assert.True(argumentMax > argumentMin, "the cover's argument varies across the chunk");
+    }
+
+    [Fact]
+    public void TheGroundIsCloseToLinearInTheSnowCover()
+    {
+        // The baked pair stands for every cover in between by a mix: at half cover the exact colour must be within a few per cent of the mix of the two ends, over a snowy chunk's places.
+        var surface = FlatSurface();
+        var grid = Attributes(new TerrainQuadtreeKey(4, 6, 20, 21), (lat, lon) => 2400.0 + 300.0 * Math.Sin(lat * 900.0) * Math.Cos(lon * 700.0));
+        var worst = 0.0;
+        var count = 0;
+        for (var j = 0; j < TerrainGroundBake.Side - 1; j += 3)
+            for (var i = 0; i < TerrainGroundBake.Side - 1; i += 3)
+                foreach (var cover in new[] { 0.25f, 0.5f, 0.75f })
+                {
+                    var c0 = TerrainGroundBake.GroundAt(surface, grid, i, j, 0.4f, 0.6f, 4.0f, 1.5f, false, 0.0f);
+                    var c1 = TerrainGroundBake.GroundAt(surface, grid, i, j, 0.4f, 0.6f, 4.0f, 1.5f, false, 1.0f);
+                    var exact = TerrainGroundBake.GroundAt(surface, grid, i, j, 0.4f, 0.6f, 4.0f, 1.5f, false, cover);
+                    var mixG = c0.G * (1 - cover) + c1.G * cover;
+                    worst = Math.Max(worst, Math.Abs(exact.G - mixG) / Math.Max(exact.G, 0.02));
+                    count++;
+                }
+        Assert.True(count > 100);
+        Assert.True(worst < 0.06, $"the mix of the two ends differs from the exact colour by up to {worst:P1}");
     }
 
     [Fact]

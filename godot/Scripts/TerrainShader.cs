@@ -49,7 +49,8 @@ public static class TerrainShader
 
     private static string FullCode => Strip(Template, "BAKEDECL", "BAKEVERT", "BAKED");
 
-    private static string BakedCode => Strip(Template, "HEAVY", "FULL").Replace("@@COLOUR_SCALE@@", TerrainGroundBake.ColourScale.ToString("F3", System.Globalization.CultureInfo.InvariantCulture));
+    private static string BakedCode => Strip(Template, "HEAVY", "FULL").Replace("@@COLOUR_SCALE@@", TerrainGroundBake.ColourScale.ToString("F3", System.Globalization.CultureInfo.InvariantCulture))
+        .Replace("@@SNOW_SCALE@@", TerrainGroundBake.SnowColourScale.ToString("F3", System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>The text with every part between <c>//@@NAME_BEGIN</c> and <c>//@@NAME_END</c> (for each name given) removed.</summary>
     private static string Strip(string text, params string[] names)
@@ -66,15 +67,17 @@ public static class TerrainShader
         return text;
     }
 
-    private static readonly string[] BakedOnlyUniforms = { "bake_tex", "bake_size", "bake_layer" };
+    private static readonly string[] BakedOnlyUniforms = { "bake_tex", "bake_size", "bake_layer", "bake_snow_tex", "bake_snow_size", "bake_snow" };
     private static string[]? _bakedUniforms;
 
     /// <summary>Plan 501: a material of the baked variant for a full one: the same values for every uniform both programs have, and the layers of the baked ground.</summary>
-    public static ShaderMaterial CreateBakedMaterial(ShaderMaterial full, Texture layers, int size)
+    public static ShaderMaterial CreateBakedMaterial(ShaderMaterial full, Texture layers, int size, Texture snowLayers, int snowSize)
     {
         var baked = new ShaderMaterial { Shader = BakedShader, ResourceName = full.ResourceName + " baked" };
         baked.SetShaderParameter("bake_tex", layers);
         baked.SetShaderParameter("bake_size", (float)size);
+        baked.SetShaderParameter("bake_snow_tex", snowLayers);
+        baked.SetShaderParameter("bake_snow_size", (float)snowSize);
         SyncBaked(full, baked, null);
         return baked;
     }
@@ -323,6 +326,11 @@ varying float cos_slope;
 uniform sampler2DArray bake_tex : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float bake_size = 256.0;
 instance uniform int bake_layer = 0;
+// Plan 1516: a chunk with snow in it also has the same layer of this second, smaller array: rgb = the ground colour at full snow cover over the snow colour scale (sRGB code), a = the snow cover's
+// per-texel argument (coarse noise plus the family snow share) coded over -0.8 to 0.8. The fine noise's half is added per pixel, the cover made from it, and the two colours mixed by it.
+uniform sampler2DArray bake_snow_tex : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform float bake_snow_size = 128.0;
+instance uniform float bake_snow = 0.0;
 varying vec2 chunk_t;
 //@@BAKEDECL_END
 
@@ -659,7 +667,16 @@ void fragment() {
             // The texture holds the sRGB code of the colour (a plain 8-bit array on the rendering device, no hardware decode): to linear here.
             vec3 bk_code = bk.rgb;
             vec3 bk_lin = mix(bk_code / 12.92, pow((bk_code + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), bk_code));
-            ground = bk_lin * @@COLOUR_SCALE@@ * ratio;
+            vec3 bk_ground = bk_lin * @@COLOUR_SCALE@@;
+            if (bake_snow > 0.5) {
+                // Plan 1516: the snow cover of the full block, from the baked argument and this pixel's fine noise; the ground is linear in the cover (the baked colour is the cover at 0).
+                vec2 snow_uv = (chunk_t * (bake_snow_size - 1.0) + 0.5) / bake_snow_size;
+                vec4 bs = texture(bake_snow_tex, vec3(snow_uv, float(bake_layer)));
+                float snow_cover_b = smoothstep(-0.15, 0.25, (bs.a * 1.6 - 0.8) + 0.5 * n_fine_b);
+                vec3 bs_lin = mix(bs.rgb / 12.92, pow((bs.rgb + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), bs.rgb));
+                bk_ground = mix(bk_ground, bs_lin * @@SNOW_SCALE@@, snow_cover_b);
+            }
+            ground = bk_ground * ratio;
             // Below the shore: sand under shallow water going to dark sea floor, by this pixel's own depth, the colour map's tint on it as on the land (the baked land colour has it already).
             float depth_b = clamp(-elev, 0.0, 200.0);
             float under_b = smoothstep(0.0, 1.5, depth_b);
