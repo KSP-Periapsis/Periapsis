@@ -211,6 +211,9 @@ public static class PartStagingEligibility
     /// </summary>
     public static bool IsActionGroupCandidate(PartDefinition part)
     {
+        // Plan 1534: a part whose module lets go of named objects (a reactor's aeroshell panels) is offered dimmed, so the player can stage the jettison.
+        if (Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.ObjectJettisonOf(part) is not null)
+            return true;
         foreach (var node in StageActionModules(part))
         {
             var name = Periapsis.Data.Parts.Modules.ModuleFamilies.Resolve(GetModuleName(node));

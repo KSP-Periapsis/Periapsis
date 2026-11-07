@@ -557,7 +557,8 @@ public static class SimPresentationAdapter
                 p.MirrorAxis,
                 Periapsis.Data.Parts.B9PartSwitch.ChoicesOf(p.KeptModules),
                 rockSeed, rockRadius, p.ShroudHidden ?? false, p.CradleReleased ?? false, p.CradleOnly ?? false,
-                moduleStates is not null && moduleStates.TryGetValue(p.PartInstanceId, out var moduleState) ? moduleState : 0.0));
+                moduleStates is not null && moduleStates.TryGetValue(p.PartInstanceId, out var moduleState) ? moduleState : 0.0,
+                p.JettisonedObjects, p.JettisonOnly));
         }
         var made = new RenderPartsMemo(
             wheelStatesByInstanceId, activatedPartIds, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId,

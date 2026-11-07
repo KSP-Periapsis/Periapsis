@@ -3755,6 +3755,16 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                     }
                     if (firing is not null)
                         ActivatePartsTogether(PrimaryVesselIndex, firing);
+                    // Plan 1534: a part whose module lets go of named objects (a reactor's aeroshell panels) sheds them as debris when its stage fires.
+                    List<string>? shedding = null;
+                    foreach (var part in asmParts)
+                    {
+                        if (part.Stage == firedStage && _partCatalogueByName.TryGetValue(part.PartName, out var shedDef)
+                            && Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.ObjectJettisonOf(shedDef) is not null)
+                            (shedding ??= new List<string>()).Add(part.PartInstanceId);
+                    }
+                    if (shedding is not null)
+                        ReleaseObjects(PrimaryVesselIndex, shedding);
                     // Plan 1436: a deployable solar panel the player put in this stage opens with it (owner design choice; the original gives such a part no stage).
                     foreach (var part in asmParts)
                     {
@@ -11530,7 +11540,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 continue;
             }
             // Plan 1070: a released cradle is its own debris piece with its own mass, and is gone from the part it left.
-            if (part.CradleOnly is true && part.MassKg is { } cradleKg)
+            if ((part.CradleOnly is true || part.JettisonOnly is not null) && part.MassKg is { } cradleKg) // plan 1534: released objects too
             {
                 result[part.PartInstanceId] = cradleKg;
                 continue;

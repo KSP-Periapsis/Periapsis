@@ -111,6 +111,18 @@ public static class ModuleBehaviourRegistry
         return null;
     }
 
+    private static readonly ConditionalWeakTable<PartDefinition, ObjectJettisonSpec?[]> Jettisons = new();
+
+    /// <summary>Plan 1534: the objects the part's first registered module that jettisons some lets go of (see <see cref="ModuleBehaviourDefinition.ObjectJettison"/>), or null. Read once per definition.</summary>
+    public static ObjectJettisonSpec? ObjectJettisonOf(PartDefinition part) => Jettisons.GetValue(part, p =>
+    {
+        var table = _byName;
+        foreach (var child in p.SourceNode.Nodes)
+            if (ModuleName(child) is { } name && table.TryGetValue(name, out var definition) && definition.ObjectJettison(child) is { } spec)
+                return new[] { spec };
+        return new ObjectJettisonSpec?[] { null };
+    })[0];
+
     /// <summary>Plan 1403: the animation position the part's engines wait for after activation, or null when no registered module holds them. The largest of the modules'.</summary>
     public static double? EngineHoldOf(PartDefinition part) => EngineHolds.GetValue(part, p =>
     {

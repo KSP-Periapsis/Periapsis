@@ -174,6 +174,16 @@ public sealed partial class DemoFreePlaySession
         // Plan 131: a payload fairing deploys through the same activation as an engine or chute.
         var isFairing = part.Fairing is not null;
 
+        // Plan 1534: a part whose module lets go of named objects offers "Jettison panels" through the same activation.
+        var canJettison = _partCatalogueByName is not null && _partCatalogueByName.TryGetValue(partName, out var jettisonDef)
+            && Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.ObjectJettisonOf(jettisonDef) is not null;
+        if (canJettison)
+        {
+            var gone = part.JettisonedObjects is not null;
+            actions.Add(new PartAction(ActionActivatePart, "Jettison panels", isControlled && !gone,
+                !isControlled ? "not controlled" : gone ? "already jettisoned" : null));
+        }
+
         // ActivatePart: enabled when the part is an engine, parachute, decoupler, or fairing
         if (isEngine || isParachute || isDecoupler || isFairing)
         {
@@ -921,6 +931,10 @@ public sealed partial class DemoFreePlaySession
         }
         if (isDecoupler)
             return DecoupleAtPart(vesselIndex, partInstanceId);
+        // Plan 1534: the part's module lets go of named objects.
+        if (_partCatalogueByName.TryGetValue(part.PartName, out var jettisonDef)
+            && Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.ObjectJettisonOf(jettisonDef) is not null)
+            return ReleaseObjects(vesselIndex, new[] { partInstanceId }) > 0 ? null : "already jettisoned";
         return "nothing to activate";
     }
 

@@ -48,6 +48,47 @@ public static class PartVisibility
         public bool CradleReleased;
         /// <summary>Plan 1070: this part is that released cradle: only the cradle object is drawn.</summary>
         public bool CradleOnly;
+        /// <summary>Plan 1534: the comma separated model objects a module let go of (not drawn), and the objects this part IS (the only ones drawn).</summary>
+        public string? JettisonedObjects, JettisonOnly;
+    }
+
+    /// <summary>
+    /// Plan 1534: the generic debris spawn's two states. A part that let go of named objects (<paramref name="released"/>) does not draw them; the part that is those objects (<paramref name="only"/>, the debris
+    /// vessel's one part) draws nothing but them (and the objects on the way to them and inside them).
+    /// </summary>
+    private static void ApplyJettisoned(Node3D clone, string? released, string? only)
+    {
+        if (released is null && only is null)
+            return;
+        var found = new List<Node3D>();
+        if (released is not null)
+        {
+            GodotClipTree.FindAllBelow(clone, released.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), found);
+            foreach (var node in found)
+                node.Visible = false;
+            return;
+        }
+        var names = new HashSet<string>(only!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), StringComparer.Ordinal);
+        GodotClipTree.FindAllBelow(clone, names, found);
+        if (found.Count == 0)
+        {
+            clone.Visible = false; // the objects are not in this model (inactive in the file, no variant shows them): the debris piece draws nothing, not the whole part
+            return;
+        }
+        ShowOnly(clone, names, false);
+    }
+
+    private static bool ShowOnly(Node3D parent, HashSet<string> names, bool inside)
+    {
+        var any = false;
+        foreach (var child in GodotClipTree.Children(parent))
+        {
+            var match = inside || names.Contains(new GodotClipTree().NameOf(child));
+            var keep = ShowOnly(child, names, match) || match;
+            child.Visible = keep;
+            any |= keep;
+        }
+        return any;
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node3D, AppliedState> Applied = new();
@@ -58,13 +99,14 @@ public static class PartVisibility
 
     /// <summary><see cref="Apply"/> unless this model already shows exactly that (the same variant and the same occupancy under its bottom node).</summary>
     public static void ApplyIfChanged(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null,
-        bool shroudHidden = false, bool cradleReleased = false, bool cradleOnly = false)
+        bool shroudHidden = false, bool cradleReleased = false, bool cradleOnly = false, string? jettisonedObjects = null, string? jettisonOnly = null)
     {
         if (Applied.TryGetValue(clone, out var memo) && memo.Valid && memo.BottomOccupied == bottomOccupied && memo.ShroudHidden == shroudHidden
             && memo.CradleReleased == cradleReleased && memo.CradleOnly == cradleOnly
+            && string.Equals(memo.JettisonedObjects, jettisonedObjects, StringComparison.Ordinal) && string.Equals(memo.JettisonOnly, jettisonOnly, StringComparison.Ordinal)
             && string.Equals(memo.Variant, variantName, StringComparison.Ordinal) && B9PartSwitch.SameChoices(memo.B9, b9Choices))
             return;
-        Apply(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden, cradleReleased, cradleOnly);
+        Apply(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden, cradleReleased, cradleOnly, jettisonedObjects, jettisonOnly);
     }
 
     /// <summary>
@@ -214,9 +256,11 @@ public static class PartVisibility
     /// <param name="bottomOccupied">Whether something is stack-mounted under the part.</param>
     /// <param name="b9Choices">The part's saved B9 part switch subtypes (module id to <c>currentSubtype</c>, plan 678), or null for the defaults.</param>
     public static void Apply(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null,
-        bool shroudHidden = false, bool cradleReleased = false, bool cradleOnly = false)
+        bool shroudHidden = false, bool cradleReleased = false, bool cradleOnly = false, string? jettisonedObjects = null, string? jettisonOnly = null)
     {
         var memo = Applied.GetOrCreateValue(clone);
+        memo.JettisonedObjects = jettisonedObjects;
+        memo.JettisonOnly = jettisonOnly;
         memo.Variant = variantName;
         memo.BottomOccupied = bottomOccupied;
         memo.ShroudHidden = shroudHidden;
@@ -226,6 +270,7 @@ public static class PartVisibility
         memo.Valid = true;
         ApplyObjects(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden);
         ApplyCradle(clone, definition, cradleReleased, cradleOnly); // last: nothing the variant or a switch shows brings the cradle back
+        ApplyJettisoned(clone, jettisonedObjects, jettisonOnly);
     }
 
     private static void ApplyObjects(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices, bool shroudHidden)

@@ -2262,7 +2262,23 @@ public sealed class World
     /// (momentum is conserved). The parent's part list, mass and centre of mass are the caller's to change (<c>CradleReleased</c>, the lighter part), as for a dropped fairing.
     /// </summary>
     /// <returns>The index of the new debris vessel, or -1 when the part is not on the vessel, has released already, or weighs no more than the cradle.</returns>
-    public int AddCradleDebris(int vesselIndex, string capsulePartId, double cradleMassKg, double driftMetresPerSecond)
+    public int AddCradleDebris(int vesselIndex, string capsulePartId, double cradleMassKg, double driftMetresPerSecond) =>
+        AddReleasedDebris(vesselIndex, capsulePartId, cradleMassKg, new Vec3(0, -1, 0), driftMetresPerSecond, "-cradle",
+            p => p.CradleReleased is true || p.CradleOnly is true || p.JettisonOnly is not null,
+            p => p with { CradleReleased = null, CradleOnly = true });
+
+    /// <summary>
+    /// Plan 1534: a part lets go of named model objects (<see cref="Periapsis.Data.Parts.Modules.ObjectJettisonSpec"/>): they become a debris vessel of its own, as a cradle does (<see cref="AddCradleDebris"/>): one part, the
+    /// part with <see cref="CraftAssemblyPart.JettisonOnly"/> set to the object names and the id <c>&lt;part id&gt;-jettison</c>, <paramref name="massKg"/> of dry mass, pushed at <paramref name="speedMetresPerSecond"/>
+    /// along <paramref name="directionLocal"/> (the part's own frame, assembly axes). The parent's part list and mass are the caller's to change. Returns the new vessel's index, or -1.
+    /// </summary>
+    public int AddObjectDebris(int vesselIndex, string partId, string objectNames, double massKg, Vec3 directionLocal, double speedMetresPerSecond) =>
+        AddReleasedDebris(vesselIndex, partId, massKg, directionLocal, speedMetresPerSecond, "-jettison",
+            p => p.JettisonedObjects is not null || p.JettisonOnly is not null || p.CradleOnly is true,
+            p => p with { JettisonedObjects = null, JettisonOnly = objectNames });
+
+    private int AddReleasedDebris(int vesselIndex, string capsulePartId, double cradleMassKg, Vec3 directionLocal, double driftMetresPerSecond, string idSuffix,
+        Func<CraftAssemblyPart, bool> blocked, Func<CraftAssemblyPart, CraftAssemblyPart> mark)
     {
         if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
             return -1;
@@ -2272,22 +2288,23 @@ public sealed class World
         CraftAssemblyPart? found = null;
         foreach (var p in parts)
             if (string.Equals(p.PartInstanceId, capsulePartId, StringComparison.Ordinal)) { found = p; break; }
-        if (found is not { } part || part.CradleReleased is true || part.CradleOnly is true || part.MassKg is not { } partKg || partKg <= cradleMassKg)
+        if (found is not { } part || blocked(part) || part.MassKg is not { } partKg || partKg <= cradleMassKg)
             return -1;
 
         var vessel = AlignToUt(parent.Vessel, UniversalTime);
         var mu = FindMu(vessel.DominantBodyId);
         var stateA = vessel.RelativeState(mu);
         var attitude = parent.Attitude ?? Quat.Identity;
-        var debrisPart = part with
+        var debrisPart = mark(part with
         {
-            PartInstanceId = part.PartInstanceId + "-cradle", MassKg = cradleMassKg, Stage = null, ParentInstanceId = null, AttachLinks = null,
+            PartInstanceId = part.PartInstanceId + idSuffix, MassKg = cradleMassKg, Stage = null, ParentInstanceId = null, AttachLinks = null,
             FuelLineTargetInstanceId = null, StrutTargetInstanceId = null, Fairing = null, LinkedMesh = null, CoMOffset = null, Flag = null, FlagShown = null, FlagMirrored = null,
-            CrewMassKg = 0.0, CrossFeed = null, KeptModules = null, ShroudHidden = null, CradleReleased = null, CradleOnly = true,
-        };
+            CrewMassKg = 0.0, CrossFeed = null, KeptModules = null, ShroudHidden = null,
+        });
         var omega = parent.AngularVelocity ?? Vec3.Zero;
         var offsetBody = CraftAssembly.AssemblyToBodyPosition(debrisPart.LocalPose.Position - ComputeComLocal(parts));
-        var down = attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(new Vec3(0, -1, 0))));
+        var dirLen = directionLocal.Magnitude;
+        var down = attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(dirLen > 1e-9 ? directionLocal * (1.0 / dirLen) : new Vec3(0, -1, 0))));
         var velocity = stateA.Velocity + (omega.SqrMagnitude > 0 ? attitude.Rotate(Vec3.Cross(omega, offsetBody)) : Vec3.Zero) + down * driftMetresPerSecond;
         var state = new StateVector(stateA.Position + attitude.Rotate(offsetBody), velocity);
         var el = TwoBody.ElementsFromState(mu, state, epoch: vessel.UniversalTime, bodyRefId: vessel.DominantBodyId);
@@ -3281,6 +3298,10 @@ public sealed class World
             kids.Add(new ConfigPair("cradleReleased", "True")); // plan 1070
         if (part.CradleOnly is true)
             kids.Add(new ConfigPair("cradleOnly", "True")); // plan 1070
+        if (!string.IsNullOrEmpty(part.JettisonedObjects))
+            kids.Add(new ConfigPair("jettisonedObjects", part.JettisonedObjects!)); // plan 1534
+        if (!string.IsNullOrEmpty(part.JettisonOnly))
+            kids.Add(new ConfigPair("jettisonOnly", part.JettisonOnly!)); // plan 1534
         if (part.FlagShown is false)
             kids.Add(new ConfigPair("flagShown", "False"));
         if (part.FlagMirrored is true)

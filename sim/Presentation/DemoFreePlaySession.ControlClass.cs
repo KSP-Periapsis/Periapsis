@@ -60,7 +60,7 @@ public sealed partial class DemoFreePlaySession
         var allKnown = true;
         foreach (var part in parts)
         {
-            if (part.CradleOnly is true)
+            if (part.CradleOnly is true || part.JettisonOnly is not null) // plan 1534: released objects are debris, not a command part
                 continue; // plan 1070: a released cradle is a piece of the capsule's shell, not a command part
             if (part.PartName is not { } name || !_partCatalogueByName.TryGetValue(name, out var def))
             {

@@ -95,8 +95,12 @@ public readonly struct RenderPartSnapshot
         bool shroudHidden = false,
         bool cradleReleased = false,
         bool cradleOnly = false,
-        double moduleState = 0.0)
+        double moduleState = 0.0,
+        string? jettisonedObjects = null,
+        string? jettisonOnly = null)
     {
+        JettisonedObjects = jettisonedObjects;
+        JettisonOnly = jettisonOnly;
         ModuleState = moduleState;
         CradleReleased = cradleReleased;
         CradleOnly = cradleOnly;
@@ -146,6 +150,12 @@ public readonly struct RenderPartSnapshot
 
     /// <summary>Plan 1070: this part is that released cradle (the debris vessel's one part): the head draws only the model object the part's cradle names.</summary>
     public bool CradleOnly { get; }
+
+    /// <summary>Plan 1534: comma separated names of the model objects a module of the part let go of as a debris vessel; the head does not draw them. Null: none.</summary>
+    public string? JettisonedObjects { get; }
+
+    /// <summary>Plan 1534: this part is the released objects (the debris vessel's one part): the head draws only the objects named here (comma separated). Null: a whole part.</summary>
+    public string? JettisonOnly { get; }
 
     /// <summary>Plan 697: for a held asteroid (a part the craft carries, docs/41 §9) the seed its shape is made from; -1 for any other part. The head draws the rock, which has no model file.</summary>
     public int RockSeed { get; }

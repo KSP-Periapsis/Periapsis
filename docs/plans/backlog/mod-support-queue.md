@@ -5,11 +5,12 @@ DLLs; temporary test installs go under the temp folder). Plans 1387, 1440 to 145
 modding doc, per-game mod lists, hidden parts, the lift fans' hover assist and rotors, the intake door and the SCANsat resource display. Visual mods (EVE,
 Scatterer, Parallax) are out of scope for now (plan 1387 section 7).
 
-What is left (the modules plan 1464 chose not to build, on the modded test copy: 20 of 928 parts still carry one, 11 module names):
+Plan 1534 built `ModuleMultiJettison` (8 parts) with a generic debris spawn (`ObjectJettisonSpec`, `DemoFreePlaySession.ReleaseObjects`); open there: no stage card for a part whose only stage action is a jettison, and the default staging of the module is unknown `[H]`.
+
+What is left (on the modded test copy; the WBI arm and crane are low value by the owner's decision, the rest need systems that do not exist yet):
 
 | Module | Parts | What it would take |
 |---|---|---|
-| `ModuleMultiJettison` | 8 | a jettison of named panels on staging with debris; cosmetic (20 kg of aeroshell panels), needs a generic debris spawn |
 | `WBI*Controller`/`WBIServoManager` (sample arm and crane) | 2 | the mod's own servo plugin (`WBILightController`, `WBIMagnetController`, `WBIRotationController`, `WBITranslationController`); plan 469's servos cover a different module family |
 | legacy NF Electrical reactors, fuel and recycler | 10 | nothing: `category = none`, hidden in the original |
 | DMagic `DMAnomalyScanner` | 1 | plan 1476 left it: needs the list of surface anomalies of a body and the distance to the nearest (the mod files the result under it) |

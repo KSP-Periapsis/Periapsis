@@ -41,6 +41,12 @@ public sealed class StagingCheck
     private bool _done;
     private int _cradleVessels;
     private double _cradleKg;
+    // Plan 1534: the generic debris spawn (a part's named objects leaving as a debris vessel): vessels made, their mass, the object names, and the part's mass before and after.
+    private int _jettisonVessels;
+    private double _jettisonKg;
+    private string? _jettisonNames;
+    private string? _jettisonedPart;
+    private double _jettisonedPartKgNow;
     private string? _releasedPart;
     private double _releasedPartKgNow;
     private readonly Dictionary<string, double> _partKgMax = new(StringComparer.Ordinal);
@@ -162,6 +168,26 @@ public sealed class StagingCheck
             }
         }
         _cradleVessels = Math.Max(_cradleVessels, count);
+        var shed = 0;
+        for (var i = DemoFreePlaySession.PrimaryVesselIndex + 1; i < vessels.Count; i++)
+        {
+            if (vessels[i].AssemblyParts is { } shedParts && shedParts.FirstOrDefault(p => p.JettisonOnly is not null) is { JettisonOnly: { } names } piece)
+            {
+                shed++;
+                _jettisonKg = piece.MassKg ?? 0.0;
+                _jettisonNames = names;
+            }
+        }
+        _jettisonVessels = Math.Max(_jettisonVessels, shed);
+        if (vessels.Count > DemoFreePlaySession.PrimaryVesselIndex && vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts is { } own)
+            foreach (var p in own)
+            {
+                if (p.JettisonedObjects is not null)
+                {
+                    _jettisonedPart = p.PartInstanceId;
+                    _jettisonedPartKgNow = p.MassKg ?? 0.0;
+                }
+            }
         if (vessels.Count > DemoFreePlaySession.PrimaryVesselIndex && vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts is { } primary)
         {
             foreach (var p in primary)
@@ -175,6 +201,22 @@ public sealed class StagingCheck
                 }
             }
         }
+    }
+
+    /// <summary>Plan 1534: how many model objects named by the released set (<c>JettisonOnly</c> of the debris piece) are in the scene and drawn (<paramref name="visible"/>) or hidden.</summary>
+    private int JettisonNodes(bool? visible)
+    {
+        var names = (_jettisonNames ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var count = 0;
+        void Walk(Godot.Node node)
+        {
+            if (node is Godot.Node3D n3 && n3.HasMeta(ModelBuilder.ModelNodeNameMeta) && names.Contains(new GodotClipTree().NameOf(n3)) && (visible is null || n3.IsVisibleInTree() == visible))
+                count++;
+            foreach (var child in node.GetChildren())
+                Walk(child);
+        }
+        Walk(_hud.GetTree().Root);
+        return count;
     }
 
     /// <summary>How many cradle objects (the <c>Jettison</c> node of a KV capsule's model) are in the scene and drawn (<paramref name="visible"/>) or not.</summary>
@@ -290,6 +332,14 @@ public sealed class StagingCheck
             ["cradleDebrisKg"] = Math.Round(_cradleKg, 3),
             ["capsulePartKgBefore"] = _releasedPart is not null && _partKgMax.TryGetValue(_releasedPart, out var before) ? Math.Round(before, 3) : null,
             ["capsulePartKgAfter"] = _releasedPart is not null ? Math.Round(_releasedPartKgNow, 3) : null,
+            ["jettisonDebrisVessels"] = _jettisonVessels,
+            ["jettisonDebrisKg"] = Math.Round(_jettisonKg, 3),
+            ["jettisonObjectNames"] = _jettisonNames,
+            ["jettisonedPartKgBefore"] = _jettisonedPart is not null && _partKgMax.TryGetValue(_jettisonedPart, out var kgBefore) ? Math.Round(kgBefore, 3) : null,
+            ["jettisonedPartKgAfter"] = _jettisonedPart is not null ? Math.Round(_jettisonedPartKgNow, 3) : null,
+            ["jettisonObjectsInScene"] = _jettisonNames is null ? null : JettisonNodes(null),
+            ["jettisonObjectsDrawn"] = _jettisonNames is null ? null : JettisonNodes(true),
+            ["jettisonObjectsHidden"] = _jettisonNames is null ? null : JettisonNodes(false),
             ["events"] = _events,
             ["final"] = Describe(),
             ["debris"] = _debris.Values.Select(d => new Dictionary<string, object?>

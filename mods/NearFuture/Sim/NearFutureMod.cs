@@ -16,7 +16,7 @@ public sealed class NearFutureMod : IPeriapsisMod
 
     /// <inheritdoc />
     public IReadOnlyList<ModuleBehaviourDefinition> Modules { get; } = StateDriverModules.All
-        .Concat(new ModuleBehaviourDefinition[] { new CurvedSolarPanelBehaviour(), new DischargeCapacitorBehaviour(), new VariableIspEngineBehaviour(), new VariablePowerEngineBehaviour(), new AdvancedColorChangerBehaviour() })
+        .Concat(new ModuleBehaviourDefinition[] { new CurvedSolarPanelBehaviour(), new DischargeCapacitorBehaviour(), new VariableIspEngineBehaviour(), new VariablePowerEngineBehaviour(), new AdvancedColorChangerBehaviour(), new MultiJettisonBehaviour() })
         .Concat(AntennaFeedModules.All)
         .ToArray();
 
@@ -26,7 +26,7 @@ public sealed class NearFutureMod : IPeriapsisMod
         ["DeployableEngines"] = new(ModStatus.Works, "Engine hold on the deploy animation and the engine-mode clip work; look-at constraints of the Near Future mount links work.", "1403, 1447"),
         ["NearFutureAeronautics"] = new(ModStatus.WorksWithGaps, "Hover hold, rotor spin and blur work; `AnimatedIntake` is accepted but the intake door stays open (no intake switch); rotors have no reverse toggle or tilt clip.", "1464, 1472"),
         ["NearFutureConstruction"] = new(ModStatus.Works, "Every part has a behaviour for every module; nothing open.", "1387, 1388"),
-        ["NearFutureElectrical"] = new(ModStatus.WorksWithGaps, "10 legacy reactor and fuel parts (hidden in the original too, `category = none`) are inert: replaced by the SystemHeat reactors. 8 `nfe-reactor-*` parts do not throw off their aeroshell panels on staging (`ModuleMultiJettison`, cosmetic). Capacitors and the SystemHeat reactors work.", "1440, 1445, 1452, 1464"),
+        ["NearFutureElectrical"] = new(ModStatus.WorksWithGaps, "10 legacy reactor and fuel parts (hidden in the original too, `category = none`) are inert: replaced by the SystemHeat reactors. The 8 `nfe-reactor-*` parts throw off their aeroshell panels as a debris piece when staged or from the part menu (`ModuleMultiJettison`, plan 1534; the rule is read from key names `[H]`, the push strength is a design value, and a part is not put in a stage by default). Capacitors and the SystemHeat reactors work.", "1440, 1445, 1452, 1464"),
         ["NearFutureLaunchVehicles"] = new(ModStatus.WorksWithGaps, "6 parts carry the ReStock shader hints `ModuleRestockDepthMask` (4) and `ModuleRestockModifyFairingMaterials` (2); cosmetic and inert.", "1389, 1390, 1472"),
         ["NearFutureProps"] = new(ModStatus.NotLoaded, "IVA props only (264 configs, no parts); they need RasterPropMonitor and an interior view that is not read, so nothing of it runs.", "1387"),
         ["NearFuturePropulsion"] = new(ModStatus.Works, "Variable engines, RCS glow per nozzle, model emitters and all engine settings work; the RCS glow curve is one value per part `[H]`.", "1389, 1444, 1447, 1452, 1478, 1480"),
@@ -47,6 +47,7 @@ public sealed class NearFutureMod : IPeriapsisMod
         ["VariableISPEngine"] = new("Near Future Propulsion", "Engine setting (slider 0 to 100) that retunes the part's engine modules, per mode", "CurThrustSetting, EnergyUsage; VARIABLEISPMODE nodes with an IspThrustCurve node"),
         ["VariablePowerEngine"] = new("Near Future Propulsion", "Engine setting (slider 0 to 100) that retunes the part's engine module", "CurPowerSetting, ConstantThrust; PowerCurve and IspCurve nodes"),
         ["ModuleAdvancedColorChanger"] = new("Near Future Spacecraft", "Stock equivalent: a cabin light colour changer (emissive colour on the Light group) is written as a stock ModuleColorChanger beside the module", "shaderProperty, defaultActionGroup, animRate; redCurve, greenCurve, blueCurve nodes"),
+        ["ModuleMultiJettison"] = new("Near Future Electrical", "Generic debris spawn: the named panel transforms leave as a debris vessel of their own on staging or the part action, their mass off the part", "fairingTransformName, fairingTotalMass, jettisonDirection, jettisonForce"),
         ["ModuleAntennaFeed"] = new("Near Future Exploration", "Stepped: a ray from the feed point finds a deployed reflector's dish and adds its range to the feeder's own; part window rows", "FeedTransformName, RayDistance, FeedScale"),
         ["ModuleDataTransmitterFeedeable"] = new("Near Future Exploration", "Transmitter whose range takes the reflector bonus its feed finds (also the spelling ModuleDataTransmitterFeedable)", "the stock transmitter keys"),
         ["ModuleDeployableReflector"] = new("Near Future Exploration", "Deployable antenna part (extend and retract) whose dish colliders give the feed its added range", "AddedRange, DishColliderName, animationName"),

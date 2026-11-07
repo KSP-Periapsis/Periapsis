@@ -13,7 +13,7 @@ public static class LiveMassRefresh
 {
     /// <summary>Plan 1070: the mass of the cradle a part has released (its definition's, by part name), 0 for a part that has not released one.</summary>
     public static double ReleasedKg(in CraftAssemblyPart part, IReadOnlyDictionary<string, double>? cradleKgByPartName) =>
-        part.CradleReleased is true && cradleKgByPartName is not null && cradleKgByPartName.TryGetValue(part.PartName, out var kg) ? kg : 0.0;
+        (part.CradleReleased is true || part.JettisonedObjects is not null) && cradleKgByPartName is not null && cradleKgByPartName.TryGetValue(part.PartName, out var kg) ? kg : 0.0;
 
     // Plan 1390: a part set to a part switch subtype weighs that subtype's dry mass: the table holds it under the part's bound name, the part name alone is the default subtypes'.
     private static bool TryDry(IReadOnlyDictionary<string, double> table, in CraftAssemblyPart part, out double dry) =>

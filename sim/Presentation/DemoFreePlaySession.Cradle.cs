@@ -12,6 +12,49 @@ public sealed partial class DemoFreePlaySession
     /// <summary>How fast, m/s relative to the capsule, a released cradle drifts down the stack (the decoupler's push on a part of about its mass, <c>[H]</c>: the config's <c>ejectionForce</c> acts on the stage below).</summary>
     public const double CradleDriftMetresPerSecond = 1.5;
 
+    /// <summary>
+    /// Plan 1534 (the generic debris spawn): every part of <paramref name="partIds"/> whose module names objects to let go of
+    /// (<see cref="Periapsis.Data.Parts.Modules.ModuleBehaviourDefinition.ObjectJettison"/>) and has not let them go yet sheds them as a debris vessel
+    /// (<c>World.AddObjectDebris</c>); the part gets the lighter mass and <c>JettisonedObjects</c>, the vessel's dry mass goes down by the same, and the centre of mass moves with it.
+    /// Returns how many parts released.
+    /// </summary>
+    private int ReleaseObjects(int vesselIndex, IEnumerable<string> partIds)
+    {
+        var released = 0;
+        if (_partCatalogueByName is null)
+            return 0;
+        foreach (var partId in partIds)
+        {
+            if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || World.Vessels[vesselIndex].AssemblyParts is not { Count: > 0 } old)
+                return released;
+            var at = -1;
+            for (var i = 0; i < old.Count; i++)
+                if (string.Equals(old[i].PartInstanceId, partId, StringComparison.Ordinal)) { at = i; break; }
+            if (at < 0 || old[at].JettisonedObjects is not null || old[at].JettisonOnly is not null
+                || !_partCatalogueByName.TryGetValue(old[at].PartName, out var def)
+                || Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.ObjectJettisonOf(def) is not { } spec)
+                continue;
+            var kg = Units.MassUnits.TonnesToKg(spec.MassTonnesFor(def.MassTonnes ?? 0.0));
+            var made = World.AddObjectDebris(vesselIndex, partId, spec.JoinedNames, kg,
+                new Periapsis.Sim.Math.Vec3(spec.DirectionX, spec.DirectionY, spec.DirectionZ), spec.SpeedMetresPerSecond);
+            if (made < 0)
+                continue;
+            var fresh = new List<CraftAssemblyPart>(old);
+            fresh[at] = old[at] with { MassKg = old[at].MassKg - kg, JettisonedObjects = spec.JoinedNames };
+            if (World.Vessels[vesselIndex].Inventory is ResourceInventory inv && inv.DryMassKg > kg)
+                World.ReplaceInventory(vesselIndex, inv.WithDryMassKg(inv.DryMassKg - kg));
+            if (vesselIndex == PrimaryVesselIndex)
+                CommitFreshPrimaryParts(old, fresh);
+            else
+                World.ReplaceAssemblyParts(vesselIndex, fresh);
+            ClassifyNewPieces(made); // no pod or core: Debris
+            if (vesselIndex == PrimaryVesselIndex)
+                RecordSeparatingPieces(made);
+            released++;
+        }
+        return released;
+    }
+
     private IReadOnlyDictionary<string, double>? _cradleKgByName;
     private IReadOnlyDictionary<string, PartDefinition>? _cradleKgFor;
 
@@ -25,8 +68,12 @@ public sealed partial class DemoFreePlaySession
         {
             var map = new Dictionary<string, double>(StringComparer.Ordinal);
             foreach (var (name, def) in catalogue)
+            {
                 if (PartCradle.MassTonnes(def) is > 0 and var tonnes)
                     map[name] = Units.MassUnits.TonnesToKg(tonnes);
+                else if (Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.ObjectJettisonOf(def) is { } spec && spec.MassTonnesFor(def.MassTonnes ?? 0.0) is > 0 and var jettisonTonnes)
+                    map[name] = Units.MassUnits.TonnesToKg(jettisonTonnes); // plan 1534: what a part's jettisoned objects weigh
+            }
             _cradleKgByName = map;
             _cradleKgFor = catalogue;
         }

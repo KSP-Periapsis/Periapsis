@@ -10,7 +10,7 @@ Labels follow `04`: `[C]` measured, `[P]` probable, `[H]` not tested.
 <!-- BEGIN GENERATED: counts (tools/ModdingDoc, do not edit by hand) -->
 | What | Count |
 |---|---|
-| Plugin modules with a behaviour (module registry) | 54 |
+| Plugin modules with a behaviour (module registry) | 55 |
 | Part-switch modules accepted | 4 |
 | Contract parameter types known / with a runtime body | 27 / 26 |
 | Contract requirement types known / with a runtime body | 26 / 26 |
@@ -118,6 +118,7 @@ never makes a part fail to load.
 | `ModuleDataTransmitterFeedeable` | Near Future Exploration | Transmitter whose range takes the reflector bonus its feed finds (also the spelling ModuleDataTransmitterFeedable) | the stock transmitter keys |
 | `ModuleDeployableEngine` | Deployable Engines | State driver and engine hold: the engines wait for the deploy animation | EngineAnimationName, WaitForAnimation |
 | `ModuleDeployableReflector` | Near Future Exploration | Deployable antenna part (extend and retract) whose dish colliders give the feed its added range | AddedRange, DishColliderName, animationName |
+| `ModuleMultiJettison` | Near Future Electrical | Generic debris spawn: the named panel transforms leave as a debris vessel of their own on staging or the part action, their mass off the part | fairingTransformName, fairingTotalMass, jettisonDirection, jettisonForce |
 | `ModuleMultiStateEngine` | Deployable Engines | State driver: the engine-mode animation | EngineAnimationName, EngineIDAtTimeZero |
 | `ModuleRCSEmissive` | Near Future Propulsion | State driver: the meshes under an RCS block's thruster transforms glow with the block's thrust | redCurve, greenCurve, blueCurve, alphaCurve, shaderColorParameter; thrusterTransformName of the block's RCS module |
 | `ModuleSCANresourceScanner` | SCANsat | Scanner (the same rule as SCANsat) of the mod's patch on the stock survey and orbital scanners; part window, start and stop | sensorType, fov, min_alt, max_alt, best_alt, requireLight, scanName; RESOURCE node (ElectricCharge rate) |

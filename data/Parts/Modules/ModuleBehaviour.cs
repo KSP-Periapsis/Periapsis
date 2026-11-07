@@ -213,6 +213,9 @@ public abstract class ModuleBehaviourDefinition
     /// <summary>Plan 1533: the name of the model transforms whose forwards are the panel's faces (a curved solar panel's array), or null (the default). The output of a solar panel is then the mean of the sun cosines over them (see <see cref="PanelTransformFan"/>).</summary>
     public virtual string? PanelTransformName(ConfigNode module) => null;
 
+    /// <summary>Plan 1534: the named model objects this module lets go of as a debris piece of their own when the part is staged or its jettison action is used (a reactor's aeroshell panels), or null (the default). See <see cref="ObjectJettisonSpec"/>.</summary>
+    public virtual ObjectJettisonSpec? ObjectJettison(ConfigNode module) => null;
+
     /// <summary>The tunings of the part's engine modules at <paramref name="setting"/>; empty when the module does not change an engine.</summary>
     public virtual IReadOnlyList<EngineTuning> EngineTunings(ConfigNode module, double setting) => Array.Empty<EngineTuning>();
 }

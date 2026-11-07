@@ -61,6 +61,20 @@ public readonly struct GodotClipTree : IClipTree<Node3D>
         return null;
     }
 
+    /// <summary>Plan 1534: every model object <b>below</b> <paramref name="root"/> whose name is one of <paramref name="names"/> (a name may belong to several objects, the panels of a reactor), added to <paramref name="found"/>.</summary>
+    public static void FindAllBelow(Node3D root, ICollection<string> names, List<Node3D> found)
+    {
+        foreach (var child in root.GetChildren())
+        {
+            if (child is not Node3D n || !n.HasMeta(ModelBuilder.ModelNodeNameMeta))
+                continue;
+            if (names.Contains(new GodotClipTree().NameOf(n)))
+                found.Add(n);
+            else
+                FindAllBelow(n, names, found);
+        }
+    }
+
     private static Node3D? FindIn(Node3D node, string name)
     {
         if (string.Equals(new GodotClipTree().NameOf(node), name, System.StringComparison.Ordinal))

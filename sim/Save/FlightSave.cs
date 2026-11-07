@@ -418,7 +418,9 @@ public static class FlightSave
                 FlagMirrored: string.Equals(flagMirrored?.Trim(), "True", StringComparison.OrdinalIgnoreCase) ? true : null,
                 ShroudHidden: string.Equals(FirstPair(child, "shroudHidden")?.Trim(), "True", StringComparison.OrdinalIgnoreCase) ? true : null,
                 CradleReleased: string.Equals(FirstPair(child, "cradleReleased")?.Trim(), "True", StringComparison.OrdinalIgnoreCase) ? true : null,
-                CradleOnly: string.Equals(FirstPair(child, "cradleOnly")?.Trim(), "True", StringComparison.OrdinalIgnoreCase) ? true : null));
+                CradleOnly: string.Equals(FirstPair(child, "cradleOnly")?.Trim(), "True", StringComparison.OrdinalIgnoreCase) ? true : null,
+                JettisonedObjects: FirstPair(child, "jettisonedObjects") is { Length: > 0 } jettisoned ? jettisoned.Trim() : null,
+                JettisonOnly: FirstPair(child, "jettisonOnly") is { Length: > 0 } jettisonOnly ? jettisonOnly.Trim() : null));
         }
 
         return parts;
