@@ -161,6 +161,8 @@ public static class ForwardOrbitPath
 
         double prevT = startUt;
         var clipped = false;
+        var pos = new Dictionary<int, Vec3>(bodies.Count);
+        var vel = new Dictionary<int, Vec3>(bodies.Count);
         for (var i = 0; i < maxSamples; i++)
         {
             double t;
@@ -186,7 +188,7 @@ public static class ForwardOrbitPath
             }
             prevT = t;
 
-            PositionsAt(bodies, t, positionsNow, velocitiesNow, out var pos, out var vel);
+            PositionsAt(bodies, t, positionsNow, velocitiesNow, pos, vel);
             if (!pos.TryGetValue(current.Id, out var centre))
                 break;
 
@@ -380,10 +382,12 @@ public static class ForwardOrbitPath
         var patchTimes = TimesByTrueAnomaly(newBody.Mu, elNew, tCross, tCross + span, samples, captured ? 0 : soi * 1.1);
         var pts = new List<Point>(samples);
         var denom = samples - 1;
+        var pos = new Dictionary<int, Vec3>(bodies.Count);
+        var vel = new Dictionary<int, Vec3>(bodies.Count);
         for (var i = 0; i < samples; i++)
         {
             var t = patchTimes is null ? tCross + span * i / denom : patchTimes[i];
-            PositionsAt(bodies, t, positionsNow, velocitiesNow, out var pos, out var vel);
+            PositionsAt(bodies, t, positionsNow, velocitiesNow, pos, vel);
             if (!pos.TryGetValue(newBodyId, out var centre))
                 break;
 
@@ -680,11 +684,26 @@ public static class ForwardOrbitPath
         out Dictionary<int, Vec3> pos,
         out Dictionary<int, Vec3> vel)
     {
+        pos = new Dictionary<int, Vec3>(fallbackPos.Count);
+        vel = new Dictionary<int, Vec3>();
+        PositionsAt(bodies, ut, fallbackPos, fallbackVel, pos, vel);
+    }
+
+    /// <summary>The same answer as the allocating overload, written into two dictionaries the walk reuses for every sample (cleared first).</summary>
+    private static void PositionsAt(
+        IReadOnlyList<BodyRecord> bodies,
+        double ut,
+        IReadOnlyDictionary<int, Vec3> fallbackPos,
+        IReadOnlyDictionary<int, Vec3>? fallbackVel,
+        Dictionary<int, Vec3> pos,
+        Dictionary<int, Vec3> vel)
+    {
         if (HasEphemeris(bodies))
         {
-            (pos, vel) = BodyPropagator.ComputeAll(bodies, ut);
-            foreach (var b in bodies)
+            BodyPropagator.ComputeAllInto(bodies, ut, pos, vel);
+            for (var i = 0; i < bodies.Count; i++)
             {
+                var b = bodies[i];
                 if (b.Ephemeris is not null)
                     continue;
                 if (fallbackPos.TryGetValue(b.Id, out var p))
@@ -695,10 +714,10 @@ public static class ForwardOrbitPath
         }
         else
         {
-            pos = new Dictionary<int, Vec3>(fallbackPos.Count);
+            pos.Clear();
+            vel.Clear();
             foreach (var kv in fallbackPos)
                 pos[kv.Key] = kv.Value;
-            vel = new Dictionary<int, Vec3>();
             if (fallbackVel is not null)
             {
                 foreach (var kv in fallbackVel)

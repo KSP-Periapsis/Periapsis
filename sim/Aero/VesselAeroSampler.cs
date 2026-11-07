@@ -596,8 +596,10 @@ public static class VesselAeroSampler
         var liftForce = Vec3.Zero;
         var liftTorque = Vec3.Zero;
 
-        foreach (var part in comRelativeParts)
+        // Indexed, not enumerated: the interface enumerator of a part list is an object made for every sample (plan 1556).
+        for (var partIndex = 0; partIndex < comRelativeParts.Count; partIndex++)
         {
+            var part = comRelativeParts[partIndex];
             // Inside a closed payload fairing (plan 131): no drag, lift or body lift.
             if (dragOcclusion?.ShieldedParts?.Contains(part.PartInstanceId) == true)
                 continue;

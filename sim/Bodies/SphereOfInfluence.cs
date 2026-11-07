@@ -28,11 +28,10 @@ public static class SphereOfInfluence
         if (bodies.Count == 0)
             throw new ArgumentException("Body catalogue is empty.", nameof(bodies));
 
-        var byId = new Dictionary<int, BodyRecord>(bodies.Count);
         BodyRecord? root = null;
-        foreach (var b in bodies)
+        for (var bi = 0; bi < bodies.Count; bi++)
         {
-            byId[b.Id] = b;
+            var b = bodies[bi];
             if (b.ParentId is null)
             {
                 if (root is not null)
@@ -49,12 +48,13 @@ public static class SphereOfInfluence
         var bestDist = double.PositiveInfinity;
         var bestSoi = double.PositiveInfinity;
 
-        foreach (var b in bodies)
+        for (var bi = 0; bi < bodies.Count; bi++)
         {
+            var b = bodies[bi];
             if (!Contains(b, root.Value, vesselPositionInertial, bodyPositionsInertial))
                 continue;
 
-            var depth = Depth(b, byId);
+            var depth = Depth(b, bodies);
             double dist;
             if (b.Id == root.Value.Id)
             {
@@ -132,7 +132,7 @@ public static class SphereOfInfluence
         return (vesselPositionInertial - centre).Magnitude < body.SphereOfInfluenceRadius;
     }
 
-    private static int Depth(BodyRecord body, Dictionary<int, BodyRecord> byId)
+    private static int Depth(BodyRecord body, IReadOnlyList<BodyRecord> bodies)
     {
         var depth = 0;
         var current = body;
@@ -140,9 +140,18 @@ public static class SphereOfInfluence
         while (current.ParentId is int pid)
         {
             depth++;
-            if (!byId.TryGetValue(pid, out current))
+            var found = false;
+            for (var i = bodies.Count - 1; i >= 0; i--)
+            {
+                if (bodies[i].Id != pid)
+                    continue;
+                current = bodies[i];
+                found = true;
+                break;
+            }
+            if (!found)
                 throw new ArgumentException($"Body {body.Id} references missing parent {pid}.");
-            if (++guard > byId.Count)
+            if (++guard > bodies.Count)
                 throw new ArgumentException("Parent cycle detected in body catalogue.");
         }
 

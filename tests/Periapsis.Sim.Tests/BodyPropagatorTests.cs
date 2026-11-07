@@ -152,6 +152,26 @@ public class BodyPropagatorTests
     }
 
     [Fact]
+    public void ComputeAllInto_gives_the_same_entries_as_ComputeAll_into_reused_dictionaries()
+    {
+        var bodies = MakeHierarchy();
+        var pos = new Dictionary<int, Vec3>();
+        var vel = new Dictionary<int, Vec3>();
+        foreach (var ut in new[] { 12345.0, 99999.5, 0.0 })
+        {
+            var (posAll, velAll) = BodyPropagator.ComputeAll(bodies, ut);
+            BodyPropagator.ComputeAllInto(bodies, ut, pos, vel); // the same two dictionaries every time: cleared, not stale
+            Assert.Equal(posAll.Count, pos.Count);
+            Assert.Equal(velAll.Count, vel.Count);
+            foreach (var b in bodies)
+            {
+                Assert.Equal(posAll[b.Id], pos[b.Id]);
+                Assert.Equal(velAll[b.Id], vel[b.Id]);
+            }
+        }
+    }
+
+    [Fact]
     public void Config_parse_creates_ephemeris_from_orbital_elements()
     {
         var config = """

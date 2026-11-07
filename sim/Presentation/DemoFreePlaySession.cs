@@ -10738,10 +10738,12 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
     private static BodyRecord FindBody(SimWorld world, int id)
     {
-        foreach (var b in world.Bodies)
+        // Plan 1556: indexed; the interface enumerator was an object made for every lookup, and a step looks bodies up many times.
+        var bodies = world.Bodies;
+        for (var i = 0; i < bodies.Count; i++)
         {
-            if (b.Id == id)
-                return b;
+            if (bodies[i].Id == id)
+                return bodies[i];
         }
 
         throw new InvalidOperationException($"Unknown body id {id}.");
@@ -11278,8 +11280,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         HashSet<string>? waiting = null;
         HashSet<string>? aligned = null;
 
-        foreach (var part in assemblyParts)
+        for (var partIndex = 0; partIndex < assemblyParts.Count; partIndex++)
         {
+            var part = assemblyParts[partIndex];
             if (!_parachuteDataByPartName.TryGetValue(part.PartName, out var module)
                 || !_dragCubesByPartName.TryGetValue(part.PartName, out var cubes))
                 continue;
@@ -11344,7 +11347,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 (overrides ??= new Dictionary<string, Data.Parts.DragCube>(StringComparer.Ordinal))[part.PartInstanceId] = cube;
         }
 
-        if (World.Vessels.Count > vesselIndex)
+        // Plan 1556: nothing before and nothing now is no change; the write copies the whole vessel record.
+        if (World.Vessels.Count > vesselIndex && !(next is null && previous is null))
             World.SetParachuteStates(vesselIndex, next);
         if (vesselIndex == PrimaryVesselIndex)
         {

@@ -58,6 +58,25 @@ public static class BodyPropagator
         return (positions, velocities);
     }
 
+    /// <summary>
+    /// <see cref="ComputeAll"/> into two dictionaries the caller owns and reuses (cleared first): the same entries in the same order, no allocation once they are sized.
+    /// </summary>
+    public static void ComputeAllInto(
+        IReadOnlyList<BodyRecord> bodies,
+        double universalTime,
+        Dictionary<int, Vec3> positions,
+        Dictionary<int, Vec3> velocities)
+    {
+        positions.Clear();
+        velocities.Clear();
+        for (var i = 0; i < bodies.Count; i++)
+        {
+            var body = bodies[i];
+            positions[body.Id] = PositionRecursive(body, bodies, universalTime, positions);
+            velocities[body.Id] = VelocityRecursive(body, bodies, universalTime, velocities);
+        }
+    }
+
     private static Vec3 PositionRecursive(
         BodyRecord body,
         IReadOnlyList<BodyRecord> allBodies,

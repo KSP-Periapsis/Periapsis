@@ -1254,7 +1254,11 @@ public partial class Boot : Node3D
         // Plan 373: the part lights that are real lights are chosen by how bright they are from where the camera is, up to the graphics setting.
         _vessel.LightViewpoint = () => _camera?.GlobalPosition;
         _vessel.MaxActiveLights = SettingsOrOpen().Graphics.MaxActiveLights;
-        _vessel.ModuleScalars = () => _session.ModuleScalars.Count > 0 ? _session.ModuleScalars : null; // plan 1440
+        _vessel.ModuleScalars = () =>
+        {
+            var scalars = _session.ModuleScalars; // plan 1556: read once (each read refreshed the RCS and spin scalars, with their dictionaries)
+            return scalars.Count > 0 ? scalars : null; // plan 1440
+        };
         // Plan 1447: a deployable engine's shroud runs as long as its model's clip (the models the head has built).
         _session.ClipLengthSeconds = (partName, clip) =>
         {

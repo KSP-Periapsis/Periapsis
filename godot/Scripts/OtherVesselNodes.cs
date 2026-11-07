@@ -98,7 +98,9 @@ public sealed class OtherVesselNodes
     public void Update(RenderFrameSnapshot frame, SimWorld world, double deltaSeconds)
     {
         _frame++;
-        var candidates = new List<(int Index, double Distance)>();
+        // Plan 1556: the scratch lists and the key dictionary are kept; the sort and the order-by were closures and iterators made for every frame.
+        var candidates = _candidates;
+        candidates.Clear();
         for (var i = DemoFreePlaySession.PrimaryVesselIndex + 1; i < frame.Vessels.Count && i < world.Vessels.Count; i++)
         {
             var vessel = frame.Vessels[i];
@@ -111,18 +113,24 @@ public sealed class OtherVesselNodes
             if (distance <= MaxRangeMetres)
                 candidates.Add((i, distance));
         }
-        candidates.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+        candidates.Sort(ByDistance);
+        // The nearest MaxDrawn, in the order of their index (the indices are distinct, so the order is the one a stable order-by gave).
+        if (candidates.Count > MaxDrawn)
+            candidates.RemoveRange(MaxDrawn, candidates.Count - MaxDrawn);
+        candidates.Sort(ByIndex);
 
-        var drawn = new List<(int, VesselNodes)>();
-        var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var (index, _) in candidates.Take(MaxDrawn).OrderBy(c => c.Index))
+        var drawn = new List<(int, VesselNodes)>(candidates.Count);
+        var occurrences = _occurrences;
+        occurrences.Clear();
+        for (var candidateIndex = 0; candidateIndex < candidates.Count; candidateIndex++)
         {
+            var index = candidates[candidateIndex].Index;
             var vessel = frame.Vessels[index];
             // Two copies of one craft share a name and their part ids (plan 122), so the same key is told apart by its order among the vessels that carry it.
-            var baseKey = KeyOf(vessel);
+            var baseKey = BaseKeyOf(vessel, out var memo);
             occurrences.TryGetValue(baseKey, out var seen);
             occurrences[baseKey] = seen + 1;
-            var key = baseKey + "#" + seen;
+            var key = KeyWithOccurrence(baseKey, memo, seen);
             if (!_entries.TryGetValue(key, out var entry))
             {
                 var capturedKey = key;
@@ -143,18 +151,69 @@ public sealed class OtherVesselNodes
             drawn.Add((index, entry.Nodes));
         }
 
-        foreach (var key in _entries.Where(pair => pair.Value.LastSeen != _frame).Select(pair => pair.Key).ToList())
+        // The entries not seen this frame (a few, most frames none): found without a LINQ chain and a list.
+        if (_entries.Count > drawn.Count)
         {
-            var entry = _entries[key];
-            entry.Nodes.Root.Visible = false;
-            if (_frame - entry.LastSeen > KeepFrames)
+            _gone.Clear();
+            foreach (var pair in _entries)
             {
-                entry.Nodes.Release();
-                _entries.Remove(key);
+                if (pair.Value.LastSeen != _frame)
+                    _gone.Add(pair.Key);
+            }
+            for (var g = 0; g < _gone.Count; g++)
+            {
+                var key = _gone[g];
+                var entry = _entries[key];
+                entry.Nodes.Root.Visible = false;
+                if (_frame - entry.LastSeen > KeepFrames)
+                {
+                    entry.Nodes.Release();
+                    _entries.Remove(key);
+                }
             }
         }
         Drawn = drawn;
         Count = drawn.Count;
+    }
+
+    private readonly List<(int Index, double Distance)> _candidates = new();
+    private readonly Dictionary<string, int> _occurrences = new(StringComparer.Ordinal);
+    private readonly List<string> _gone = new();
+    private static readonly Comparison<(int Index, double Distance)> ByDistance = static (a, b) => a.Distance.CompareTo(b.Distance);
+    private static readonly Comparison<(int Index, double Distance)> ByIndex = static (a, b) => a.Index.CompareTo(b.Index);
+
+    /// <summary>The keys of one part list (the list is the memoised render list, the same object for as long as nothing about the vessel changed): the base key and the key for each occurrence, made once.</summary>
+    private sealed class KeyMemo
+    {
+        public string? Name;
+        public string Base = "";
+        public string?[] WithOccurrence = new string?[4];
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<RenderPartSnapshot>, KeyMemo> KeyMemos = new();
+
+    private static string BaseKeyOf(RenderVesselSnapshot vessel, out KeyMemo? memo)
+    {
+        if (vessel.Parts is not { Count: > 0 } parts)
+        {
+            memo = null;
+            return KeyOf(vessel);
+        }
+        memo = KeyMemos.GetValue(parts, static _ => new KeyMemo { Name = null, Base = "" });
+        if (memo.Base.Length == 0 || !string.Equals(memo.Name, vessel.Name, StringComparison.Ordinal))
+        {
+            memo.Name = vessel.Name;
+            memo.Base = KeyOf(vessel);
+            memo.WithOccurrence = new string?[4];
+        }
+        return memo.Base;
+    }
+
+    private static string KeyWithOccurrence(string baseKey, KeyMemo? memo, int seen)
+    {
+        if (memo is null || seen >= memo.WithOccurrence.Length)
+            return baseKey + "#" + seen;
+        return memo.WithOccurrence[seen] ??= baseKey + "#" + seen;
     }
 
     private static string KeyOf(RenderVesselSnapshot vessel) =>

@@ -358,7 +358,7 @@ public sealed class BodyNodes
             // The strongest blocker: the lowest share at the centre, else the one whose shadow comes nearest (so a limb in the penumbra is caught).
             var best = -1;
             var bestShare = 2.0;
-            var others = new List<Periapsis.Sim.Resources.SunExposure.Occluder>(1);
+            var others = _oneOccluder; // plan 1556: kept (cleared for every use below), not a new list for every body every frame
             for (var i = 0; i < _occluders.Count; i++)
             {
                 if (_occluders[i].BodyId == body.Id)
@@ -375,9 +375,21 @@ public sealed class BodyNodes
                     best = i;
                 }
             }
-            EclipseShare[body.Id] = bestShare >= 2.0 ? 1.0 : Periapsis.Sim.Resources.SunExposure.Fraction(c, sun, star.RadiusMetres, _occluders.FindAll(o => o.BodyId != body.Id));
-            // The globe and the terrain (when it is drawn) take the same numbers (plan 1141).
-            var materials = new ShaderMaterial?[] { entry.Globe, entry.TerrainMaterial };
+            if (bestShare >= 2.0)
+            {
+                EclipseShare[body.Id] = 1.0; // nothing else to shade it
+            }
+            else
+            {
+                // The share every other body leaves, the occluders but itself in a kept list (the same order as a FindAll, without the list and the closure).
+                _exceptScratch.Clear();
+                for (var i = 0; i < _occluders.Count; i++)
+                {
+                    if (_occluders[i].BodyId != body.Id)
+                        _exceptScratch.Add(_occluders[i]);
+                }
+                EclipseShare[body.Id] = Periapsis.Sim.Resources.SunExposure.Fraction(c, sun, star.RadiusMetres, _exceptScratch);
+            }
             var on = best >= 0 && bestShare < 0.9999;
             // Plan 1240 harness reading: the share the body's centre sees, and which materials carry the eclipse.
             LastEclipse[body.Id] = (EclipseShare[body.Id], on && entry.Globe is not null, on && entry.TerrainMaterial is not null);
@@ -385,8 +397,8 @@ public sealed class BodyNodes
             {
                 if (entry.EclipseOn)
                 {
-                    foreach (var m in materials)
-                        m?.SetShaderParameter("eclipse_on", 0f);
+                    entry.Globe?.SetShaderParameter("eclipse_on", 0f);
+                    entry.TerrainMaterial?.SetShaderParameter("eclipse_on", 0f);
                     entry.EclipseOn = false;
                 }
                 continue;
@@ -395,19 +407,26 @@ public sealed class BodyNodes
             var o = _occluders[best];
             var occRel = new Vector3((float)(o.Centre.X - c.X), (float)(o.Centre.Y - c.Y), (float)(o.Centre.Z - c.Z));
             var sunRel = new Vector3((float)(sun.X - c.X), (float)(sun.Y - c.Y), (float)(sun.Z - c.Z));
-            foreach (var m in materials)
-            {
-                if (m is null)
-                    continue;
-                m.SetShaderParameter("eclipse_on", 1f);
-                m.SetShaderParameter("body_radius", (float)body.RadiusMetres);
-                m.SetShaderParameter("occ_rel", occRel);
-                m.SetShaderParameter("occ_radius", (float)o.Radius);
-                m.SetShaderParameter("sun_rel", sunRel);
-                m.SetShaderParameter("sun_radius", (float)star.RadiusMetres);
-            }
+            // The globe and the terrain (when it is drawn) take the same numbers (plan 1141).
+            SetEclipse(entry.Globe, body.RadiusMetres, occRel, (float)o.Radius, sunRel, (float)star.RadiusMetres);
+            SetEclipse(entry.TerrainMaterial, body.RadiusMetres, occRel, (float)o.Radius, sunRel, (float)star.RadiusMetres);
         }
     }
+
+    private static void SetEclipse(ShaderMaterial? m, float bodyRadius, Vector3 occRel, float occRadius, Vector3 sunRel, float sunRadius)
+    {
+        if (m is null)
+            return;
+        m.SetShaderParameter("eclipse_on", 1f);
+        m.SetShaderParameter("body_radius", bodyRadius);
+        m.SetShaderParameter("occ_rel", occRel);
+        m.SetShaderParameter("occ_radius", occRadius);
+        m.SetShaderParameter("sun_rel", sunRel);
+        m.SetShaderParameter("sun_radius", sunRadius);
+    }
+
+    private readonly List<Periapsis.Sim.Resources.SunExposure.Occluder> _oneOccluder = new(1);
+    private readonly List<Periapsis.Sim.Resources.SunExposure.Occluder> _exceptScratch = new();
 
     /// <summary>A vector of the body's radius across the line to the occluder (perpendicular to it), to sample the limb.</summary>
     private static Periapsis.Sim.Math.Vec3 Offset(Periapsis.Sim.Math.Vec3 from, Periapsis.Sim.Math.Vec3 to, double radius)

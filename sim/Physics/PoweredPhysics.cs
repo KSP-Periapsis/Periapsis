@@ -591,6 +591,18 @@ public static class PoweredPhysics
         return (afterCoast, inv, aCoast);
     }
 
+    /// <summary>Whether any group can still draw propellant (a loop, not a closure and an enumerator for every step).</summary>
+    private static bool AnyGroupHasPropellant(IReadOnlyList<ActiveEngines.ThrusterGroup> groups, ResourceInventory inventory)
+    {
+        for (var i = 0; i < groups.Count; i++)
+        {
+            var g = groups[i];
+            if (inventory.HasDrainablePropellant(g.Thruster.PropellantMix, g.FeedTankIndices))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>
     /// Mirrors <see cref="StepWithThruster"/>'s split-burn structure (kept as a separate method
     /// rather than further parameterizing <see cref="StepWithThruster"/>, so the flat-<c>AeroProfile</c>
@@ -632,7 +644,7 @@ public static class PoweredPhysics
 
         // Mix-aware propellant availability check
         var hasPropellant = thrusterGroups is not null
-            ? thrusterGroups.Any(g => inventory.HasDrainablePropellant(g.Thruster.PropellantMix, g.FeedTankIndices))
+            ? AnyGroupHasPropellant(thrusterGroups, inventory)
             : inventory.HasDrainablePropellant(thruster.PropellantMix, flowMode);
         if (!hasPropellant)
         {

@@ -24,6 +24,9 @@ public sealed partial class DemoFreePlaySession
         /// <summary>No live group is left (every feed ran dry): the piece is a coaster from then on, until its part list or activation changes.</summary>
         public bool Dry;
         public BuiltBurn? Built;
+        /// <summary>The live group list the last <see cref="LiveDebrisEngineIds"/> answered for, and its ids (plan 1556).</summary>
+        public IReadOnlyList<ActiveEngines.ThrusterGroup>? LiveGroups;
+        public HashSet<string>? LiveIds;
     }
 
     /// <summary>The engine groups, thrust axis and gate throttle of a piece, with the inputs they were built from.</summary>
@@ -148,10 +151,22 @@ public sealed partial class DemoFreePlaySession
         var live = ActiveEngines.LiveGroups(groups, inventory);
         if (live.Count == 0)
             return null;
+        // Plan 1556: the same live groups of the same part list give the same ids; the set is kept (read-only, as the head only reads it) instead of made for every piece every step.
+        var scan = _debrisEngineScans.TryGetValue(parts, out var known) ? known : null;
+        if (scan?.LiveIds is { } kept && ReferenceEquals(scan.LiveGroups, live))
+            return kept;
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var g in live)
-            foreach (var idx in g.EnginePartIndices)
+        for (var gi = 0; gi < live.Count; gi++)
+        {
+            var indices = live[gi].EnginePartIndices;
+            foreach (var idx in indices)
                 ids.Add(parts[idx].PartInstanceId);
+        }
+        if (scan is not null)
+        {
+            scan.LiveGroups = live;
+            scan.LiveIds = ids;
+        }
         return ids;
     }
 }

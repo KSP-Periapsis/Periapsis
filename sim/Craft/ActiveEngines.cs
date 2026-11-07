@@ -773,13 +773,24 @@ public static class ActiveEngines
         IReadOnlyList<ThrusterGroup> groups,
         ResourceInventory inventory)
     {
-        var live = new List<ThrusterGroup>(groups.Count);
-        foreach (var g in groups)
+        // Plan 1556: no list (and no interface enumerator) when every group is live, the case of every step of a burn: the caller is given the list it passed.
+        // The answer is read-only for every caller, as every group list is.
+        List<ThrusterGroup>? live = null;
+        for (var i = 0; i < groups.Count; i++)
         {
+            var g = groups[i];
             if (IsGroupLive(g, inventory))
-                live.Add(g);
+            {
+                live?.Add(g);
+            }
+            else if (live is null)
+            {
+                live = new List<ThrusterGroup>(groups.Count);
+                for (var j = 0; j < i; j++)
+                    live.Add(groups[j]);
+            }
         }
-        return live;
+        return live ?? groups;
     }
 
     /// <summary>

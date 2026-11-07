@@ -624,8 +624,10 @@ public static class SimPresentationAdapter
     /// </summary>
     public static Float3? CameraLocalSunDirection(SimWorld world, Vec3 vesselInertial, Vec3 origin)
     {
-        foreach (var body in world.Bodies)
+        var bodies = world.Bodies;
+        for (var bodyIndex = 0; bodyIndex < bodies.Count; bodyIndex++)
         {
+            var body = bodies[bodyIndex];
             if (body.ParentId is not null)
                 continue;
             if (!world.BodyPositions.TryGetValue(body.Id, out var sunPos))
@@ -655,10 +657,11 @@ public static class SimPresentationAdapter
 
     private static Bodies.BodyRecord FindBody(SimWorld world, int id)
     {
-        foreach (var b in world.Bodies)
+        var bodies = world.Bodies;
+        for (var i = 0; i < bodies.Count; i++)
         {
-            if (b.Id == id)
-                return b;
+            if (bodies[i].Id == id)
+                return bodies[i];
         }
 
         throw new InvalidOperationException($"Body id {id} not in world catalogue.");
