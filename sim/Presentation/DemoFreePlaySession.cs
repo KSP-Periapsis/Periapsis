@@ -11438,6 +11438,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// </summary>
     private void StepDeployStates(IReadOnlyList<CraftAssemblyPart> assemblyParts, double deltaTime, int vesselIndex = PrimaryVesselIndex)
     {
+        if (vesselIndex == PrimaryVesselIndex)
+            _deployMovingInStep = false;
         if (World.Vessels.Count <= vesselIndex)
             return;
 
@@ -11502,6 +11504,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 changed = true;
             }
         }
+
+        // Plan 1543: a clip in progress (or one that just ended) is drawn from the fraction of this step.
+        if (changed && vesselIndex == PrimaryVesselIndex)
+            _deployMovingInStep = true;
 
         if (changed)
             World.SetDeployStates(vesselIndex, newStates);

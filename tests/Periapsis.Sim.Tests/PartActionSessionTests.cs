@@ -410,6 +410,25 @@ public class PartActionSessionTests
     }
 
     [Fact]
+    public void DeployInProgress_AddsThePartAnimationRateReason_UntilItEnds()
+    {
+        // Plan 1543: an antenna or panel clip is drawn from each tick, so the high physics rate holds while it moves.
+        var s = CreateSession();
+        s.SetPhysicsRates(30.0, 10.0);
+        s.StepFrame(0.02, 1.0);
+        Assert.False(s.PhysicsRateReasons.HasFlag(PhysicsRateReason.PartAnimation));
+        Assert.Null(s.ExecuteAction(P, Panel, DemoFreePlaySession.ActionDeployPanel));
+        for (var i = 0; i < 100; i++)
+            s.StepFrame(0.02, 1.0);
+        Assert.Equal(DeployPhase.Extending, Phase(s, Panel));
+        Assert.True(s.PhysicsRateReasons.HasFlag(PhysicsRateReason.PartAnimation));
+        for (var i = 0; i < 400; i++)
+            s.StepFrame(0.02, 1.0);
+        Assert.Equal(DeployPhase.Extended, Phase(s, Panel));
+        Assert.False(s.PhysicsRateReasons.HasFlag(PhysicsRateReason.PartAnimation));
+    }
+
+    [Fact]
     public void DeployPanel_ExtendsOverTheTransitionTime()
     {
         var s = CreateSession();

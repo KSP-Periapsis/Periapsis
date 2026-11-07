@@ -31,6 +31,7 @@ public sealed partial class DemoFreePlaySession
         _rateNearSurface = false;
         _servoMovedInStep = false;
         _rotorSpinningInStep = false;
+        _deployMovingInStep = false;
     }
 
     private PhysicsRateInputs ReadPhysicsRateInputs()
@@ -94,7 +95,8 @@ public sealed partial class DemoFreePlaySession
             PlayerInput: steering,
             EngineChanging: engineChanging,
             HoverActive: HoverEngineActive(),
-            RoboticsMoving: _servoMovedInStep || _rotorSpinningInStep);
+            RoboticsMoving: _servoMovedInStep || _rotorSpinningInStep,
+            PartAnimating: _deployMovingInStep);
     }
 
     private static bool AnyRcsFiring(double[]? duty)

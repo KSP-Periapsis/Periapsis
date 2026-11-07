@@ -40,6 +40,9 @@ public enum PhysicsRateReason
 
     /// <summary>A robotic part is moving: a hinge, piston or rotation servo travelling or settling, or a rotor spinning (plan 1495). Its parts are re-posed every tick, which a 10 Hz tick shows as steps.</summary>
     Robotics = 256,
+
+    /// <summary>A part's deploy clip is advancing: an antenna, panel, radiator, leg, bay or any other animation (plan 1543). At 10 Hz its pose would step.</summary>
+    PartAnimation = 512,
 }
 
 /// <summary>What the session knows about the primary vessel at the start of a frame (plan 1494). Plain values, so the choice is a pure function.</summary>
@@ -53,6 +56,7 @@ public enum PhysicsRateReason
 /// <param name="EngineChanging">The throttle changed since the last frame or an engine's output moved.</param>
 /// <param name="HoverActive">A hover controller is holding.</param>
 /// <param name="RoboticsMoving">A servo moved or a rotor spins in the last step (plan 1495).</param>
+/// <param name="PartAnimating">A deploy clip advanced in the last step (plan 1543).</param>
 public readonly record struct PhysicsRateInputs(
     bool SurfaceContact = false,
     bool NearSurface = false,
@@ -63,7 +67,8 @@ public readonly record struct PhysicsRateInputs(
     bool PlayerInput = false,
     bool EngineChanging = false,
     bool HoverActive = false,
-    bool RoboticsMoving = false)
+    bool RoboticsMoving = false,
+    bool PartAnimating = false)
 {
     /// <summary>Empty space, nothing happening. (<c>new PhysicsRateInputs()</c> and <c>default</c> are not this: a struct's own default puts a craft at 0 m.)</summary>
     public static PhysicsRateInputs Quiet => new(SurfaceContact: false);
@@ -103,6 +108,8 @@ public static class PhysicsRateSelector
             reasons |= PhysicsRateReason.Hover;
         if (inputs.RoboticsMoving)
             reasons |= PhysicsRateReason.Robotics;
+        if (inputs.PartAnimating)
+            reasons |= PhysicsRateReason.PartAnimation;
         return reasons;
     }
 

@@ -70,6 +70,9 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Plan 1495: a rotor spins (or is spinning up or down) as of the last rotor step.</summary>
     private bool _rotorSpinningInStep;
+
+    /// <summary>Plan 1543: a deploy clip (antenna, panel, radiator, gear, bay) advanced in the last step.</summary>
+    private bool _deployMovingInStep;
     private IReadOnlyList<CraftAssemblyPart>? _servoRigParts;
     private ServoRig _servoRig = ServoRig.Empty;
     private Dictionary<string, ServoPart>? _servoLookup;
