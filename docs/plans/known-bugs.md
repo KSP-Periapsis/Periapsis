@@ -49,10 +49,6 @@ plan that fixes an entry deletes it here and names it on the plan's `**Fixes:**`
 are the record. Entries fixed before 2026-10-09 are in git history
 (`git log -S "<title>" -- docs/plans/known-bugs.md`).
 
-### Terrain bake layer pool full at low altitude - [owner decision]
-
-Plans 1516 and 1524: the ground bake holds 160 layers; at 300 m 6 of 166 chunks (badlands) and 17 of 177 (moon) are left on the full shader. Owner decision 2026-11-07: raise the capacity to 192 (+12.8 MiB per body). Check by numbers that all chunks bake at those views.
-
 ### Navball still not sharp enough - [reported]
 
 Owner report 2026-11-07: "Since we are now making the navball ourselves, i think it should look sharper than it does." Plans 1490/1512 already render the ball at screen size with a generated 2048x1024 colour map and anisotropic filtering. Next: draw the lines, degree marks and numbers procedurally in the ball's shader (analytic anti-aliased lines from the sphere coordinate, resolution-independent) instead of sampling a texture, and check the markers/bezel too. Judge by one close-up screenshot against the current build.
