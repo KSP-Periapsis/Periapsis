@@ -21,6 +21,10 @@ only what the orchestrator does; it doesn't repeat those.
 
 - **Weekly cap:** keep starting tasks while weekly usage is below the owner's cap for the day. Tasks already running may
   finish past it. Never stop early "to leave margin"; the owner has corrected this more than once.
+- **Use it to the last percent.** At 95, 98 or 99 % of the cap, still start the next task. Hitting the limit is harmless: a
+  running agent only pauses and resumes after the reset, nothing is lost. "Only 2 % left" or "it might not finish" is never a
+  reason to hold back (2026-11-06: stopped at 98 % with 12 h left, the owner asked why). The only things that stop new starts
+  are the owner saying so and the 5-hour rule below.
 - **5-hour window:** at **80 %** of the 5-hour window, stop all agents and start nothing until it resets.
 - **Parallel agents:** at most **3** at once; the laptop struggles with more. Fill every free slot while the budget
   allows.
