@@ -53,10 +53,6 @@ are the record. Entries fixed before 2026-10-09 are in git history
 
 Owner report 2026-11-07: "Since we are now making the navball ourselves, i think it should look sharper than it does." Plans 1490/1512 already render the ball at screen size with a generated 2048x1024 colour map and anisotropic filtering. Next: draw the lines, degree marks and numbers procedurally in the ball's shader (analytic anti-aliased lines from the sphere coordinate, resolution-independent) instead of sampling a texture, and check the markers/bezel too. Judge by one close-up screenshot against the current build.
 
-### Agent-count guard counts agents that never ran or were stopped - [observed]
-
-2026-11-07: `.claude/hooks/guard-agent-count.ps1` kept two stale entries for 3 hours: a launch the auto-mode classifier refused after the PreToolUse hook had already counted it, and an agent ended with `TaskStop` (no SubagentStop reaches the hook). With one agent really running, it refused a second. Fix: count an entry only once PostToolUse confirms the launch, and drop entries on TaskStop (PostToolUse matcher `TaskStop`) as well as SubagentStop.
-
 ### Parachute deploy puffs - [reported, not reproduced]
 
 Owner report 2026-11-05 (night, ocean, low altitude, Mk16 chute opening on a two-pod stack): two hard-edged half-disc "smoke puffs" at a deploy, one among the shroud lines where they converge, one beside the pod. Plan 1491 found no source: no stock chute config has an `EFFECTS` node, no deploy effect exists in the head, and real descents (`chute` with `PERIAPSIS_CHUTE_LOOK=descent`, stock install and the modded copy's ReStock chute, semi and full stage, side and behind, 1 s and 5 s after each) show no emitting particle system and no puff. Needed: the craft file and mod list of that flight (or its save), or the part names of the two pods; then run the same harness on it (`PERIAPSIS_CHUTE_DESCENT=height:speed` for the speed and height, `-craft`). The census in `harness-chute.json` (`particleSystemsAtFullStage`, `chutePartMeshes`) names whatever draws.
