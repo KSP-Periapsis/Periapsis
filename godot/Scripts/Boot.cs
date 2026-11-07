@@ -843,7 +843,14 @@ public partial class Boot : Node3D
         _others = new OtherVesselNodes(this, _vessel) { CrewRole = CrewRoleOf, CrewFemale = CrewFemaleOf, CrewSlim = CrewSlimOf, CrewMotion = i => _session?.CrewMotionOf(i) ?? Periapsis.Sim.Presentation.CrewMotion.Standing, ThrottleOf = i => _session?.OtherVesselThrottle(i) ?? 0.0 };
         _sound.Others = _others;
         _forces = new ForceOverlayNodes(_vessel.Root);
-        _flags = new FlagNodes(this) { PlaqueOf = index => index >= 0 && index < _session!.World.Vessels.Count ? _session.World.Vessels[index].PlaqueText : null };
+        _flags = new FlagNodes(this)
+        {
+            PlaqueOf = index => index >= 0 && index < _session!.World.Vessels.Count ? _session.World.Vessels[index].PlaqueText : null,
+            // Plan 1561: the install's flag, its deployment clip played from the moment of planting, and what the flag part says about its own deployment.
+            PlantAgeOf = index => _session?.FlagPlantAgeSeconds(index),
+            Site = _boot.PartCatalogue is { } flagCatalogue ? Periapsis.Data.Parts.FlagSiteData.Read(flagCatalogue) : null,
+        };
+        FlagFigures.Prefetch(Path.Combine(roots.InstallRoot, "KSP_x64_Data"), Log);
         _asteroids = new AsteroidNodes(this, () => _bodies?.SharedCatalog, Log); // plan 688
         _comets = new CometNodes(this); // plan 799
         _vessel.HeldRockBuilder = _asteroids.BuildHeld; // plan 697: a held asteroid is a part with no model file

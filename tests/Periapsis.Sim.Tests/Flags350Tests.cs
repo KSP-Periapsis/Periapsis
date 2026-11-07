@@ -166,6 +166,24 @@ public class Flags350Tests
     }
 
     [Fact]
+    public void FlagSiteData_ReadsTheDeployDelayAndTheClothObjectOfThePlantedFlagPart()
+    {
+        var catalogue = PartCatalogue.FromText(
+            "PART\n{\n\tname = flag\n\tmass = 0.01\n\tMODULE\n\t{\n\t\t__OVERLOAD = True\n\t\tname = FlagSite\n\t\tdeployVisibilityDelay = 1.5\n\t}\n"
+            + "\tMODULE\n\t{\n\t\tname = FlagDecal\n\t\ttextureQuadName = mesh_flag\n\t}\n}\n"
+            + "PART\n{\n\tname = other\n\tmass = 1\n}\n");
+        var site = FlagSiteData.Read(catalogue);
+        Assert.NotNull(site);
+        Assert.Equal(1.5, site!.DeployVisibilityDelaySeconds, 9);
+        Assert.Equal(new[] { "mesh_flag" }, site.ClothObjectNames);
+        Assert.True(catalogue.TryGet("other", out var other));
+        var plain = FlagSiteData.ReadPart(other!);
+        Assert.Equal(0.0, plain.DeployVisibilityDelaySeconds, 9);
+        Assert.Empty(plain.ClothObjectNames);
+        Assert.Null(FlagSiteData.Read(PartCatalogue.FromText("PART\n{\n\tname = other\n\tmass = 1\n}\n")));
+    }
+
+    [Fact]
     public void FlagDecalData_ReadsTheQuadNamesOfTheModule()
     {
         var catalogue = PartCatalogue.FromText(

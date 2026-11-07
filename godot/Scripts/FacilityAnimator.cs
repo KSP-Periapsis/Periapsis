@@ -191,7 +191,8 @@ public sealed partial class FacilityAnimator : Node
     /// </summary>
     public override void _Process(double delta)
     {
-        if (Speed <= 0f)
+        // Plan 1561: a clip that plays once and has reached its last key holds that pose: nothing moves, so nothing is re-skinned (a planted flag stands for ever).
+        if (Speed <= 0f || Settled)
             return;
         _owed += delta * Speed;
         if (_driven.Length == 0)
@@ -229,8 +230,12 @@ public sealed partial class FacilityAnimator : Node
     /// <summary>What the last pose cost in the skin (re-deriving the cloth and rope from the bones), microseconds (the harness reads it).</summary>
     public ulong LastSkinMicroseconds { get; private set; }
 
+    /// <summary>True when the clip plays once and has reached its last key (the pose is held and no longer written; <see cref="Seek"/> to an earlier time plays it again).</summary>
+    public bool Settled { get; private set; }
+
     private void Apply()
     {
+        Settled = !Looping && _animator.Finished;
         _animator.Evaluate(_pose);
         foreach (var i in _driven)
         {

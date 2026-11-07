@@ -119,18 +119,35 @@ public class EvaFlagAndJump388Tests
         Assert.NotEmpty(boxes);
         foreach (var b in boxes)
         {
-            Assert.True(b.Box.HalfExtents.X <= 0.2 && b.Box.HalfExtents.Z <= 0.2, "no box wider than the base");
-            Assert.True(b.Box.HalfExtents.Y <= 1.3);
+            Assert.True(b.Box.HalfExtents.X <= 0.2 && b.Box.HalfExtents.Z <= 0.2, "no box wider than the pole's capsule");
+            Assert.True(b.Box.HalfExtents.Y <= 0.5 + 1e-9, "no taller than the install's pole collider (1.0 m)");
         }
-        Assert.Contains(boxes, b => b.Box.HalfExtents.Y > 1.0 && b.Box.HalfExtents.X < 0.1);
+        Assert.Contains(boxes, b => b.Box.HalfExtents.Y > 0.4 && b.Box.HalfExtents.X <= DemoFreePlaySession.FlagPoleHalfWidthMetres + 1e-9);
 
-        // The flag stands a metre ahead of where they planted it: walking at it, they stop at the pole (0.05 + 0.35 m), not 1.35 m from it.
+        // The flag stands a metre ahead of where they planted it: walking at it, they stop at the pole (0.1 + 0.35 m), not 1.35 m from it.
         var flagFoot = session.World.Vessels[index].LandedBodyFixed!.Value;
         Run(session, 3.0, new EvaInput(Forward: 1));
         session.TryPrimaryPhys(out var phys, out var body);
         var gap = (BodyFixedFrame.FromInertial(phys.Position, body.RotationAngleAt(phys.UniversalTime)) - flagFoot).Magnitude;
         _output.WriteLine($"person to flag foot after walking at it: {gap:F2} m");
         Assert.InRange(gap, 0.3, 0.7);
+    }
+
+    [Fact]
+    public void A_flag_planted_this_session_reports_its_age_and_no_other_vessel_does()
+    {
+        var session = Outside(HomeMu, HomeRadius);
+        Assert.Null(session.FlagPlantAgeSeconds(0));
+        Assert.Null(session.PlantFlag("Flag 1"));
+        var index = session.World.Vessels.Count - 1;
+        Assert.InRange(session.FlagPlantAgeSeconds(index) ?? -1.0, 0.0, 1e-6);
+        Run(session, 2.0);
+        var age = session.FlagPlantAgeSeconds(index);
+        Assert.NotNull(age);
+        Assert.InRange(age!.Value, 1.9, 2.1);
+        Assert.Null(session.FlagPlantAgeSeconds(0));
+        Assert.Null(session.FlagPlantAgeSeconds(index - 1));
+        Assert.Null(session.FlagPlantAgeSeconds(index + 1));
     }
 
     [Theory]

@@ -48,7 +48,18 @@ Quad names seen: `flagTransform`, `FLAG`, `Flag`, `FlagTransform`, `FLAG01`/`FLA
 
 A part with a `FlagDecal` module draws its flag on the mesh of the object `textureQuadName` names: the object's material is copied and its albedo replaced by the flag image (textures are in the Unity head's
 row order: see `godot/Scripts/TextureCache.cs`); a hidden decal hides the mesh, a mirrored one reads the picture right to left. The space centre's flag pole flies the agency flag: the `Flag` meshes under the pole prefab (`17` §8.3) take the image the same way. A planted flag
-is the project-authored pole with a cloth that draws the image on both sides, and a small sign with the plaque text (else the flag's name) that shows within 40 m.
+is the install's own flag prefab (section 6; plan 1561 replaced the project-authored pole and cloth, which stay as the stand-in while the prefab is read), its cloth drawing the image, and a small sign with the plaque text that shows within 40 m.
+
+## 6. The planted flag's own model and deployment clip (plan 1561)
+
+**Derived from:** the object tables of `KSP_x64_Data/sharedassets0.assets` (the readers of `02`/`14`/`17`/`30`), counted on the reference install by `FlagModelReaderTests`; `Prebuilt/flag.cfg` for the part's own numbers. The config names no model: the part is a prefab in the player file.
+
+- **The prefab.** One root object named `flag` (the install has other objects of that name that hang from a parent) with 9 components; below it `model` (carries the animation), `flag_joints01` (the bone hierarchy `jntDrv_flagPole01` and the `bn_flag_*`/`be_flag_*` joints), `flag_model01` (the meshes: skinned `mesh_flag` with 24 bones and 252 vertices, `mesh_poleA`, `mesh_thingyB`, `mesh_thingyC` skinned to one bone each) and the plain `mesh_poleB`, `mesh_thingyA`, `mesh_topA`, `mesh_topB` under the driven joint. 8 materials (`Legacy Shaders/Specular`; the cloth `Parallax Specular (Alpha)`), 4 textures. The root's own transform is not a placement (position y 3.52); the flag stands with its lowest pole point at the vessel's origin.
+- **The clip.** The legacy `Animation` component on `model` holds one clip, `flag_plant`: 10.375 s, 102 curves on 34 objects (every curve path resolves below `model`), plays automatically, wrap default: it plays once. The pole is 0.11 m tall in the first pose and 1.01 m from about the middle of the clip on; the cloth unfurls (span 0.62 to 0.88 m).
+- **The part's numbers.** `FlagSite` `deployVisibilityDelay = 1` (s before the flag is shown), `unbreakablePeriodLength = 3`, `deployFailRevertThreshold = 3` (not used here); `FlagDecal` `textureQuadName = mesh_flag` (the cloth).
+- **Colliders.** `flagpolecollider`, a capsule, radius 0.1 m, height 1.0 m, enabled; `flagcollider`, a box on the cloth, disabled.
+- **The person's clip.** `flag_plant` in the crew prefab (7.4583 s, `30` section 6.2), the one `CrewAnimationController` plays at planting.
+- **What this project draws.** The prefab through the space centre's builder, the cloth painted with the flag picture (section 4), the clip played once from the planting (a flag already standing, from a save or planted before the session, at its last pose), the flag hidden for `deployVisibilityDelay`. The clip's start against the person's clip is `[H]`: both start at the planting.
 
 ## 5. Not done
 

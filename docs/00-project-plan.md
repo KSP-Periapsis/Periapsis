@@ -879,9 +879,11 @@ crash tolerance (062) — see §3.5. Landing under a chute now survives at stock
 - No reproduction of the original UI.
 - No binary mod compatibility.
 - No redistribution of game assets, in any form.
-- No attempt to recover unrecoverable assets — the Ultra-terrain texture array, VAB interior lightmaps and
-  flag-plant animation clip are documented extraction gaps with nothing to restore from. Build originals or
-  omit.
+- No attempt to recover unrecoverable assets — the Ultra-terrain texture array and VAB interior lightmaps
+  are documented extraction gaps with nothing to restore from. Build originals or omit.
+  *Corrected 2026-11-07 (plan 1561): this list also named the flag-plant animation clip. It is not a gap: the
+  `flag` prefab in `sharedassets0.assets` carries a clip `flag_plant` (10.375 s, 102 curves) and the crew
+  prefab one of the same name; neither had been looked for by object name (`31` section 6).*
 - No pixel-exact fidelity target. Behavioural fidelity where it affects play; visual approximation elsewhere.
 
 ---

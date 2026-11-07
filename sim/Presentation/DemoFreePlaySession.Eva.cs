@@ -139,6 +139,14 @@ public sealed partial class DemoFreePlaySession
     // Plan 348: what the controlled person is doing, for drawing them (the clip table of CrewClipTable), set at the end of each person step.
     private CrewMotion _crewMotion = CrewMotion.Standing;
     private double? _flagPlantedUt;
+    private int _flagPlantedVessel = -1;
+
+    /// <summary>
+    /// Plan 1561: seconds of universal time since the flag that is vessel <paramref name="vesselIndex"/> was planted in this session, or null for any other flag (one loaded from a save,
+    /// one planted before this session): that flag is already standing. The head plays the flag's deployment clip from this age, so a flag planted a moment ago is seen mid-deployment.
+    /// </summary>
+    public double? FlagPlantAgeSeconds(int vesselIndex) =>
+        vesselIndex == _flagPlantedVessel && _flagPlantedUt is { } at && UniversalTime - at >= 0 ? UniversalTime - at : null;
 
     /// <summary>
     /// Plan 348: what the person that is vessel <paramref name="vesselIndex"/> is doing, for choosing their animation clip (<see cref="CrewAnimationController"/>).
@@ -1114,15 +1122,15 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public string? WhyCannotBoard() => PrimaryKind != VesselKind.Eva ? ActionText.NotOutside : _evaRagdoll.Limp ? Txt.Get("#PERI_eva_knocked_out") : FindBoardTarget(null, null, out _, out var refused) ? null : refused;
 
-    /// <summary>Plan 388: the pole of a planted flag, half-extents (x, y, z) and centre height above its foot, m. The cloth does not collide.</summary>
-    public const double FlagPoleHalfWidthMetres = 0.05, FlagPoleHeightMetres = 2.4;
-
-    /// <summary>Plan 388: the base plate of a planted flag, half width and height, m.</summary>
-    public const double FlagBaseHalfWidthMetres = 0.15, FlagBaseHalfHeightMetres = 0.03;
+    /// <summary>
+    /// Plan 1561: the pole of a planted flag, half width and height above its foot, m. The install's flag prefab has one enabled collider, <c>flagpolecollider</c>, a capsule of radius 0.1 m and
+    /// height 1.0 m (the cloth's box collider is disabled); the box here is that capsule's bounds. It was 0.05 m wide and 2.4 m tall (plan 388), taller than the pole drawn now.
+    /// </summary>
+    public const double FlagPoleHalfWidthMetres = 0.1, FlagPoleHeightMetres = 1.0;
 
     /// <summary>
     /// Plan 388: the collision boxes of <paramref name="parts"/> at <paramref name="attitude"/> (body frame, relative to the centre of mass): the parts' drag-cube boxes, and for a planted flag
-    /// (a single <see cref="FlagPartName"/> part, which has no model extents) a thin pole box and a small base plate on its foot, along the vessel's up (+Y of its attitude). It was a 1 m sphere.
+    /// (a single <see cref="FlagPartName"/> part, which has no model extents) a pole box on its foot, along the vessel's up (+Y of its attitude). It was a 1 m sphere.
     /// </summary>
     private IReadOnlyList<PartBox> CollisionBoxesOf(IReadOnlyList<CraftAssemblyPart>? parts, Quat attitude)
     {
@@ -1134,8 +1142,6 @@ public sealed partial class DemoFreePlaySession
             {
                 new PartBox(id, new OrientedBox(Up(FlagPoleHeightMetres * 0.5), attitude.Rotate(Vec3.UnitX), attitude.Rotate(Vec3.UnitY), attitude.Rotate(Vec3.UnitZ),
                     new Vec3(FlagPoleHalfWidthMetres, FlagPoleHeightMetres * 0.5, FlagPoleHalfWidthMetres))),
-                new PartBox(id, new OrientedBox(Up(FlagBaseHalfHeightMetres), attitude.Rotate(Vec3.UnitX), attitude.Rotate(Vec3.UnitY), attitude.Rotate(Vec3.UnitZ),
-                    new Vec3(FlagBaseHalfWidthMetres, FlagBaseHalfHeightMetres, FlagBaseHalfWidthMetres))),
             };
         }
         if (parts is null)
@@ -1395,6 +1401,7 @@ public sealed partial class DemoFreePlaySession
         }
         LastCrewEvent = (UniversalTime, $"flag '{flagName}' planted");
         _flagPlantedUt = UniversalTime;
+        _flagPlantedVessel = World.Vessels.Count - 1;
         return null;
     }
 }

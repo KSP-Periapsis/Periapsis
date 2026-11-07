@@ -364,6 +364,11 @@ public sealed partial class EvaCheck
             return;
         var node = _flags.Nodes[0];
         var url = _session.AgencyFlag;
+        if (node is OriginalFlagFigure original)
+        {
+            OriginalFlagChecks(original, url);
+            return;
+        }
         var expected = FlagLibrary.ClothTexture(url);
         var cloth = node.GetNodeOrNull<MeshInstance3D>("ClothFront");
         var material = cloth?.MaterialOverride as StandardMaterial3D;
@@ -384,6 +389,146 @@ public sealed partial class EvaCheck
         var normal = node.GlobalBasis * new Vector3(0, 1, 0);
         var up = DrawnUp();
         _camera.SetFreeView(centre + normal * 3.0f - up * 0.3f, centre, up);
+    }
+
+    /// <summary>Plan 1561: the flag script (<c>-eva-script flag</c>): out, to the ground, plant, check the install's flag and its deployment, one picture, end.</summary>
+    private bool FlagOnly => _site == "flag";
+
+    /// <summary>Plan 1561: the planted flag is the install's: its cloth shows the agency flag, its deployment clip plays from the first pose to the last, and it stands at the plant point.</summary>
+    private void OriginalFlagChecks(OriginalFlagFigure flag, string url)
+    {
+        var animator = flag.Animator;
+        var planted = _session.World.Vessels[_session.World.Vessels.Count - 1];
+        var partFlag = planted.AssemblyParts is { Count: > 0 } parts ? parts[0].Flag : null;
+        var expected = FlagLibrary.DecalTexture(url);
+        var clothMeshes = FlagLibrary.DecalMeshes(flag.ModelRoot, flag.ClothObjects);
+        var painted = clothMeshes.Count > 0 && clothMeshes.All(m => m.MaterialOverride is StandardMaterial3D material && expected is not null && material.AlbedoTexture == expected);
+        var sign = flag.GetNodeOrNull<Label3D>("Plaque");
+        var age = _session.FlagPlantAgeSeconds(_session.World.Vessels.Count - 1);
+        Step("flagImage", new Dictionary<string, object?>
+        {
+            ["original"] = true,
+            ["agencyFlag"] = url,
+            ["partFlag"] = partFlag,
+            ["clothMeshes"] = clothMeshes.Count,
+            ["clothTextureIsTheAgencyFlag"] = painted,
+            ["plaqueText"] = sign?.Text,
+            ["plaqueVisible"] = sign?.Visible,
+            ["vesselName"] = planted.Vessel.Name,
+        }, partFlag == url && painted && sign is { Text: "First footsteps" }); // the sign shows once the flag is drawn (checked after the deployment, at the picture)
+        if (animator is null)
+        {
+            Step("flagDeploy", new Dictionary<string, object?> { ["error"] = "no animator bound to the flag prefab" }, false);
+            return;
+        }
+
+        // The live clock: the clip started when the flag was planted (a flag drawn later starts from its age).
+        var liveTime = animator.ClipTime;
+        Step("flagDeployLive", new Dictionary<string, object?>
+        {
+            ["clip"] = animator.ClipName,
+            ["clipLengthSeconds"] = Math.Round(animator.ClipLength, 4),
+            ["clipTimeSeconds"] = Math.Round(liveTime, 3),
+            ["sessionAgeSeconds"] = age is { } a ? Math.Round(a, 3) : null,
+            ["settled"] = animator.Settled,
+            ["visibilityDelaySeconds"] = flag.DeployDelaySeconds,
+            ["drawn"] = flag.Visible,
+            ["drivenNodes"] = animator.DrivenNodes,
+            ["unboundCurves"] = animator.UnboundCurves,
+        }, animator.ClipName == "flag_plant" && animator.ClipLength > 1f && animator.DrivenNodes > 0 && animator.UnboundCurves == 0
+           && liveTime >= 0f && liveTime <= animator.ClipLength && flag.Visible == (animator.Settled || liveTime >= flag.DeployDelaySeconds) && age is not null);
+
+        // From the first pose to the last: the nodes the clip drives, the pole's height and the cloth's span at the clip's start, middle and end.
+        var length = animator.ClipLength;
+        animator.Seek(0f);
+        var start = FlagPose(flag, animator);
+        animator.Seek(length * 0.5f);
+        var middle = FlagPose(flag, animator);
+        animator.Seek(length);
+        var end = FlagPose(flag, animator);
+        var moved = 0;
+        for (var i = 0; i < start.Nodes.Length; i++)
+        {
+            if (!start.Nodes[i].IsEqualApprox(end.Nodes[i]))
+                moved++;
+        }
+        animator.Seek(0f);
+        animator.Advance(length * 0.5f);
+        var halfway = animator.ClipTime;
+        animator.Advance(length);
+        var played = animator.ClipTime;
+        var settled = animator.Settled;
+        var after = FlagPose(flag, animator);
+        Step("flagDeploy", new Dictionary<string, object?>
+        {
+            ["drivenNodesMoved"] = moved,
+            ["drivenNodes"] = start.Nodes.Length,
+            ["poleHeightStart"] = Math.Round(start.PoleHeight, 3),
+            ["poleHeightMiddle"] = Math.Round(middle.PoleHeight, 3),
+            ["poleHeightEnd"] = Math.Round(end.PoleHeight, 3),
+            ["clothSpanStart"] = Math.Round(start.ClothSpan, 3),
+            ["clothSpanEnd"] = Math.Round(end.ClothSpan, 3),
+            ["advancedHalfSeconds"] = Math.Round(halfway, 3),
+            ["advancedPastEndSeconds"] = Math.Round(played, 3),
+            ["settledAtEnd"] = settled,
+            ["poseAfterPlayEqualsEndPose"] = after.Nodes.Length == end.Nodes.Length && after.Nodes.Zip(end.Nodes, (x, y) => x.IsEqualApprox(y)).All(b => b),
+        }, moved > 0 && end.PoleHeight > start.PoleHeight + 0.2 && Math.Abs(halfway - length * 0.5f) < 1e-3 && Math.Abs(played - length) < 1e-3 && settled
+           && after.Nodes.Length == end.Nodes.Length && after.Nodes.Zip(end.Nodes, (x, y) => x.IsEqualApprox(y)).All(b => b));
+
+        // At the plant point: the lowest point of the pole is at the flag's origin, the pole stands along the vertical, and it is where the sim put the flag.
+        var up = flag.GlobalBasis * CrewFigureNodes.UpLocal;
+        var foot = (end.PoleBottomWorld - flag.GlobalPosition).Dot(up.Normalized());
+        // The lean: how far the centre of the shaft's highest piece is from the vertical through the centre of its lowest one.
+        var axis = end.PoleTopCentre - end.PoleBottomCentre;
+        var lean = (axis - up.Normalized() * axis.Dot(up.Normalized())).Length();
+        var personToFlag = (flag.GlobalPosition - _vessel.Root.GlobalPosition).Length();
+        Step("flagStands", new Dictionary<string, object?>
+        {
+            ["poleBottomAboveOriginMetres"] = Math.Round(foot, 4),
+            ["poleHeightMetres"] = Math.Round(end.PoleHeight, 3),
+            ["poleLeanMetres"] = Math.Round(lean, 4),
+            ["metresFromPerson"] = Math.Round(personToFlag, 3),
+            ["footBelowPrefabOriginMetres"] = Math.Round(flag.FootBelowOrigin, 4),
+        }, Math.Abs(foot) < 0.02 && end.PoleHeight > 1.0 && lean < 0.05 * end.PoleHeight && personToFlag > 0.5 && personToFlag < 2.0);
+
+        // The picture: the flag in its last pose, from the person's side a little way off, looking at the middle of the pole.
+        var upN = up.Normalized();
+        var centre = (end.PoleBottomWorld + end.PoleTopWorld) * 0.5f;
+        var toPerson = _vessel.Root.GlobalPosition - flag.GlobalPosition;
+        toPerson = (toPerson - upN * toPerson.Dot(upN)).Normalized();
+        var sideways = upN.Cross(toPerson).Normalized();
+        _camera.SetFreeView(centre + toPerson * 2.0f + sideways * 1.1f + upN * 0.1f, centre, upN);
+    }
+
+    private readonly record struct FlagPoseSample(Transform3D[] Nodes, double PoleHeight, double ClothSpan, Vector3 PoleBottomWorld, Vector3 PoleTopWorld, Vector3 PoleBottomCentre, Vector3 PoleTopCentre);
+
+    /// <summary>The pose the animator wrote: the local transform of every node the clip drives, and the pole's and cloth's extents along the flag's up.</summary>
+    private static FlagPoseSample FlagPose(OriginalFlagFigure flag, FacilityAnimator animator)
+    {
+        var nodes = animator.DrivenNodeList().Select(n => n.Transform).ToArray();
+        var up = (flag.GlobalBasis * CrewFigureNodes.UpLocal).Normalized();
+        var polePoints = new List<Vector3>();
+        var clothPoints = new List<Vector3>();
+        var poleBoxes = new List<Aabb>();
+        foreach (var mesh in flag.ModelRoot.FindChildren("*", "MeshInstance3D", true, false).OfType<MeshInstance3D>())
+        {
+            if (mesh.Mesh is null)
+                continue;
+            var owner = mesh.GetParent() is Node3D p && p.HasMeta(ModelBuilder.ModelNodeNameMeta) ? p.GetMeta(ModelBuilder.ModelNodeNameMeta).AsString() : mesh.Name.ToString();
+            var box = mesh.GlobalTransform * mesh.GetAabb();
+            var cloth = owner.StartsWith("mesh_flag", StringComparison.Ordinal);
+            var target = cloth ? clothPoints : polePoints;
+            for (var c = 0; c < 8; c++)
+                target.Add(box.GetEndpoint(c));
+            if (owner.StartsWith("mesh_pole", StringComparison.Ordinal))
+                poleBoxes.Add(box); // the shaft's pieces (the cross arm and caps are not on its axis)
+        }
+        var lowestBox = poleBoxes.Count == 0 ? default : poleBoxes.OrderBy(b => Enumerable.Range(0, 8).Min(c => (double)b.GetEndpoint(c).Dot(up))).First();
+        var highestBox = poleBoxes.Count == 0 ? default : poleBoxes.OrderByDescending(b => Enumerable.Range(0, 8).Max(c => (double)b.GetEndpoint(c).Dot(up))).First();
+        double Extent(List<Vector3> points) => points.Count == 0 ? 0.0 : points.Max(q => (double)q.Dot(up)) - points.Min(q => (double)q.Dot(up));
+        var bottom = polePoints.Count == 0 ? flag.GlobalPosition : polePoints.OrderBy(q => q.Dot(up)).First();
+        var top = polePoints.Count == 0 ? flag.GlobalPosition : polePoints.OrderByDescending(q => q.Dot(up)).First();
+        var span = clothPoints.Count == 0 ? 0.0 : clothPoints.Max(q => (double)q.DistanceTo(clothPoints[0]));        return new FlagPoseSample(nodes, Extent(polePoints), span, bottom, top, lowestBox.GetCenter(), highestBox.GetCenter());
     }
 
     private double? _windowShotDue;
@@ -443,7 +588,7 @@ public sealed partial class EvaCheck
             _session.AgencyFlag = agency;
         // Plan 362: the scripts that walk, plant and climb on the ground (and the collision walks) start the person where the old rule puts them, beside the part's sphere: the Crater Crawler's
         // cabin hatch is on its truss 8 m up, where a person steps out onto the vehicle, not the ground. The hatch and orbit scripts and the Crew window ones use the hatch.
-        if (_site is "ground" or "controls" or "collide")
+        if (_site is "ground" or "controls" or "collide" or "flag")
             _session.AirlocksByPartName = null;
         var crewPart = _session.PrimaryCrew.Keys.FirstOrDefault();
         _crewPart = crewPart ?? "";
@@ -512,11 +657,12 @@ public sealed partial class EvaCheck
                 {
                     Step("landed", new Dictionary<string, object?> { ["seconds"] = Math.Round(InStage, 2), ["clearance"] = Math.Round(_session.LastEvaClearanceMetres ?? double.NaN, 3),
                         ["camPos"] = _camera.GlobalPosition, ["camUpAxis"] = _camera.GlobalBasis.Y, ["orbitUp"] = _camera.Up, ["rootPos"] = _vessel.Root.GlobalPosition, ["drawnUp"] = DrawnUp() }, true);
-                    _saveShot(System.IO.Path.Combine(_outDir, "eva-ground.png"));
+                    if (!FlagOnly)
+                        _saveShot(System.IO.Path.Combine(_outDir, "eva-ground.png"));
                     // The person comes out facing the craft: the A/D (turn) keys turn them round before they walk away.
                     _facingAtStart = DrawnFacing();
                     _facingAtStartLocal = BodyLocalDirection(_facingAtStart);
-                    Go(Collide ? "cPlace" : Controls ? "k_back" : "away");
+                    Go(Collide ? "cPlace" : Controls ? "k_back" : FlagOnly ? "flag" : "away");
                 }
                 else if (InStage > 12.0)
                 {
@@ -590,7 +736,8 @@ public sealed partial class EvaCheck
                         ["okText"] = dialog?.OkButton.Text,
                         ["cancelText"] = dialog?.CancelButton.Text,
                     }, dialog is not null && Flags() == 0 && dialog.NameField.Text == "Flag 1" && dialog.PlaqueField is not null);
-                    _saveShot(System.IO.Path.Combine(_outDir, "eva-flag-dialog.png"));
+                    if (!FlagOnly)
+                        _saveShot(System.IO.Path.Combine(_outDir, "eva-flag-dialog.png"));
                     _flagNamed = true;
                     if (dialog is not null)
                     {
@@ -620,7 +767,15 @@ public sealed partial class EvaCheck
                         ["flagNodesDrawn"] = drawnFlags,
                         ["metresFromPerson"] = Math.Round(distance, 2),
                     }, Flags() == 1 && drawnFlags == 1 && distance > 0.5 && distance < 2.0);
-                    _saveShot(System.IO.Path.Combine(_outDir, "eva-flag.png"));
+                    if (FlagOnly)
+                    {
+                        // Plan 1561: the person plays the install's own planting clip while the flag deploys (their clip is 7.46 s, the flag's 10.38 s).
+                        Step("figurePlantClip", new Dictionary<string, object?> { ["clip"] = FigureClip(), ["clipTime"] = Math.Round(Figure()?.ClipTime ?? 0, 3), ["clipLength"] = CrewClipTable.FlagPlantSeconds }, FigureClip() == CrewClipTable.FlagPlant);
+                    }
+                    else
+                    {
+                        _saveShot(System.IO.Path.Combine(_outDir, "eva-flag.png"));
+                    }
                     FlagChecks();
                     Go("flagShot");
                 }
@@ -629,10 +784,22 @@ public sealed partial class EvaCheck
                 // The close picture of the planted flag's cloth (the free view was set by FlagChecks).
                 if (InStage >= 0.5)
                 {
-                    _saveShot(System.IO.Path.Combine(_outDir, "eva-flag-close.png"));
+                    if (FlagOnly && _flags.Count > 0 && _flags.Nodes[0] is OriginalFlagFigure drawnFlag)
+                    {
+                        // The flag is drawn once deployed and its plaque sign shows.
+                        var plaqueSign = drawnFlag.GetNodeOrNull<Label3D>("Plaque");
+                        Step("flagDrawn", new Dictionary<string, object?> { ["visible"] = drawnFlag.Visible, ["settled"] = drawnFlag.Animator?.Settled, ["plaqueText"] = plaqueSign?.Text, ["plaqueVisible"] = plaqueSign?.Visible },
+                            drawnFlag.Visible && drawnFlag.Animator is { Settled: true } && plaqueSign is { Visible: true, Text: "First footsteps" });
+                    }
+                    _saveShot(System.IO.Path.Combine(_outDir, FlagOnly ? "eva-flag-original.png" : "eva-flag-close.png"));
                     _camera.ClearFreeView();
-                    Go("ladder");
+                    Go(FlagOnly ? "flagEnd" : "ladder");
                 }
+                break;
+            case "flagEnd":
+                // Plan 1561: the flag script takes the one picture above and nothing else.
+                _finish();
+                Go("done");
                 break;
             case "ladder":
                 BeginLadder();
