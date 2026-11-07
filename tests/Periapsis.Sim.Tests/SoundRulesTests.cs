@@ -85,11 +85,38 @@ public sealed class SoundRulesTests
     [Fact]
     public void AirGainRunsFromVacuumFloorToFullAtOneAtmosphere()
     {
-        Assert.Equal(0.1, SoundRules.AirGain(0.0), Eps);
-        Assert.Equal(0.55, SoundRules.AirGain(0.25), Eps);
-        Assert.Equal(1.0, SoundRules.AirGain(1.0), Eps);
-        Assert.Equal(1.0, SoundRules.AirGain(3.0), Eps);
-        Assert.Equal(0.1, SoundRules.AirGain(double.NaN), Eps);
+        // A cut of 0.1 set in the settings file: the old curve.
+        Assert.Equal(0.1, SoundRules.AirGain(0.0, 0.1), Eps);
+        Assert.Equal(0.55, SoundRules.AirGain(0.25, 0.1), Eps);
+        Assert.Equal(1.0, SoundRules.AirGain(1.0, 0.1), Eps);
+        Assert.Equal(1.0, SoundRules.AirGain(3.0, 0.1), Eps);
+        Assert.Equal(0.1, SoundRules.AirGain(double.NaN, 0.1), Eps);
+    }
+
+    [Fact]
+    public void AirGainDefaultsToNoCutInVacuumAndIsSmoothInPressure()
+    {
+        Assert.Equal(1.0, SoundRules.VacuumGain, Eps);
+        foreach (var p in new[] { 0.0, 1e-6, 0.01, 0.25, 1.0, double.NaN })
+            Assert.Equal(1.0, SoundRules.AirGain(p), Eps);
+        // With a cut, the gain never jumps: the largest step between neighbouring pressures stays small once past the first sample (square-root slope near 0).
+        var previous = SoundRules.AirGain(0.0, 0.1);
+        for (var i = 1; i <= 1000; i++)
+        {
+            var g = SoundRules.AirGain(i / 1000.0, 0.1);
+            Assert.True(g >= previous - 1e-12 && g - previous < 0.03);
+            previous = g;
+        }
+    }
+
+    [Fact]
+    public void DirectorUsesTheVacuumEngineGainSetting()
+    {
+        var src = EngineSoundSource.From(PartDefinition.Parse(LegacyEngine))!;
+        var director = new FlightSoundDirector { Mix = new SoundSettings { Master = 1.0, Effects = 1.0, VacuumEngineGain = 0.25 } };
+        director.Step(new[] { Engine("p1", src, false, 0.0) }, 0.0, 0.0, 0, 0);
+        var f = director.Step(new[] { Engine("p1", src, true, 1.0) }, 0.0, 0.0, 0, 0);
+        Assert.Equal(0.25 * SoundRules.EngineTrim, Assert.Single(f.Loops).Volume, Eps);
     }
 
     [Fact]
@@ -162,9 +189,9 @@ public sealed class SoundRulesTests
         var engage = Assert.Single(f2.Shots);
         Assert.Equal("sound_vent_medium", engage.Clip);
 
-        // Full throttle in vacuum: the loop at 1 * 0.1; no new shot while the engine stays on.
+        // Full throttle in vacuum (plan 1555: no cut by default): as loud as in air; no new shot while the engine stays on.
         var f3 = director.Step(new[] { Engine("p1", src, true, 1.0) }, 0.0, 0.0, 0, 0);
-        Assert.Equal(0.1 * SoundRules.EngineTrim, Assert.Single(f3.Loops).Volume, Eps);
+        Assert.Equal(1.0 * SoundRules.EngineTrim, Assert.Single(f3.Loops).Volume, Eps);
         Assert.Empty(f3.Shots);
 
         // Stops with the throttle still up: a flameout. Starts again then stops at throttle zero: a disengage.

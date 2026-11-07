@@ -30,6 +30,9 @@ public sealed class SoundCheck
     public const double SecondStageAt = 31.0;
     public const double ScenarioSeconds = 66.0;
 
+    /// <summary>Plan 1555: from this time the listener's air pressure is forced to vacuum (full throttle, second stage burning), and the "vacuum" read holds the engine players' volume.</summary>
+    public const double VacuumFrom = 60.0;
+
     /// <summary>The editor's ambience is read at this time; the plan 617 beds follow in <see cref="ExtraBeds"/> from 41 s, each asked for 4 s before it is read.</summary>
     private const double EditorReadAt = 40.5;
 
@@ -105,6 +108,8 @@ public sealed class SoundCheck
 
     public void DriveBeforeStep(double t)
     {
+        // Plan 1555: from VacuumFrom the listener is in vacuum (the flight is in air), to read what a vacuum burn plays at. Set before the frame's sound update, so the read matches.
+        _sound.PressureOverrideAtm = t >= VacuumFrom ? 0.0 : null;
         var stageNow = !_stage1 && t >= StageAtSeconds;
         if (stageNow)
             _stage1 = true;
@@ -204,8 +209,8 @@ public sealed class SoundCheck
         CheckRemote(t);
         var mix = _sound.Director.Mix;
         var gain = mix.Master * mix.Effects;
-        var pressure = Math.Clamp(_session.PrimaryAmbientPressureAtm, 0.0, 1.0);
-        var air = 0.1 + 0.9 * Math.Sqrt(pressure);
+        var pressure = Math.Clamp(_sound.PressureOverrideAtm ?? _session.PrimaryAmbientPressureAtm, 0.0, 1.0);
+        var air = mix.VacuumEngineGain + (1.0 - mix.VacuumEngineGain) * Math.Sqrt(pressure);
         var throttle = _session.CurrentControls.Throttle;
 
         // What the config implies.
@@ -333,7 +338,7 @@ public sealed class SoundCheck
             _otherShots += edgeShots;
         _prevRunning = burning;
 
-        foreach (var (name, at) in new[] { ("rest", 0.9), ("full", FullUntil - 0.05), ("half", HalfUntil - 0.05), ("cutoff", SecondStageAt - 0.05) })
+        foreach (var (name, at) in new[] { ("rest", 0.9), ("full", FullUntil - 0.05), ("half", HalfUntil - 0.05), ("cutoff", SecondStageAt - 0.05), ("vacuum", VacuumFrom + 0.9) })
         {
             if (!_reads.ContainsKey(name) && t >= at)
             {
@@ -424,8 +429,8 @@ public sealed class SoundCheck
         if (t < RemoteBurnFrom + 1.0 || t >= RemoteBurnUntil)
             return;
         var mix = _sound.Director.Mix;
-        var pressure = Math.Clamp(_session.PrimaryAmbientPressureAtm, 0.0, 1.0);
-        var air = 0.1 + 0.9 * Math.Sqrt(pressure);
+        var pressure = Math.Clamp(_sound.PressureOverrideAtm ?? _session.PrimaryAmbientPressureAtm, 0.0, 1.0);
+        var air = mix.VacuumEngineGain + (1.0 - mix.VacuumEngineGain) * Math.Sqrt(pressure);
         var players = _sound.ReadPlayers().ToDictionary(p => p.Key);
         var ensemble = SoundRules.EnsembleGain(players.Keys.Count(k => k != "air")) * SoundRules.EngineTrim;
         _remoteFramesChecked++;
@@ -598,7 +603,7 @@ public sealed class SoundCheck
             lastStagingDecouplers = _session.LastStagingDecouplers,
             oneShotClipsSeen = _clipsSeen,
             clipsNotPlayable = _unplayable.ToList(),
-            reads = new[] { "rest", "full", "half", "cutoff" }.Where(_reads.ContainsKey).Select(k => _reads[k]).ToList(),
+            reads = new[] { "rest", "full", "half", "cutoff", "vacuum" }.Where(_reads.ContainsKey).Select(k => _reads[k]).ToList(),
             trace = _trace,
             problems = _problems.Take(40).ToList(),
             failed = Failed,

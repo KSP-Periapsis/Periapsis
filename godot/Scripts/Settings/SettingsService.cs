@@ -172,7 +172,7 @@ public sealed class SettingsService
 
     /// <summary>Stores the shared volumes.</summary>
     public void SetSound(double master, double effects, double ui, double music) =>
-        Update(file => file.WithSound(new SoundSettings { Master = master, Effects = effects, Ui = ui, Music = music }));
+        Update(file => file.WithSound(new SoundSettings { Master = master, Effects = effects, Ui = ui, Music = music, VacuumEngineGain = (file.Sound ?? SoundSettings.CreateDefault()).VacuumEngineGain }));
 
     /// <summary>Plan 1551: the suicide-burn cue's margins (the defaults when the player never set any). Read once when a flight starts; set by hand in the settings file's <c>Landing</c> section.</summary>
     public LandingAidSettings Landing => Current.Landing ?? LandingAidSettings.Of(LandingAidSettings.DefaultStopMarginMetres, LandingAidSettings.DefaultReactionSeconds);

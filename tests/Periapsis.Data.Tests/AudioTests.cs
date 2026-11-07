@@ -244,6 +244,12 @@ public sealed class AudioTests
             // Another category's write carries the audio across.
             GameSettingsStore.Save(back.WithUi(new UiSettings { UiScale = 1.5 }), path);
             Assert.Equal(0.5, GameSettingsStore.Load(path).Sound!.Master, 1e-9);
+            // Plan 1555: the vacuum engine gain defaults to 1, is clamped, and survives a round trip.
+            Assert.Equal(1.0, back.Sound.VacuumEngineGain, 1e-9);
+            Assert.Equal(1.0, new SoundSettings { VacuumEngineGain = 5 }.VacuumEngineGain, 1e-9);
+            Assert.Equal(1.0, new SoundSettings { VacuumEngineGain = double.NaN }.VacuumEngineGain, 1e-9);
+            GameSettingsStore.Save(back.WithSound(new SoundSettings { VacuumEngineGain = 0.3 }), path);
+            Assert.Equal(0.3, GameSettingsStore.Load(path).Sound!.VacuumEngineGain, 1e-9);
         }
         finally
         {

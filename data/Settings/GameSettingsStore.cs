@@ -326,6 +326,7 @@ public static class GameSettingsStore
             Effects = dto.Effects ?? SoundSettings.DefaultEffects,
             Ui = dto.Ui ?? SoundSettings.DefaultUi,
             Music = dto.Music ?? SoundSettings.DefaultMusic,
+            VacuumEngineGain = dto.VacuumEngineGain ?? SoundSettings.DefaultVacuumEngineGain,
         };
     }
 
@@ -341,6 +342,7 @@ public static class GameSettingsStore
             Effects = Math.Abs(model.Effects - SoundSettings.DefaultEffects) < 1e-9 ? null : model.Effects,
             Ui = Math.Abs(model.Ui - SoundSettings.DefaultUi) < 1e-9 ? null : model.Ui,
             Music = Math.Abs(model.Music - SoundSettings.DefaultMusic) < 1e-9 ? null : model.Music,
+            VacuumEngineGain = Math.Abs(model.VacuumEngineGain - SoundSettings.DefaultVacuumEngineGain) < 1e-9 ? null : model.VacuumEngineGain,
         };
     }
 
@@ -486,5 +488,6 @@ public static class GameSettingsStore
         public double? Effects { get; set; }
         public double? Ui { get; set; }
         public double? Music { get; set; }
+        public double? VacuumEngineGain { get; set; }
     }
 }

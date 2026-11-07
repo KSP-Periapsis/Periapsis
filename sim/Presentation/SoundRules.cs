@@ -30,8 +30,12 @@ public enum SoundCategory
 /// </summary>
 public static class SoundRules
 {
-    /// <summary>Share of an engine's loudness that still reaches the listener in vacuum (through the structure). Project choice.</summary>
-    public const double VacuumGain = 0.1;
+    /// <summary>
+    /// Share of an engine's loudness that still reaches the listener in vacuum. 1 = no cut: the original does not lower engine volume in vacuum (plan 1555, owner
+    /// 2026-11-07; before it a project choice of 0.1). The player can set it in the settings file (<see cref="SoundSettings.VacuumEngineGain"/>); the low-pass of
+    /// <see cref="VacuumCutoffHz"/> still dulls it.
+    /// </summary>
+    public const double VacuumGain = SoundSettings.DefaultVacuumEngineGain;
 
     /// <summary>Dynamic pressure, pascals, at which the wind is at full loudness. Project choice: about the peak of a fast ascent.</summary>
     public const double FullWindDynamicPressurePascals = 20000.0;
@@ -216,12 +220,13 @@ public static class SoundRules
 
     /// <summary>
     /// How much of a sound survives the air around the listener: <see cref="VacuumGain"/> in vacuum rising with the square root of the pressure to 1 at one
-    /// atmosphere and above. Project choice.
+    /// atmosphere and above (continuous in the pressure; with a vacuum gain of 1 it is 1 everywhere). Project choice.
     /// </summary>
-    public static double AirGain(double ambientPressureAtm)
+    public static double AirGain(double ambientPressureAtm, double vacuumGain = VacuumGain)
     {
         var p = double.IsNaN(ambientPressureAtm) ? 0.0 : SysMath.Clamp(ambientPressureAtm, 0.0, 1.0);
-        return VacuumGain + (1.0 - VacuumGain) * SysMath.Sqrt(p);
+        var v = SoundSettings.Clamp(vacuumGain, VacuumGain);
+        return v + (1.0 - v) * SysMath.Sqrt(p);
     }
 
     /// <summary>Low-pass cutoff of the effects bus in vacuum, hertz: what reaches the listener there is dull (structure-borne). Project choice [H] (plan 620): the install holds no such value.</summary>

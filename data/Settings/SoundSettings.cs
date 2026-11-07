@@ -20,6 +20,13 @@ public sealed class SoundSettings
     /// <summary>The music volume of a player who never chose one (plan 399). Project choice: half, so it sits under the effects.</summary>
     public const double DefaultMusic = 0.5;
 
+    /// <summary>
+    /// The share of an engine's loudness that survives in vacuum (plan 1555): 1 = no cut, as in the original; 0.1 was the project's old value. No UI row: set by
+    /// hand as <c>Sound.VacuumEngineGain</c> in the settings file. Scales between vacuum and one atmosphere (see <c>SoundRules.AirGain</c>).
+    /// </summary>
+    public const double DefaultVacuumEngineGain = 1.0;
+
+    private double _vacuumEngineGain = DefaultVacuumEngineGain;
     private double _master = DefaultMaster;
     private double _music = DefaultMusic;
     private double _effects = DefaultEffects;
@@ -51,6 +58,13 @@ public sealed class SoundSettings
     {
         get => _music;
         set => _music = Clamp(value, DefaultMusic);
+    }
+
+    /// <summary>Engine loudness left in vacuum, 0 to 1 (<see cref="DefaultVacuumEngineGain"/>).</summary>
+    public double VacuumEngineGain
+    {
+        get => _vacuumEngineGain;
+        set => _vacuumEngineGain = Clamp(value, DefaultVacuumEngineGain);
     }
 
     /// <summary>The defaults, as a fresh instance.</summary>

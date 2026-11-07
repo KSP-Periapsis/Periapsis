@@ -136,6 +136,9 @@ public sealed partial class FlightSound : Node
     /// <summary>Harness only (plan 399): treat every other vessel's engines as burning at full throttle, so a run can check what one sounds like at a distance. The frame does not say whether another vessel burns.</summary>
     public bool ForceRemoteBurn { get; set; }
 
+    /// <summary>Harness only (plan 1555): when set, the listener's air pressure (atm) in place of the session's, so a pad run can hear a vacuum burn.</summary>
+    public double? PressureOverrideAtm { get; set; }
+
     /// <summary>Harness: every voice of another vessel's engines the last frame listed, by loop key, with the part's distance from the controlled vessel and whether it burned.</summary>
     public Dictionary<string, (SoundVoice Voice, double Distance, bool Running)> RemoteVoices { get; } = new(StringComparer.Ordinal);
 
@@ -203,7 +206,7 @@ public sealed partial class FlightSound : Node
         _voices.Clear();
         _frameDt = double.IsNaN(_frameUt) ? 0.0 : frame.UniversalTime - _frameUt;
         _frameUt = frame.UniversalTime;
-        _pressureAtm = session.PrimaryAmbientPressureAtm;
+        _pressureAtm = PressureOverrideAtm ?? session.PrimaryAmbientPressureAtm;
         _director.Mix = _settings?.Current.Sound ?? SoundSettings.CreateDefault();
         ApplyListener(_pressureAtm, CockpitProbe?.Invoke() ?? false);
         if (silent || frame.Vessels.Count == 0 || frame.Vessels[0].Parts is not { } parts)
@@ -299,7 +302,7 @@ public sealed partial class FlightSound : Node
         AddOtherVessels(frame, vessel, session);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("snd.inputs", ref lap);
 
-        var sound = _director.Step(_engines, session.PrimaryAmbientPressureAtm, frame.Vessels[0].AirspeedMetresPerSecond, session.StagingSerial, session.LastStagingDecouplers,
+        var sound = _director.Step(_engines, PressureOverrideAtm ?? session.PrimaryAmbientPressureAtm, frame.Vessels[0].AirspeedMetresPerSecond, session.StagingSerial, session.LastStagingDecouplers,
             _chutes, session.IsCrashed);
         MaxRemoteEngines = Math.Max(MaxRemoteEngines, _engines.Count(e => e.Remote));
         MaxChuteInputs = Math.Max(MaxChuteInputs, _chutes.Count);

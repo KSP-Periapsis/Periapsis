@@ -30,7 +30,7 @@ Checked and found as the config says (no change): the stock and ReStock Swivel/M
 ## Not changed (open, for the owner)
 
 - Defaults: master 80 %, effects 100 %, `EngineTrimDb` -6, `EnsembleGain`. Plan 434 set them by ear against the original; the install's own `settings.cfg` holds the owner's values (`MASTER_VOLUME = 0`, `SHIP_VOLUME = 0.5`), not a default.
-- `SoundRules.VacuumGain` (0.1, -20 dB) and the 1.5 kHz low-pass of plan 620 apply to every engine in vacuum: an orbital burn is 20 dB under the same engine in air. Project choices, not data; the likeliest remaining reason a vacuum stage sounds low. Left for the owner's call.
+- `SoundRules.VacuumGain` (0.1, -20 dB) and the 1.5 kHz low-pass of plan 620 apply to every engine in vacuum: an orbital burn is 20 dB under the same engine in air. Project choices, not data; the likeliest remaining reason a vacuum stage sounds low. Left for the owner's call (decided by plan 1555: no gain cut in vacuum, low-pass kept).
 - Firespitter's engines carry no EFFECTS (the mod's plugin makes their sound) and stay silent.
 
 ## Outcome

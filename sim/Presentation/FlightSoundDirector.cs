@@ -99,7 +99,7 @@ public sealed class FlightSoundDirector
     {
         var frame = new SoundFrame();
         var effects = SoundRules.Gain(Mix, SoundCategory.Effects);
-        var air = SoundRules.AirGain(ambientPressureAtm);
+        var air = SoundRules.AirGain(ambientPressureAtm, Mix.VacuumEngineGain);
 
         _seen.Clear();
         var engineLoops = new List<SoundLoop>();
