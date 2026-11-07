@@ -68,25 +68,28 @@ public static class CometVfx
     };
 
     /// <summary>The effect's size factor (0..1.0008) at <paramref name="t"/>, the distance from the star over the comet's effect start distance: the cubic Hermite curve of the keys; 0 from 1 on.</summary>
-    public static double SizeFromDistance(double t)
+    public static double SizeFromDistance(double t) => Hermite(SizeKeys, t);
+
+    /// <summary>The cubic Hermite curve of Unity key rows (time, value, in tangent, out tangent): 1 at or below 0 and 0 from 1 on (plan 1535 shares it with the geyser and near-dust curves).</summary>
+    internal static double Hermite(double[,] keys, double t)
     {
         if (t >= 1.0)
             return 0.0;
         if (t <= 0.0)
             return 1.0;
-        var n = SizeKeys.GetLength(0);
+        var n = keys.GetLength(0);
         for (var i = 1; i < n; i++)
         {
-            if (t > SizeKeys[i, 0])
+            if (t > keys[i, 0])
                 continue;
-            var t0 = SizeKeys[i - 1, 0];
-            var t1 = SizeKeys[i, 0];
+            var t0 = keys[i - 1, 0];
+            var t1 = keys[i, 0];
             var dt = t1 - t0;
             var u = (t - t0) / dt;
             var u2 = u * u;
             var u3 = u2 * u;
-            return (2 * u3 - 3 * u2 + 1) * SizeKeys[i - 1, 1] + (u3 - 2 * u2 + u) * dt * SizeKeys[i - 1, 3]
-                + (-2 * u3 + 3 * u2) * SizeKeys[i, 1] + (u3 - u2) * dt * SizeKeys[i, 2];
+            return (2 * u3 - 3 * u2 + 1) * keys[i - 1, 1] + (u3 - 2 * u2 + u) * dt * keys[i - 1, 3]
+                + (-2 * u3 + 3 * u2) * keys[i, 1] + (u3 - u2) * dt * keys[i, 2];
         }
         return 0.0;
     }

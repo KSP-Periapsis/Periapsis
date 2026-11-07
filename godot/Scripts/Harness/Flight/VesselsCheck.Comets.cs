@@ -141,7 +141,40 @@ public sealed partial class VesselsCheck
             ["restoredType"] = restored?.Comet?.Type,
             ["restoredClass"] = restored?.Comet?.ClassLetter.ToString(),
         }, restored is not null && restored.Comet == comet.Comet && restored.Name == comet.Name);
+
+        // Plan 1535: geysers and near dust. The first comet is 30,000 km away (no plume, no dust: the effects show within 150 km and ten radii); a second is put 600 m off, inside both.
+        var farGeysers = _boot.Comets?.GeyserCountDrawn(index);
+        var farDust = _boot.Comets?.DustCountDrawn(index);
+        Session.TryPrimaryPhys(out var phys2, out _);
+        var ut2 = world.UniversalTime;
+        var homeState2 = TwoBody.StateFromElements(star.Mu, home.Ephemeris!.Value.Elements, ut2);
+        var nearState = new StateVector(homeState2.Position + phys2.Position + toward * CometNearMetres, homeState2.Velocity + phys2.Velocity);
+        var nearElements = TwoBody.ElementsFromState(star.Mu, nearState, epoch: ut2, bodyRefId: starId);
+        var near = CometGenerator.GenerateAt(20261031, 7003, ut2, nearElements, "intermediate", 6);
+        var nearIndex = Session.AddSpaceObject(near);
+        yield return 8;
+        var nearComet = near.Comet!.Value;
+        var geysers = _boot.Comets?.GeyserCountDrawn(nearIndex);
+        var motes = _boot.Comets?.DustCountDrawn(nearIndex);
+        var starRatio = nearState.Position.Magnitude / homeSma;
+        Step("detail", new Dictionary<string, object?>
+        {
+            ["farGeysersDrawn"] = farGeysers,
+            ["farDustDrawn"] = farDust,
+            ["nearDistanceMetres"] = CometNearMetres,
+            ["geysersDrawn"] = geysers,
+            ["geysersExpected"] = CometDetail.GeyserCount(nearComet),
+            ["dustDrawn"] = motes,
+            ["dustExpected"] = CometDetail.DustCount(nearComet),
+            ["geyserSizeMetres"] = Round(CometDetail.GeyserSize(nearComet), 3),
+            ["geyserScale"] = Round(CometDetail.GeyserScale(nearComet, nearState.Position.Magnitude, homeSma), 4),
+            ["dustScale"] = Round(CometDetail.NearDustScale(nearComet, nearState.Position.Magnitude, homeSma), 4),
+            ["dustVisibility"] = Round(CometDetail.NearDustVisibility(nearComet, CometNearMetres), 4),
+            ["starDistanceOverHome"] = Round(starRatio, 4),
+        }, farGeysers == 0 && farDust == 0 && geysers == CometDetail.GeyserCount(nearComet) && motes == CometDetail.DustCount(nearComet) && geysers > 0 && motes > 0);
     }
+
+    private const double CometNearMetres = 600.0;
 
     /// <summary>The camera's pitch and distance for the screenshot; the yaw is found in the run.</summary>
     private const double CometShotPitch = 12.0;

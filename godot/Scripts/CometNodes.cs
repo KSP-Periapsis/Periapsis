@@ -64,8 +64,54 @@ void fragment() {
         public ShaderMaterial IonMaterial = null!;
     }
 
+    private const string GeyserShader = @"
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+uniform vec4 tint : source_color = vec4(0.99, 0.94, 0.74, 1.0);
+uniform float strength = 1.0;
+void fragment() {
+    float along = UV.y;
+    float across = UV.x * 2.0 - 1.0;
+    float a = pow(clamp(1.0 - abs(across), 0.0, 1.0), 1.2) * pow(clamp(1.0 - along, 0.0, 1.0), 1.5);
+    ALBEDO = tint.rgb;
+    ALPHA = a * strength * tint.a;
+}";
+
+    private const string DustShader = @"
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, fog_disabled;
+uniform vec4 tint : source_color = vec4(0.99, 0.94, 0.74, 1.0);
+uniform float strength = 1.0;
+uniform float point_pixels = 3.0;
+void vertex() {
+    POINT_SIZE = point_pixels * (0.6 + 0.8 * COLOR.r);
+}
+void fragment() {
+    float r = length(POINT_COORD * 2.0 - 1.0);
+    ALBEDO = tint.rgb;
+    ALPHA = clamp(1.0 - r, 0.0, 1.0) * strength * (0.4 + 0.6 * COLOR.r) * tint.a;
+}";
+
+    /// <summary>The geysers' mesh is rebuilt when the strength moves by this much (the plume's size follows the star distance, which changes slowly) [H].</summary>
+    private const double GeyserRebuildStep = 0.05;
+
+    private sealed class Detail
+    {
+        public MeshInstance3D? Geysers;
+        public ShaderMaterial? GeyserMaterial;
+        public int GeyserStep = -1;
+        public int GeyserSeed;
+        public int GeyserPlumes;
+        public int DustMotes;
+        public MeshInstance3D? Dust;
+        public ShaderMaterial? DustMaterial;
+    }
+
     private readonly Node3D _parent;
     private readonly Dictionary<int, Effect> _effects = new();
+    private readonly Dictionary<int, Detail> _details = new();
+    private Shader? _geyserShader;
+    private Shader? _dustShader;
     private Shader? _comaShader;
     private Shader? _tailShader;
     private QuadMesh? _comaMesh;
@@ -82,12 +128,163 @@ void fragment() {
     /// <summary>The dust tail node of the comet with world index <paramref name="index"/>, or null when it is not drawn.</summary>
     public MeshInstance3D? DustTailFor(int index) => _effects.TryGetValue(index, out var e) && e.Dust.Visible ? e.Dust : null;
 
+    /// <summary>How many geyser plumes the comet with world index <paramref name="index"/> has drawn now (0 when they are not).</summary>
+    public int GeyserCountDrawn(int index) => _details.TryGetValue(index, out var d) && d.Geysers is { Visible: true } ? d.GeyserPlumes : 0;
+
+    /// <summary>How many dust motes the comet with world index <paramref name="index"/> has drawn now (0 when they are not).</summary>
+    public int DustCountDrawn(int index) => _details.TryGetValue(index, out var d) && d.Dust is { Visible: true } ? d.DustMotes : 0;
+
     /// <summary>Hides every effect (the flight is put away behind the hub).</summary>
     public void HideAll()
     {
         foreach (var e in _effects.Values)
             SetVisible(e, false);
+        foreach (var d in _details.Values)
+            HideDetail(d);
         Count = 0;
+    }
+
+    private static void HideDetail(Detail d)
+    {
+        if (d.Geysers is { Visible: true } g)
+            g.Visible = false;
+        if (d.Dust is { Visible: true } n)
+            n.Visible = false;
+    }
+
+    /// <summary>
+    /// Plan 1535: the geysers (plumes from the nucleus, drawn within <see cref="CometDetail.GeyserVisibleMetres"/> of its centre) and the near dust (motes within ten nucleus radii) of one comet,
+    /// strengths from <see cref="CometDetail"/>. A comet that is out of range costs a distance and a hide; the geyser mesh is built when it first shows and again only when its strength moves a step.
+    /// </summary>
+    private void UpdateDetail(int index, CometInfo comet, int shapeSeed, RenderVesselSnapshot vessel, double starDistance, double homeSma, double fade)
+    {
+        var distance = vessel.CameraLocalPositionExact.Magnitude;
+        var geyserScale = CometDetail.GeysersVisible(distance) ? CometDetail.GeyserScale(comet, starDistance, homeSma, fade) : 0.0;
+        var dustVisibility = CometDetail.NearDustVisibility(comet, distance);
+        var dustScale = dustVisibility > 0.0 ? CometDetail.NearDustScale(comet, starDistance, homeSma, fade) : 0.0;
+        if (geyserScale <= 0.001 && dustScale <= 0.001)
+        {
+            if (_details.TryGetValue(index, out var off))
+                HideDetail(off);
+            return;
+        }
+        if (!_details.TryGetValue(index, out var detail))
+        {
+            detail = new Detail();
+            _details[index] = detail;
+        }
+        var transform = new Transform3D(AsteroidNodes.TurnOf(shapeSeed), GodotFrames.Position(vessel));
+
+        if (geyserScale > 0.001)
+        {
+            var step = (int)Math.Round(geyserScale / GeyserRebuildStep);
+            if (detail.Geysers is null)
+            {
+                _geyserShader ??= new Shader { Code = GeyserShader };
+                detail.GeyserMaterial = new ShaderMaterial { Shader = _geyserShader };
+                detail.Geysers = Node(index, "CometGeysers", null, detail.GeyserMaterial);
+            }
+            if (detail.GeyserStep != step || detail.GeyserSeed != comet.Seed)
+            {
+                detail.Geysers.Mesh = BuildGeysers(comet, step * GeyserRebuildStep);
+                detail.GeyserStep = step;
+                detail.GeyserSeed = comet.Seed;
+                detail.GeyserPlumes = CometDetail.GeyserCount(comet);
+            }
+            detail.Geysers.Transform = transform;
+            detail.GeyserMaterial!.SetShaderParameter("strength", 0.8f);
+            detail.Geysers.Visible = true;
+        }
+        else if (detail.Geysers is { Visible: true } g)
+            g.Visible = false;
+
+        if (dustScale > 0.001)
+        {
+            if (detail.Dust is null)
+            {
+                _dustShader ??= new Shader { Code = DustShader };
+                detail.DustMaterial = new ShaderMaterial { Shader = _dustShader };
+                detail.Dust = Node(index, "CometNearDust", BuildDust(comet), detail.DustMaterial);
+                detail.DustMotes = CometDetail.DustCount(comet);
+            }
+            detail.Dust.Transform = transform;
+            detail.DustMaterial!.SetShaderParameter("strength", (float)(Math.Min(1.0, dustScale) * dustVisibility));
+            detail.Dust.Visible = true;
+        }
+        else if (detail.Dust is { Visible: true } n)
+            n.Visible = false;
+    }
+
+    /// <summary>The plumes of <paramref name="comet"/> at strength <paramref name="scale"/>: two crossed quads a geyser, foot inside the rock, in the nucleus's own frame at its radius in metres.</summary>
+    private static ArrayMesh BuildGeysers(CometInfo comet, double scale)
+    {
+        var count = CometDetail.GeyserCount(comet);
+        var size = CometDetail.GeyserSize(comet) * Math.Max(0.05, scale);
+        var vertices = new Vector3[count * 8];
+        var uvs = new Vector2[count * 8];
+        var indices = new int[count * 12];
+        for (var i = 0; i < count; i++)
+        {
+            var e = CometDetail.Geyser(comet, i);
+            var d = new Vector3((float)e.Direction.X, (float)e.Direction.Y, (float)e.Direction.Z);
+            var foot = d * (float)(e.Distance * comet.RadiusMetres);
+            var length = (float)(CometDetail.GeyserLengthInSizes * size * e.Variation);
+            var half = (float)size;
+            var helper = Math.Abs(d.Y) < 0.9f ? Vector3.Up : Vector3.Right;
+            var t1 = d.Cross(helper).Normalized();
+            var t2 = d.Cross(t1).Normalized();
+            for (var q = 0; q < 2; q++)
+            {
+                var t = q == 0 ? t1 : t2;
+                var v = i * 8 + q * 4;
+                vertices[v] = foot - t * half;
+                vertices[v + 1] = foot + t * half;
+                vertices[v + 2] = foot + d * length + t * (half * 0.15f);
+                vertices[v + 3] = foot + d * length - t * (half * 0.15f);
+                uvs[v] = new Vector2(0f, 0f);
+                uvs[v + 1] = new Vector2(1f, 0f);
+                uvs[v + 2] = new Vector2(1f, 1f);
+                uvs[v + 3] = new Vector2(0f, 1f);
+                var k = i * 12 + q * 6;
+                indices[k] = v;
+                indices[k + 1] = v + 1;
+                indices[k + 2] = v + 2;
+                indices[k + 3] = v;
+                indices[k + 4] = v + 2;
+                indices[k + 5] = v + 3;
+            }
+        }
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = vertices;
+        arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+        arrays[(int)Mesh.ArrayType.Index] = indices;
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        mesh.CustomAabb = new Aabb(Vector3.One * (float)(-comet.RadiusMetres * 2.0), Vector3.One * (float)(comet.RadiusMetres * 4.0));
+        return mesh;
+    }
+
+    /// <summary>The near dust of <paramref name="comet"/>: one point a mote, its brightness share in the vertex colour, in the nucleus's own frame at its radius in metres.</summary>
+    private static ArrayMesh BuildDust(CometInfo comet)
+    {
+        var count = CometDetail.DustCount(comet);
+        var vertices = new Vector3[count];
+        var colors = new Color[count];
+        for (var i = 0; i < count; i++)
+        {
+            var e = CometDetail.Dust(comet, i);
+            vertices[i] = new Vector3((float)e.Direction.X, (float)e.Direction.Y, (float)e.Direction.Z) * (float)(e.Distance * comet.RadiusMetres);
+            colors[i] = new Color((float)e.Variation, 0f, 0f, 1f);
+        }
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = vertices;
+        arrays[(int)Mesh.ArrayType.Color] = colors;
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Points, arrays);
+        mesh.CustomAabb = new Aabb(Vector3.One * (float)(-comet.RadiusMetres * 11.0), Vector3.One * (float)(comet.RadiusMetres * 22.0));
+        return mesh;
     }
 
     /// <summary>Poses the coma and tails of every comet of the frame whose effect is on; hides the rest.</summary>
@@ -120,6 +317,8 @@ void fragment() {
             var gravity = star.Mu / (local.Position.SqrMagnitude);
             var fade = CometVfx.Fade(gravity, local.Velocity.Magnitude, pressureKPa);
             var shape = CometVfx.Shape(comet, r, homeSma, fade);
+            // Plan 1535: the close-up effects (geysers on the nucleus, dust about it) are drawn within the nucleus's own range, which the coma's whole-effect fade below would hide.
+            UpdateDetail(i, comet, entry.SpaceObject!.ShapeSeed, frame.Vessels[i], r, homeSma, fade);
             if (shape.IsNone)
             {
                 if (_effects.TryGetValue(i, out var off))
@@ -171,6 +370,11 @@ void fragment() {
             if (pair.Key >= world.Vessels.Count || world.Vessels[pair.Key].SpaceObject is not { IsComet: true })
                 SetVisible(pair.Value, false);
         }
+        foreach (var pair in _details)
+        {
+            if (pair.Key >= world.Vessels.Count || world.Vessels[pair.Key].SpaceObject is not { IsComet: true })
+                HideDetail(pair.Value);
+        }
         Count = used;
     }
 
@@ -184,6 +388,12 @@ void fragment() {
             e.Ion.QueueFree();
         }
         _effects.Clear();
+        foreach (var d in _details.Values)
+        {
+            d.Geysers?.QueueFree();
+            d.Dust?.QueueFree();
+        }
+        _details.Clear();
         Count = 0;
     }
 
@@ -236,7 +446,7 @@ void fragment() {
         return e;
     }
 
-    private MeshInstance3D Node(int index, string name, Mesh mesh, Material material)
+    private MeshInstance3D Node(int index, string name, Mesh? mesh, Material material)
     {
         var node = new MeshInstance3D { Name = name + index, Mesh = mesh, MaterialOverride = material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
         _parent.AddChild(node);

@@ -131,6 +131,65 @@ public class CometTests
             var p = key.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             Assert.Equal(Inv(p[1]), CometVfx.SizeFromDistance(Inv(p[0])), 5);
         }
+
+        // Plan 1535: geysers and near dust.
+        Assert.Equal(CometDetail.GeyserRatioMin, One(manager, "minGeyserRadiusRatio"));
+        Assert.Equal(CometDetail.GeyserRatioMax, One(manager, "maxGeyserRadiusRatio"));
+        Assert.Equal(CometDetail.GeyserVisibleMetres, One(manager, "geyserVisibleDistance"));
+        Assert.Equal(CometDetail.GeyserSizeRadiusMultiplier, One(manager, "geyserSizeRadiusMultiplier"));
+        Assert.Equal(CometDetail.NearDustVisibleRadii, One(manager, "nearDustVisibleRadiusMultiplier"));
+        Assert.Equal(CometDetail.NearDustRatioMin, One(manager, "minNearDustEmitterRadiusRatio"));
+        Assert.Equal(CometDetail.NearDustRatioMax, One(manager, "maxNearDustEmitterRadiusRatio"));
+        foreach (var key in manager.Nodes.Single(n => n.Name == "geyserVFXSizeFromDistance").GetValues("key"))
+        {
+            var p = key.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(Inv(p[1]), CometDetail.GeyserSizeFromDistance(Inv(p[0])), 5);
+        }
+        foreach (var key in manager.Nodes.Single(n => n.Name == "nearDustVFXSizeFromDistance").GetValues("key"))
+        {
+            var p = key.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(Inv(p[1]), CometDetail.NearDustSizeFromDistance(Inv(p[0])), 5);
+        }
+    }
+
+    [Fact]
+    public void Geysers_and_dust_counts_follow_the_radius_and_the_files_ratios_and_each_emitter_is_the_same_every_time()
+    {
+        for (var seed = 1; seed <= 200; seed++)
+        {
+            var comet = new CometInfo("intermediate", 6, seed * 7919, 90.0);
+            var geysers = CometDetail.GeyserCount(comet);
+            var dust = CometDetail.DustCount(comet);
+            Assert.InRange(geysers, (int)(90 * CometDetail.GeyserRatioMin), (int)(90 * CometDetail.GeyserRatioMax));
+            Assert.InRange(dust, (int)(90 * CometDetail.NearDustRatioMin), (int)(90 * CometDetail.NearDustRatioMax));
+            Assert.Equal(geysers, CometDetail.GeyserCount(comet));
+            var g = CometDetail.Geyser(comet, 0);
+            Assert.Equal(1.0, g.Direction.Magnitude, 9);
+            Assert.Equal(g, CometDetail.Geyser(comet, 0));
+            var d = CometDetail.Dust(comet, geysers % dust);
+            Assert.InRange(d.Distance, CometDetail.DustInnerRadii, CometDetail.NearDustVisibleRadii);
+            Assert.InRange(d.Variation, 0.0, 1.0);
+        }
+        // A bigger nucleus has more of both, on average.
+        Assert.True(CometDetail.GeyserCount(new CometInfo("long", 8, 5, 132.0)) >= 13 && CometDetail.GeyserCount(new CometInfo("short", 4, 5, 25.0)) <= 125);
+    }
+
+    [Fact]
+    public void Geysers_show_within_150_km_and_dust_within_ten_radii_and_both_follow_the_star_distance()
+    {
+        var comet = new CometInfo("intermediate", 6, 4242, 90.0);
+        Assert.True(CometDetail.GeysersVisible(149_999.0));
+        Assert.False(CometDetail.GeysersVisible(150_001.0));
+        Assert.Equal(0.0, CometDetail.NearDustVisibility(comet, 900.0), 9);
+        Assert.Equal(0.0, CometDetail.NearDustVisibility(comet, 5000.0), 9);
+        Assert.Equal(1.0, CometDetail.NearDustVisibility(comet, 100.0), 9);
+        Assert.InRange(CometDetail.NearDustVisibility(comet, 700.0), 0.01, 0.99);
+        var start = CometVfx.StartDistanceRatio(comet) * HomeSma;
+        Assert.Equal(0.0, CometDetail.GeyserScale(comet, start * 1.01, HomeSma), 9);
+        Assert.Equal(0.0, CometDetail.NearDustScale(comet, start, HomeSma), 9);
+        Assert.True(CometDetail.GeyserScale(comet, start * 0.5, HomeSma) > CometDetail.GeyserScale(comet, start * 0.8, HomeSma));
+        Assert.Equal(CometDetail.GeyserScale(comet, start * 0.5, HomeSma) * 0.5, CometDetail.GeyserScale(comet, start * 0.5, HomeSma, 0.5), 9);
+        Assert.Equal(90.0 * 0.025, CometDetail.GeyserSize(comet), 9);
     }
 
     // ---- the orbit types and the generator ---------------------------------------------------------------------------------------------

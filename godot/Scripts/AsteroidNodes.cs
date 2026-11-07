@@ -116,7 +116,7 @@ public sealed class AsteroidNodes
     /// Plan 711: the rock's fixed turn (<see cref="RockShape.Turn"/>, in the sim frame, the one <see cref="RockCollider"/> bakes into its hull) as a Godot basis over the mesh, which is already in
     /// Godot axes: each Godot axis is the sim axis it stands for, turned, and mapped back.
     /// </summary>
-    private static Basis TurnOf(int seed)
+    internal static Basis TurnOf(int seed)
     {
         var q = RockShape.Turn(seed);
         return new Basis(
