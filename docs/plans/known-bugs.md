@@ -49,10 +49,6 @@ plan that fixes an entry deletes it here and names it on the plan's `**Fixes:**`
 are the record. Entries fixed before 2026-10-09 are in git history
 (`git log -S "<title>" -- docs/plans/known-bugs.md`).
 
-### TWR readout 0.0 with solid boosters burning - [reported]
-
-Owner report 2026-11-07: in flight, shutting down the main (liquid) engine makes the TWR readout show 0.0 while two large solid boosters are still firing. Likely cause [H]: the readout scales thrust by the throttle (0 after the shutdown) or counts only throttle-controlled engines, so the solid boosters' fixed thrust is dropped. Fix: TWR from the actual current thrust of every burning engine, boosters included.
-
 ### Launch stability enhancer (launch clamp) default stage - [reported]
 
 Owner wish 2026-11-07, their words: "I would like the stability enhanced to default to beeing on the stage 0". Read as: a launch clamp placed in the editor goes into the launch stage (the stage the first press fires, numbered 0 in our stage list if that is how the list counts; check the numbering and match the original, which puts new clamps with the first engines) instead of a stage of its own. Owner design choice where it differs from the original.
