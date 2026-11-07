@@ -330,6 +330,32 @@ public changes nothing in the game.
 
 ---
 
+## ADR-019 — Mod support lives per mod under `mods/`, registered through one core registry
+
+**Status:** accepted (2026-11-07, owner rule of 2026-11-06 in `AGENTS.md`; plan 1522)
+
+**Context.** Support for other people's mods (Firespitter, DMagic Orbital Science, ReStock, Near Future and others) had grown as module definitions inside `data/Parts/Modules/`, literal mod module names
+in `sim/` call sites (plans 1496 and 1513 each fixed a literal-name mistake at about ten places) and mod names in head harness checks. A mod's support was scattered, and a mod written for Periapsis
+itself had no place to go.
+
+**Decision.**
+- **One folder per mod:** `mods/<ModName>/Sim/` is a project (`Periapsis.Mod.<ModName>.csproj`, assembly `Periapsis.Mod.<ModName>`) that references `data/` (and `sim/` when it needs it) and no engine (ADR-002).
+  `mods/<ModName>/Head/` (same naming, referencing the presentation head, engine-neutral name) exists only when the mod draws something.
+- **One registry, in the core.** `Periapsis.Data.Mods.IPeriapsisMod` is what a mod implements: its module behaviour definitions (`Modules`) and its alias table (`Aliases`: the mod's module name to the
+  stock module whose job it does). The core never names a mod. `ModPlugins.Installed` finds every class implementing it in the assemblies named `Periapsis.Mod.*` that are loaded or sit beside the
+  running program, sorted by assembly name, so a third-party mod built separately and dropped beside the game registers the same way. A broken mod assembly throws; it is not skipped.
+- **How the programs find the mod projects.** `mods/Mods.props` is the one file that lists the mod projects (`ProjectReference` items); the head, the tools and the test projects import it. Adding a mod is
+  one line there. It is the only place outside `mods/` that names one.
+- **Stock-job modules are aliases.** A mod module that does a stock module's job is one entry in the mod's `Aliases.cs` (ReStock: `ModuleRestockLaunchClamp` is `LaunchClamp`). Every call site that asks
+  "is this a clamp?" goes through `ModuleFamilies` (`Resolve`, `Is`), which maps an alias to its stock name; no call site compares a mod's literal module name.
+- **Modules only the mod has** (a Firespitter engine, a DMagic experiment) are `ModuleBehaviourDefinition`s in the mod's `Sim/` project, listed by its `IPeriapsisMod.Modules`. The built-in registry set
+  (`ModuleBehaviourRegistry.BuiltInNames`) includes every installed mod's definitions, so the generated modding reference and the unsupported-module report behave as before.
+
+**Consequences.** No behaviour changes. Moving the existing mod code is incremental, mod by mod, and what is left is listed in `docs/plans/backlog/mods-folder-restructure.md`. A mod whose code is entangled with
+the core (Firespitter's rotor model reaches the session and the wheel reader) first needs those hooks made generic.
+
+---
+
 ## Open
 
 | # | Question | Blocking |

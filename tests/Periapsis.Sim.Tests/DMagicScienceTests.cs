@@ -4,6 +4,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Data.Parts.Modules;
 using Periapsis.Data.Science;
 using Periapsis.Data.Tests;
+using Periapsis.Mod.DMagic;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Science;
 using Xunit.Abstractions;

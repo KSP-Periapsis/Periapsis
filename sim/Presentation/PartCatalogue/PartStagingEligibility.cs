@@ -45,7 +45,6 @@ public static class PartStagingEligibility
         "ModuleDecouple",
         "ModuleAnchoredDecoupler",
         "LaunchClamp",
-        "ModuleRestockLaunchClamp",
         "ModuleParachute",
         "ModuleProceduralFairing",
         "ModuleServiceModule",
@@ -119,7 +118,6 @@ public static class PartStagingEligibility
         "ModuleDecouple",
         "ModuleAnchoredDecoupler",
         "LaunchClamp",
-        "ModuleRestockLaunchClamp",
     };
 
     /// <summary>
@@ -163,7 +161,8 @@ public static class PartStagingEligibility
             var flags = new ModuleFlags();
             foreach (var node in StageActionModules(p))
             {
-                var name = GetModuleName(node);
+                // Plan 1522: a mod's module that does a stock module's job counts as that module (ModuleFamilies).
+                var name = Periapsis.Data.Parts.Modules.ModuleFamilies.Resolve(GetModuleName(node));
                 flags.Engine |= EngineModuleNames.Contains(name);
                 var staged = !StagingDisabledByModule(node);
                 flags.Decoupler |= DecouplerModuleNames.Contains(name);
@@ -214,7 +213,7 @@ public static class PartStagingEligibility
     {
         foreach (var node in StageActionModules(part))
         {
-            var name = GetModuleName(node);
+            var name = Periapsis.Data.Parts.Modules.ModuleFamilies.Resolve(GetModuleName(node));
             if (UnconditionalDeployModuleNames.Contains(name))
                 return true;
             if (AnimatedDeployModuleNames.Contains(name) && node.GetValues(AnimationNameKey).Count > 0)

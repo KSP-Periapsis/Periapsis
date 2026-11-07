@@ -14,4 +14,7 @@
     <ProjectReference Include="..\..\sim\Periapsis.Sim.csproj" />
   </ItemGroup>
 
+  <!-- Plan 1522 (ADR-019): the mod support projects, found by ModPlugins. -->
+  <Import Project="..\..\mods\Mods.props" />
+
 </Project>

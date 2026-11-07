@@ -18,12 +18,8 @@ public static class LaunchClampData
     public const string ModuleNodeName = "MODULE";
     public const string ModuleName = "LaunchClamp";
 
-    /// <summary>The module a part-replacement mod puts in place of <see cref="ModuleName"/> (plan 1513): the same keys plus its own girder and yoke names. A data literal the config must byte-match.</summary>
-    public const string ModdedModuleName = "ModuleRestockLaunchClamp";
-
-    /// <summary>True when <paramref name="moduleName"/> names a launch clamp module, the stock one or the one the mod replaces it with.</summary>
-    public static bool IsClampModule(string? moduleName) =>
-        string.Equals(moduleName, ModuleName, StringComparison.Ordinal) || string.Equals(moduleName, ModdedModuleName, StringComparison.Ordinal);
+    /// <summary>True when <paramref name="moduleName"/> names a launch clamp module, the stock one or a mod's module that does its job (plan 1513; the aliases are the mods', <see cref="Periapsis.Data.Parts.Modules.ModuleFamilies"/>).</summary>
+    public static bool IsClampModule(string? moduleName) => Periapsis.Data.Parts.Modules.ModuleFamilies.Is(ModuleName, moduleName);
 
     /// <summary>True when the part carries a launch clamp module of either name.</summary>
     public static bool HasClamp(PartDefinition? part) => part is not null && TryReadPart(part, out _);

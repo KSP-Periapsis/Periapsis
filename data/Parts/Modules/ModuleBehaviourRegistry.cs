@@ -46,9 +46,10 @@ public static class ModuleBehaviourRegistry
         // Plan 1484: Firespitter's engine, propeller, alternator and wheel modules.
         foreach (var definition in FirespitterModules.All)
             map[definition.Name] = definition;
-        // Plan 1476: DMagic Orbital Science's experiment modules.
-        foreach (var definition in DMagicScienceModules.All)
-            map[definition.Name] = definition;
+        // Plan 1522: the modules of the installed mod support (mods/<ModName>/Sim, found by ModPlugins).
+        foreach (var mod in Periapsis.Data.Mods.ModPlugins.Installed)
+            foreach (var definition in mod.Modules)
+                map[definition.Name] = definition;
         return map;
     }
 
@@ -179,14 +180,16 @@ public static class ModuleBehaviourRegistry
         return list is null ? Array.Empty<IModuleBehaviour>() : list;
     }
 
-    internal static double Number(ConfigNode node, string key, double fallback)
+    /// <summary>The number under <paramref name="key"/> of a module node, or <paramref name="fallback"/> (public for the mod projects).</summary>
+    public static double Number(ConfigNode node, string key, double fallback)
     {
         var values = node.GetValues(key);
         return values.Count > 0 && double.TryParse(values[0].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)
             && !double.IsNaN(v) && !double.IsInfinity(v) ? v : fallback;
     }
 
-    internal static bool Bool(ConfigNode node, string key, bool fallback)
+    /// <summary>The flag under <paramref name="key"/> of a module node, or <paramref name="fallback"/> (public for the mod projects).</summary>
+    public static bool Bool(ConfigNode node, string key, bool fallback)
     {
         var values = node.GetValues(key);
         return values.Count == 0 ? fallback : string.Equals(values[0].Trim(), "true", StringComparison.OrdinalIgnoreCase);

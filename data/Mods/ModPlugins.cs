@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System.Reflection;
+using System.Runtime.Loader;
+
+namespace Periapsis.Data.Mods;
+
+/// <summary>
+/// Plan 1522 (ADR-019): finds the mod support that is installed. A mod is a class implementing <see cref="IPeriapsisMod"/> (with a parameterless constructor) in an assembly named
+/// <c>Periapsis.Mod.*</c>, either already loaded or a file of that name beside the running program (a project reference copies it there). Found once, sorted by assembly name. An assembly that cannot
+/// be loaded or a mod that cannot be built throws: a broken mod is reported, not skipped.
+/// </summary>
+public static class ModPlugins
+{
+    /// <summary>The assembly name prefix of mod support.</summary>
+    public const string AssemblyPrefix = "Periapsis.Mod.";
+
+    private static readonly Lazy<IReadOnlyList<IPeriapsisMod>> Found = new(Discover, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    /// <summary>Every installed mod, in assembly-name order.</summary>
+    public static IReadOnlyList<IPeriapsisMod> Installed => Found.Value;
+
+    private static IReadOnlyList<IPeriapsisMod> Discover()
+    {
+        var assemblies = new SortedDictionary<string, Assembly>(StringComparer.Ordinal);
+        foreach (var loaded in AppDomain.CurrentDomain.GetAssemblies())
+            if (loaded.GetName().Name is { } name && name.StartsWith(AssemblyPrefix, StringComparison.Ordinal))
+                assemblies[name] = loaded;
+        var directory = AppContext.BaseDirectory;
+        if (Directory.Exists(directory))
+            foreach (var path in Directory.EnumerateFiles(directory, AssemblyPrefix + "*.dll"))
+            {
+                var name = Path.GetFileNameWithoutExtension(path);
+                if (!assemblies.ContainsKey(name))
+                    assemblies[name] = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
+            }
+
+        var mods = new List<IPeriapsisMod>();
+        foreach (var assembly in assemblies.Values)
+            foreach (var type in assembly.GetTypes().OrderBy(t => t.FullName, StringComparer.Ordinal))
+                if (!type.IsAbstract && !type.IsInterface && typeof(IPeriapsisMod).IsAssignableFrom(type))
+                    mods.Add((IPeriapsisMod)(Activator.CreateInstance(type) ?? throw new InvalidOperationException("Mod " + type.FullName + " could not be created.")));
+        return mods;
+    }
+}

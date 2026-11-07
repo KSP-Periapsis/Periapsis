@@ -1,20 +1,14 @@
-# Mod support into per-mod folders (backlog)
+# Mod support into per-mod folders: what is left (backlog)
 
-**Goal.** Apply the AGENTS.md rule "Mod support lives per mod, in one top-level folder" (owner, 2026-11-06) to the code that exists:
+**Done (plan 1522, ADR-019):** the registry (`IPeriapsisMod`, `ModPlugins`, `ModuleFamilies`), `mods/Mods.props`, `mods/DMagic/Sim` (its modules moved) and `mods/ReStock/Sim` (`Aliases.cs`: clamp and linked mesh; `LaunchClampData`, `LinkedMeshData` and `PartStagingEligibility` ask the lookup).
 
-- A top-level `mods/` folder, one folder per mod: `mods/<ModName>/Sim/` (a project referencing `sim/` and `data/`, no engine) and
-  `mods/<ModName>/Head/` (referencing the presentation head; engine-neutral name) only when the mod draws something. One place per mod, so a mod written for Periapsis
-  itself drops in the same way.
-- A registry in the core (`sim/`) through which a mod registers its modules, aliases and drawing hooks; the core and the head never name a mod.
-  Decide how the head finds the mod projects (project references listed in one file, or discovered by folder) and how a future third-party
-  mod is loaded (same registry, built separately); write that down as an ADR.
-- Mod-only modules move there: Firespitter (plan 1484: `FSengine`, `FSplanePropellerSpinner`, `FSalternator`, `FSwheel` and the accepted
-  guide/window modules), DMagic (plan 1476), KerbalActuators and Near Future pieces, the mod modules of plan 1464.
-- Mod modules that do a stock job become alias tables (`mods/<ModName>/Sim/Aliases.cs`) behind one module-family lookup:
-  ReStock `ModuleRestockLaunchClamp` -> `LaunchClamp` (plan 1513), `ModuleRestockLinkedMesh` -> `CModuleLinkedMesh` (plan 1496,
-  with its own transform key names). Every call site that names a stock module literally asks the lookup instead.
-- The mod compatibility page (`docs/43`, `tools/modding-doc`) lists a mod's support from its folder.
+**Goal of the rest.** Apply the AGENTS.md rule "Mod support lives per mod, in one top-level folder" (owner, 2026-11-06) to what still sits in the core. Acceptance as before: no behaviour change; quick tier, install tier and the `PERIAPSIS_MOD_CORPUS` mod tests pass unchanged; `-harness firespitter` and the editor mod-part checks pass; 0 warnings on Windows, macOS and Linux (ADR-015); a grep for mod names in `sim/` and `godot/` finds none.
 
-**Acceptance.** No behaviour change: quick tier, install tier and the `PERIAPSIS_MOD_CORPUS` mod tests pass unchanged; `-harness firespitter`
-and the editor mod-part checks pass; the builds keep 0 warnings on Windows, macOS and Linux (ADR-015). A grep for mod names in `sim/` and
-`godot/` finds none, and a grep for the literal stock module names outside the lookup finds no new name checks.
+Left, in the order that is cheapest first:
+
+- **Firespitter** (plan 1484) to `mods/Firespitter/Sim`: `FirespitterModules.cs` and `FirespitterWheelGeometry.cs` move once the core hooks are generic. The entanglement: `FsRpm` keys and `NextRpm`/`ThrustShare` read by `DemoEngineModule` and `DemoFreePlaySession` (a generic "engine rotor model" in `StockEngineSpec` with the key names the stock equivalent writes), `FsWheelDefinition` keys read by `WheelPartData`, `PartPoseRules` (roll scale) and `PartModelData` (the wheel geometry step: a registry hook for "read the model of a part"), and `PropSpinSpec.Firespitter`/`PropSpinRules.NextFirespitter` (a generic "spin follows the engine's rotor share" mode). Harness `FirespitterCheck` moves to `mods/Firespitter/Head`.
+- **Plan 1464's modules** (`AeronauticsModules.cs`: the hover controller, prop spinner and animated intake of WBI, and the SCANsat resource display): split by mod into `mods/<ModName>/Sim`; `ScanSatModuleDefinition` and the heat, reactor, antenna-feed and state-driver families (`SystemHeat`, `AntennaFeedModules`, `StateDriverModules`) likewise, each by the mod it supports.
+- **ReStock-only data:** `DepthMaskData` (`ModuleRestockDepthMask`), `ModuleRestockModifyFairingMaterials` and the other ReStock modules the core still names go to `mods/ReStock/Sim`, with a registry hook where the head reads them; `Head/` for ReStock if anything draws.
+- **`Head/` projects** for what a mod draws (`ScienceCheck.DMagic.cs`, the Firespitter harness, mod-specific node scripts such as `LinkedMeshNodes`, `PartSpinNodes` reading Firespitter keys): `mods/<ModName>/Head/`, listed in `mods/Mods.props` for the head only.
+- **Mod names in prose and tables:** `sim/Docs/ModdingSurfaceDoc.cs` and `ModCompatibilityNotes.cs` hold the per-mod rows; each mod's `IPeriapsisMod` should supply its own rows so `docs/42`, `docs/43` and `tools/modding-doc` list a mod's support from its folder. Mentions of a mod in `data/Science` doc comments and `ScienceModuleRules` (the DMagic rules) move with it.
+- Add the mod projects to `Periapsis.sln` if the solution should list them (they build as references today).

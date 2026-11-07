@@ -38,4 +38,7 @@
     <Compile Include="..\Periapsis.Data.Tests\InstallTier.cs" LinkBase="Corpus" />
   </ItemGroup>
 
+  <!-- Plan 1522 (ADR-019): the mod support projects, found by ModPlugins. -->
+  <Import Project="..\..\mods\Mods.props" />
+
 </Project>

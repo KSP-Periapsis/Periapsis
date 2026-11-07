@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Plan 1522 (ADR-019): ReStock support (its stock-job modules as aliases). Data layer only, no engine (ADR-002). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.Mod.ReStock</RootNamespace>
+    <AssemblyName>Periapsis.Mod.ReStock</AssemblyName>
+    <Optimize>true</Optimize>
+    <Description>Support for the ReStock part-replacement mod.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\data\Periapsis.Data.csproj" />
+  </ItemGroup>
+
+</Project>

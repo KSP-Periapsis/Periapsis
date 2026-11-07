@@ -1,9 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Data.Config;
+using Periapsis.Data.Mods;
+using Periapsis.Data.Parts.Modules;
 using Periapsis.Data.Science;
 
-namespace Periapsis.Data.Parts.Modules;
+namespace Periapsis.Mod.DMagic;
+
+/// <summary>Plan 1522 (ADR-019): DMagic Orbital Science's registration.</summary>
+public sealed class DMagicMod : IPeriapsisMod
+{
+    /// <inheritdoc />
+    public string Name => "DMagic Orbital Science";
+
+    /// <inheritdoc />
+    public IReadOnlyList<ModuleBehaviourDefinition> Modules => DMagicScienceModules.All;
+}
 
 /// <summary>
 /// Plan 1476 (<b>[P]</b>): DMagic Orbital Science's science modules. Source of the rules: the mod's published code, https://github.com/DMagic1/Orbital-Science (<c>Source/Part Modules</c>), read as
@@ -92,7 +104,7 @@ public sealed class DMagicReadoutModuleDefinition : ModuleBehaviourDefinition
     public override string Name => _name;
 }
 
-/// <summary>Plan 1476: the DMagic Orbital Science module definitions, registered by <see cref="ModuleBehaviourRegistry"/>.</summary>
+/// <summary>Plan 1476: the DMagic Orbital Science module definitions, registered through <see cref="DMagicMod"/>.</summary>
 public static class DMagicScienceModules
 {
     /// <summary>The stock animation module the stock equivalent writes (a byte-matched data literal).</summary>

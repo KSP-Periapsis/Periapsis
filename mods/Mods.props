@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    Plan 1522 (ADR-019): the one list of mod support projects. The head, the tools and the test projects import this file, so the mod
+    assemblies (Periapsis.Mod.*) are copied beside the program and ModPlugins finds them. Adding a mod is one line here.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)DMagic\Sim\Periapsis.Mod.DMagic.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)ReStock\Sim\Periapsis.Mod.ReStock.csproj" />
+  </ItemGroup>
+</Project>

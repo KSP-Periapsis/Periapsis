@@ -30,4 +30,7 @@
   <!-- Plan 641: the head's assembly version is the build's calendar version (the same git query as the sim's). -->
   <Import Project="..\eng\BuildVersion.targets" />
 
+  <!-- Plan 1522 (ADR-019): the mod support projects, copied beside the game and found by ModPlugins. -->
+  <Import Project="..\mods\Mods.props" />
+
 </Project>
