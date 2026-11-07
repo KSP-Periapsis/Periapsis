@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Diagnostics;
 using Newtonsoft.Json;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Updates;
 
@@ -163,7 +164,7 @@ public static class UpdateApplier
         if (request.Platform == UpdatePlatform.MacOS)
             UpdateInstaller.RunTool("xattr", new[] { "-dr", "com.apple.quarantine", request.InstallUnit }, ignoreFailure: true);
         result.Result = UpdateResult.Ok;
-        result.Message = "Updated to " + request.ToVersion + ".";
+        result.Message = Txt.Get("#PERI_upd_updated_to", request.ToVersion);
         result.Save(request.UpdatesRoot);
 
         var process = StartInstalled(request, launch);
@@ -179,7 +180,7 @@ public static class UpdateApplier
                 {
                     UpdateInstaller.Swap(request.InstallUnit, kept.Unit, request.BackupRoot, request.ToVersion);
                     result.Result = UpdateResult.Restored;
-                    result.Message = "Version " + request.ToVersion + " did not start, so version " + request.FromVersion + " was restored.";
+                    result.Message = Txt.Get("#PERI_upd_restored", request.ToVersion, request.FromVersion);
                     result.Save(request.UpdatesRoot);
                     StartInstalled(request, launch);
                 }
@@ -188,7 +189,7 @@ public static class UpdateApplier
             {
                 log("rollback failed: " + ex.Message);
                 result.Result = UpdateResult.Failed;
-                result.Message = "Version " + request.ToVersion + " did not start and the previous version could not be restored: " + ex.Message;
+                result.Message = Txt.Get("#PERI_upd_restore_failed", request.ToVersion, ex.Message);
                 result.Save(request.UpdatesRoot);
             }
         }

@@ -103,7 +103,7 @@ public class Science703Tests
             return;
         var goo = PartOf(s, "GooExperiment");
         Assert.Null(s.RunExperiment(0, goo, 0));
-        Assert.Equal("holds a result", s.ExperimentRunRefusal(0, goo, 0));
+        Assert.Equal(ActionText.HoldsResult, s.ExperimentRunRefusal(0, goo, 0));
     }
 
     private static DemoFreePlaySession? JrPad()

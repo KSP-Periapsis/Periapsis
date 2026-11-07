@@ -196,7 +196,7 @@ public class CrewG668Tests
         Assert.False(s.HasControlAuthority);
         Assert.Equal(DemoFreePlaySession.CrewUnconsciousNoControlMessage, s.ControlLostReason);
         Assert.Equal(1.0, s.CrewDimming, 9);
-        Assert.Equal("unconscious", s.EvaRefusal(name));
+        Assert.Equal(ActionText.Unconscious, s.EvaRefusal(name));
         Assert.Contains(s.Messages.NewestFirst(), m => m.Title == name + ": lost consciousness!");
         // Back to 1 g: the load drops below the threshold at once and the unconscious time (3 s plus what built) runs out.
         Run(s, 8.0, 1.0);

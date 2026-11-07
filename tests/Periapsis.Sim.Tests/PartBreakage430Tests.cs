@@ -468,8 +468,8 @@ public class PartBreakage430Tests
         // Walk away from the craft: the leg is level 2 work, but too far.
         s.SetEvaInputOverride(new EvaInput(Forward: -1), 250);
         Run(s, 6.0);
-        Assert.Equal("too far away", s.RepairRefusal(craft, Leg));
-        Assert.Equal("too far away", s.ExecuteAction(craft, Leg, DemoFreePlaySession.ActionRepairPart));
+        Assert.Equal(ActionText.TooFar, s.RepairRefusal(craft, Leg));
+        Assert.Equal(ActionText.TooFar, s.ExecuteAction(craft, Leg, DemoFreePlaySession.ActionRepairPart));
         Assert.True(s.IsPartBroken(craft, Leg));
     }
 

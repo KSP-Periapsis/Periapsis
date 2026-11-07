@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Diagnostics;
 using Newtonsoft.Json;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Updates;
 
@@ -42,11 +43,11 @@ public static class UpdateInstaller
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
         {
-            throw new UpdateException("The downloaded file could not be unpacked.", ex);
+            throw new UpdateException(Txt.Get("#PERI_upd_unpack_failed"), ex);
         }
         var manifestPath = Path.Combine(stagedDir, UpdateManifest.FileName);
         if (!File.Exists(manifestPath))
-            throw new UpdateException("The download holds no update manifest.");
+            throw new UpdateException(Txt.Get("#PERI_upd_no_manifest"));
         UpdateManifest? manifest;
         try
         {
@@ -57,14 +58,14 @@ public static class UpdateInstaller
             manifest = null;
         }
         if (manifest is null || !UpdateVersion.TryParse(manifest.Version, out var version))
-            throw new UpdateException("The update manifest is not readable.");
+            throw new UpdateException(Txt.Get("#PERI_upd_manifest_unreadable"));
         if (version != expected)
-            throw new UpdateException("The download is version " + version + ", not the " + expected + " that was asked for.");
+            throw new UpdateException(Txt.Get("#PERI_upd_wrong_version", version.ToString(), expected.ToString()));
         if (!string.Equals(manifest.Platform, UpdatePlatforms.ManifestName(platform), StringComparison.OrdinalIgnoreCase))
-            throw new UpdateException("The download is for another system.");
+            throw new UpdateException(Txt.Get("#PERI_upd_other_system"));
         var unit = platform == UpdatePlatform.MacOS ? Path.Combine(stagedDir, UpdatePlatforms.MainExecutable(platform)) : stagedDir;
         if (FindExecutable(unit, platform) is null)
-            throw new UpdateException("The download holds no program to run.");
+            throw new UpdateException(Txt.Get("#PERI_upd_no_program"));
         return new StagedUpdate(unit, version);
     }
 
@@ -131,7 +132,7 @@ public static class UpdateInstaller
             Directory.Delete(holding, recursive: true);
         Directory.CreateDirectory(holding);
 
-        Retry(() => MoveDirectory(installUnit, heldCopy), attempts, waitMilliseconds, "The installed game could not be moved out of the way (is it still running?).");
+        Retry(() => MoveDirectory(installUnit, heldCopy), attempts, waitMilliseconds, Txt.Get("#PERI_upd_move_failed"));
         try
         {
             MoveDirectory(newUnit, installUnit);
@@ -142,7 +143,7 @@ public static class UpdateInstaller
             TryDeleteDirectory(installUnit);
             MoveDirectory(heldCopy, installUnit);
             TryDeleteDirectory(holding);
-            throw new UpdateException("The new version could not be put in place; the old one was restored.", ex);
+            throw new UpdateException(Txt.Get("#PERI_upd_put_failed"), ex);
         }
         foreach (var old in Directory.EnumerateDirectories(backupRoot).Where(d => !string.Equals(Path.GetFileName(d), "_swap", StringComparison.Ordinal)))
             TryDeleteDirectory(old);
@@ -221,12 +222,12 @@ public static class UpdateInstaller
 #else
         info.Arguments = string.Join(" ", arguments.Select(a => "\"" + a + "\""));
 #endif
-        using var process = Process.Start(info) ?? throw new UpdateException("Could not start " + tool + ".");
+        using var process = Process.Start(info) ?? throw new UpdateException(Txt.Get("#PERI_upd_tool_start", tool));
         process.StandardOutput.ReadToEnd();
         process.StandardError.ReadToEnd();
         process.WaitForExit();
         if (process.ExitCode != 0 && !ignoreFailure)
-            throw new UpdateException(tool + " failed (" + process.ExitCode + ").");
+            throw new UpdateException(Txt.Get("#PERI_upd_tool_failed", tool, process.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)));
     }
 
     private static void Retry(Action action, int attempts, int waitMilliseconds, string failure)

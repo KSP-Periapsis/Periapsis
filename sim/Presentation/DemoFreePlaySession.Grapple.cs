@@ -159,7 +159,7 @@ public sealed partial class DemoFreePlaySession
         }
         var cutId = GrappleCapture.LatchCutId(entry.AssemblyParts, entry.DockedNames, partInstanceId);
         if (cutId is null)
-            return "holding nothing";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_act_grapple_holds_nothing");
         // The piece that leaves takes the name its joined part arrived with, as an undock does (plan 094).
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
         if (entry.DockedNames is { } docked && docked.TryGetValue(cutId, out var recorded))
@@ -178,7 +178,7 @@ public sealed partial class DemoFreePlaySession
             return "not a grabbing unit";
         var entry = World.Vessels[vesselIndex];
         if (!TryFindPart(entry, partInstanceId, out var part) || part.ParentInstanceId is null)
-            return "not mounted on a part";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_act_grapple_not_mounted");
         // A unit that came in as the captured side hangs under the part it holds: its parent edge is the latch, and cutting it is a release.
         if (string.Equals(GrappleCapture.LatchCutId(entry.AssemblyParts, entry.DockedNames, partInstanceId), partInstanceId, StringComparison.Ordinal))
             return GrappleRelease(vesselIndex, partInstanceId);

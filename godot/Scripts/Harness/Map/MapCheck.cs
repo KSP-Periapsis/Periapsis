@@ -666,9 +666,9 @@ public sealed partial class MapCheck
     private void ReadFocusResult()
     {
         var world = _session.World;
-        var expectedNames = new List<string> { "no focus" };
+        var expectedNames = new List<string> { Periapsis.Data.Localization.OwnText.Get("#PERI_map_no_focus") };
         for (var i = 0; i <= _munIndex; i++)
-            expectedNames.Add(world.Bodies[i].Name ?? ("Body " + world.Bodies[i].Id));
+            expectedNames.Add(world.Bodies[i].Name ?? Periapsis.Data.Localization.OwnText.Get("#PERI_map_body_n", world.Bodies[i].Id.ToString()));
         var moonPosition = world.BodyPositions[_munId];
         var originGap = (_map.Origin - moonPosition).Magnitude;
         var section = new Dictionary<string, object?>

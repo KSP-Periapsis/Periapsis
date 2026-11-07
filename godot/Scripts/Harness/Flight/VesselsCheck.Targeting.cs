@@ -261,7 +261,7 @@ public sealed partial class VesselsCheck
             ["buttons"] = labels,
             ["targetAfterSet"] = Session.TargetVesselIndex,
             ["closedAfterPress"] = !popup.Visible,
-        }, opened && popup.TitleText == otherName && labels.Count == 2 && setLabel == "Set as target" && labels[1] == "Switch to vessel" && Session.TargetVesselIndex == 1 && !popup.Visible);
+        }, opened && popup.TitleText == otherName && labels.Count == 2 && setLabel == Periapsis.Data.Localization.OwnText.Get("#PERI_ts_set_as_target") && labels[1] == Periapsis.Data.Localization.OwnText.Get("#PERI_hud_switch_vessel") && Session.TargetVesselIndex == 1 && !popup.Visible);
 
         // Again: the button now clears the target.
         var reopened = false;
@@ -274,7 +274,7 @@ public sealed partial class VesselsCheck
         Step("clearFromMenu", new Dictionary<string, object?>
         {
             ["opened"] = reopened, ["label"] = clearLabel, ["targetAfter"] = Session.TargetVesselIndex, ["kind"] = Session.TargetKind.ToString(),
-        }, reopened && clearLabel == "Clear target" && Session.TargetKind == TargetKind.None);
+        }, reopened && clearLabel == Periapsis.Data.Localization.OwnText.Get("#PERI_ts_clear_target") && Session.TargetKind == TargetKind.None);
 
         // A moon as the target.
         var homeId = Session.World.Vessels[0].Vessel.DominantBodyId;

@@ -196,7 +196,7 @@ public sealed partial class ScienceCheck
             var badge = run?.Text.Contains('·') == true;
             Check("the run button shows the science still to gain in a science game and none in sandbox", badge == _session.ScienceEnabled, $"'{run?.Text}', science game {_session.ScienceEnabled}");
             Shot("crew-report-window");
-            Check("the pod's window offers the crew report", run is { Disabled: false } && window!.InfoLines.Any(l => l.Value.Contains("Crew Report: ready")),
+            Check("the pod's window offers the crew report", run is { Disabled: false } && window!.InfoLines.Any(l => l.Value.Contains(Periapsis.Data.Localization.OwnText.Get("#PERI_sd_st_ready"))),
                 $"buttons [{string.Join(",", window?.ButtonIds ?? Array.Empty<string>())}]");
             Press(run);
             return 4;
@@ -205,7 +205,7 @@ public sealed partial class ScienceCheck
         {
             // Plan 648: running an experiment opens no dialog; a toast says what was recorded and the data stays in the part.
             Check("no dialog opened by the run", !Dialog.IsOpen, $"open {Dialog.IsOpen}");
-            Check("a message recorded the result", _session.Messages.NewestFirst().Any(m => m.Title.EndsWith("recorded", StringComparison.Ordinal)), string.Join(" / ", _session.Messages.NewestFirst().Select(m => m.Title)));
+            Check("a message recorded the result", _session.Messages.NewestFirst().Any(m => m.Title.EndsWith(Periapsis.Data.Localization.OwnText.Get("#PERI_sci_recorded", "").Trim(), StringComparison.Ordinal) || m.Title.StartsWith(Periapsis.Data.Localization.OwnText.Get("#PERI_sci_recorded", "").Trim(), StringComparison.Ordinal)), string.Join(" / ", _session.Messages.NewestFirst().Select(m => m.Title)));
             Check("the data stays in the pod", _session.ScienceStateOf(0, _pod).Module(0).Data is not null, "no data held");
             Shot("toast");
             return 2;
@@ -230,7 +230,7 @@ public sealed partial class ScienceCheck
         _script.Add(("crew report: dialog", () =>
         {
             var d = Dialog;
-            Check("the dialog opened for the result", d.IsOpen && d.TitleText == "Science data", $"open {d.IsOpen}, title '{d.TitleText}'");
+            Check("the dialog opened for the result", d.IsOpen && d.TitleText == Periapsis.Data.Localization.OwnText.Get("#PERI_sd_title"), $"open {d.IsOpen}, title '{d.TitleText}'");
             Check("the result text is the install's, resolved", d.ResultTexts.Count == 1 && d.ResultTexts[0].Length > 5 && !d.ResultTexts[0].StartsWith("#autoLOC", StringComparison.Ordinal),
                 string.Join(" | ", d.ResultTexts));
             Check("the dialog has Keep, Transmit and Reset", d.ButtonFor("keep") is not null && d.ButtonFor("transmit") is not null && d.ButtonFor("reset") is not null,
@@ -330,7 +330,7 @@ public sealed partial class ScienceCheck
             var balance = _session.ScienceBalance;
             var shown = _hud.Career?.ScienceText;
             Check("the transmission banked science and the flight HUD shows no career bar (plan 485)", balance > 0.0 && shown is null, $"balance {balance}, HUD '{shown}'");
-            Check("a message announced the gain", _session.Messages.NewestFirst().Any(m => m.Title.StartsWith("Science gained", StringComparison.Ordinal)), string.Join(" / ", _session.Messages.NewestFirst().Select(m => m.Title)));
+            Check("a message announced the gain", _session.Messages.NewestFirst().Any(m => m.Title.StartsWith(Periapsis.Data.Localization.OwnText.Get("#PERI_sci_gained", "").Trim(), StringComparison.Ordinal)), string.Join(" / ", _session.Messages.NewestFirst().Select(m => m.Title)));
             Shot("hud");
             _transmitted = balance;
             return 1;

@@ -21,7 +21,7 @@ public sealed class MessagesCheck
     public const double EndAfterPressSeconds = 4.0;
     private const double Tolerance = 0.05;
     /// <summary>The text the refusal must produce, written out by hand: "Gear: " and the sim's own refusal for a craft without legs, "no landing legs".</summary>
-    public const string ExpectedText = "Gear: no landing legs";
+    public static string ExpectedText => Periapsis.Data.Localization.OwnText.Get("#PERI_ag_msg_no_legs");
 
     private readonly Hud _hud;
     private readonly FlightInput _input;

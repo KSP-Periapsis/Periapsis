@@ -88,10 +88,10 @@ public sealed partial class DemoFreePlaySession
         if (AsteroidSampleSubject(source.ExperimentId, out var def) is not { } subject || def is null)
             return "unknown experiment";
         if (def.RequiredExperimentLevel is double need && need > ScienceExperimentLevel)
-            return "needs a better facility";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_ref_needs_facility");
         TryGetPrimaryRelativeState(out _, out var body);
         if (CurrentScienceSituation() is { } situation && ScienceSubjects.Availability(def, situation, (body.AtmosphereTopAltitude ?? 0.0) > 0) != ExperimentAvailability.Available)
-            return "not in this situation";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_ref_not_in_situation");
         var data = SampleData(def, subject);
         return ContainerCannotTake(selfVessel, selfPart, data) is { } why ? why : null;
     }

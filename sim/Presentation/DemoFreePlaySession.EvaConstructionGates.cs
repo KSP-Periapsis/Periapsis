@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Crew;
@@ -43,18 +44,18 @@ public sealed partial class DemoFreePlaySession
     /// <summary>One line for the head: what the person may lift, who helps and what is in hand.</summary>
     public string ConstructionStatusText()
     {
-        var limit = ConstructionMassLimitKg() is { } kg ? $"lift up to {kg.ToString("0.#", CultureInfo.InvariantCulture)} kg" : "no weight limit here";
+        var limit = ConstructionMassLimitKg() is { } kg ? Txt.Get("#PERI_con_lift_up_to", kg.ToString("0.#", CultureInfo.InvariantCulture)) : Txt.Get("#PERI_con_no_limit");
         var helpers = ConstructionHelpers();
-        var hand = ConstructionHeld is { } h && TryFindPart(World.Vessels[h.Vessel], h.PartId, out var p) ? $"holding {DisplayNameOfItem(p.PartName)}" : "nothing in hand";
-        return $"{limit}, {helpers} helper{(helpers == 1 ? "" : "s")}, {hand}";
+        var hand = ConstructionHeld is { } h && TryFindPart(World.Vessels[h.Vessel], h.PartId, out var p) ? Txt.Get("#PERI_con_holding", DisplayNameOfItem(p.PartName)) : Txt.Get("#PERI_con_nothing_in_hand");
+        return Txt.Get("#PERI_con_status", limit, helpers.ToString(CultureInfo.InvariantCulture), hand);
     }
 
     /// <summary>Null when the person can build at all: outside, and an engineer. Else why not.</summary>
     public string? ConstructionRefusal()
     {
         if (ActingPerson() is not { } who)
-            return "only a person outside can build";
-        return who.Member.Role == CrewRole.Engineer ? null : "only an engineer can build";
+            return Txt.Get("#PERI_con_only_outside");
+        return who.Member.Role == CrewRole.Engineer ? null : Txt.Get("#PERI_con_only_engineer");
     }
 
     /// <summary>Turns construction mode on or off. On is refused with <see cref="ConstructionRefusal"/>; off always works. Leaving the person's EVA (boarding, a switch) ends the mode.</summary>
@@ -218,13 +219,13 @@ public sealed partial class DemoFreePlaySession
         if (PartAttach.DetachRefusal(entry.AssemblyParts!, partId) is { } graph)
             return graph;
         if (entry.Crew is { } crew && crew.TryGetValue(partId, out var seated) && seated.Count > 0)
-            return "someone is inside it";
+            return Txt.Get("#PERI_con_someone_inside");
         if (!TryFindPart(entry, partId, out part) || PartDefinitionByName(part.PartName) is not { } held)
             return "unknown part";
         if (ConstructionMassRefusal(part.MassKg ?? 0.0, fromVessel) is { } heavy)
             return heavy;
         if (string.Equals(parentId, partId, StringComparison.Ordinal) && fromVessel == toVessel)
-            return "it cannot join itself";
+            return Txt.Get("#PERI_con_join_itself");
         var detached = PartAttach.Detach(entry.AssemblyParts!, partId, out _)!;
         var targetParts = fromVessel == toVessel ? detached : World.Vessels[toVessel].AssemblyParts!;
         if (!TryFindPart(World.Vessels[toVessel], parentId, out var parent) || PartDefinitionByName(parent.PartName) is not { } parentBase)
@@ -335,23 +336,23 @@ public sealed partial class DemoFreePlaySession
             foreach (var node in nodes)
             {
                 var why = ConstructionMoveRefusal(held.Vessel, held.PartId, vesselIndex, partId, node);
-                actions.Add(new PartAction(ActionConstructPrefix + "moveto:" + node, $"Put {heldTitle} here ({NodeLabel(node)})", why is null, why));
+                actions.Add(new PartAction(ActionConstructPrefix + "moveto:" + node, Txt.Get("#PERI_con_put_here", heldTitle, NodeLabel(node)), why is null, why));
             }
             // Plan 1463: the surface, when the part is one that mounts on a surface and this one accepts it.
             var surfaceOffered = EditorSurfaceAttach.EvaluateMount(heldDef, parentDef, out _, out _, out _);
             if (surfaceOffered)
             {
                 var why = ConstructionMoveRefusal(held.Vessel, held.PartId, vesselIndex, partId, ConstructionSurfaceKey);
-                actions.Add(new PartAction(ActionConstructPrefix + "moveto:" + ConstructionSurfaceKey, $"Put {heldTitle} on the surface", why is null, why));
+                actions.Add(new PartAction(ActionConstructPrefix + "moveto:" + ConstructionSurfaceKey, Txt.Get("#PERI_con_put_surface", heldTitle), why is null, why));
             }
             if (nodes.Count == 0 && !surfaceOffered)
-                actions.Add(new PartAction(ActionConstructPrefix + "moveto:", "No free node here", false, "no free node it could mate with"));
+                actions.Add(new PartAction(ActionConstructPrefix + "moveto:", Txt.Get("#PERI_con_no_free_node"), false, Txt.Get("#PERI_con_no_free_node_why")));
             return;
         }
         var takeWhy = ConstructionTakeOffRefusal(vesselIndex, partId);
-        actions.Add(new PartAction(ActionConstructPrefix + "takeoff", "Take off", takeWhy is null, takeWhy));
+        actions.Add(new PartAction(ActionConstructPrefix + "takeoff", Txt.Get("#PERI_con_take_off"), takeWhy is null, takeWhy));
         var pickWhy = ConstructionPickRefusal(vesselIndex, partId);
-        actions.Add(new PartAction(ActionConstructPrefix + "pick", "Pick up to move", pickWhy is null, pickWhy));
+        actions.Add(new PartAction(ActionConstructPrefix + "pick", Txt.Get("#PERI_con_pick_up"), pickWhy is null, pickWhy));
         if (PersonPartId() is not { } own || HolderOf(PrimaryVesselIndex, own) is not { } holder)
             return;
         for (var slot = 0; slot < holder.Items.SlotCount; slot++)
@@ -364,12 +365,12 @@ public sealed partial class DemoFreePlaySession
             foreach (var node in PartAttach.FreeStackNodes(parts, partId, parentDef, itemDef, Quat.Identity))
             {
                 var why = ConstructionPlaceRefusal(PrimaryVesselIndex, own, slot, vesselIndex, partId, node);
-                actions.Add(new PartAction(ActionConstructPrefix + "attach:" + slot.ToString(CultureInfo.InvariantCulture) + ":" + node, $"Attach {title} ({NodeLabel(node)})", why is null, why));
+                actions.Add(new PartAction(ActionConstructPrefix + "attach:" + slot.ToString(CultureInfo.InvariantCulture) + ":" + node, Txt.Get("#PERI_con_attach", title, NodeLabel(node)), why is null, why));
             }
             if (EditorSurfaceAttach.EvaluateMount(itemDef, parentDef, out _, out _, out _))
             {
                 var why = ConstructionPlaceRefusal(PrimaryVesselIndex, own, slot, vesselIndex, partId, ConstructionSurfaceKey);
-                actions.Add(new PartAction(ActionConstructPrefix + "attach:" + slot.ToString(CultureInfo.InvariantCulture) + ":" + ConstructionSurfaceKey, $"Attach {title} (on the surface)", why is null, why));
+                actions.Add(new PartAction(ActionConstructPrefix + "attach:" + slot.ToString(CultureInfo.InvariantCulture) + ":" + ConstructionSurfaceKey, Txt.Get("#PERI_con_attach_surface", title), why is null, why));
             }
         }
     }
@@ -415,9 +416,9 @@ public sealed partial class DemoFreePlaySession
         if (ConstructionMassRefusal(part.MassKg ?? 0.0, vesselIndex) is { } heavy)
             return heavy;
         if (ItemCatalogue is not { } items || items.Get(part.PartName) is not { IsStorable: true } spec)
-            return "it cannot be carried, only moved";
+            return Txt.Get("#PERI_con_cannot_carry");
         if (PersonPartId() is not { } own || HolderOf(PrimaryVesselIndex, own) is not { } holder)
-            return "no inventory to put it in";
+            return Txt.Get("#PERI_con_no_inventory");
         var probe = EditorInventory.Open(PartDefinitionByName(EvaPartName)!, holder.ToText(), items);
         var added = probe!.Items.TryAdd(spec);
         return added.Ok ? null : EditorInventory.RefusalText(added.Refusal);

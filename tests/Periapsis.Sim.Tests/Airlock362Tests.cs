@@ -128,7 +128,7 @@ public class Airlock362Tests
         var refused = results.Where(r => r.Answer is not null).ToList();
         // Of the six ways a hatch can point, the one that points down into the ground is refused with the reason and a toast, and the person stays aboard; the level and upward ones let them out.
         Assert.Single(refused);
-        Assert.Equal("hatch obstructed", refused[0].Answer);
+        Assert.Equal(ActionText.HatchObstructed, refused[0].Answer);
         Assert.True(refused[0].StillAboard);
         Assert.True(refused[0].Toasted);
         Assert.Equal(5, results.Count(r => r.Answer is null && !r.StillAboard));

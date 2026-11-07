@@ -170,7 +170,7 @@ public class EvaLadderSituation520Tests
             for (var i = 0; i < 25; i++)
                 s.Step(0.02);
             Assert.True(s.EvaHeld, "the person did not start on the ladder");
-            Assert.Equal("only from a crewed craft", s.EvaRefusal(name));
+            Assert.Equal(ActionText.OnlyFromCrewed, s.EvaRefusal(name));
             Assert.False(s.IsSplashed);
             Assert.Equal(VesselSituation.Landed, s.PrimarySituation());
             Assert.Equal(Periapsis.Sim.Science.ScienceSituation.Landed, s.CurrentScienceSituation());

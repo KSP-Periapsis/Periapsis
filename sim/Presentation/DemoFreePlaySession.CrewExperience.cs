@@ -259,10 +259,10 @@ public sealed partial class DemoFreePlaySession
     public string? RepackRefusal(int vesselIndex, string partInstanceId)
     {
         if (ActingPerson() is not { } who)
-            return "only a person outside can repack";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_rep_repack_only_outside");
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || World.Vessels[vesselIndex].ParachuteStates is not { } chutes
             || !chutes.TryGetValue(partInstanceId, out var state) || state.Phase != ParachutePhase.Cut)
-            return "not a used parachute";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_rep_not_used_chute");
         return CrewTraits.RepackRefusal(who.Level) ?? ReachRefusal(vesselIndex, partInstanceId, DefaultScienceReachMetres);
     }
 
@@ -364,7 +364,7 @@ public sealed partial class DemoFreePlaySession
         }
         SasAvailable = level >= 0;
         SasServiceLevel = System.Math.Max(0, level);
-        SasRefusal = SasAvailable ? null : "no pilot aboard and no SAS part";
+        SasRefusal = SasAvailable ? null : Periapsis.Data.Localization.OwnText.Get("#PERI_sas_no_pilot");
     }
 
     /// <summary>Plan 1457: why a hold mode is refused ("needs service level 2 (a pilot of level 2 or a better probe core)"), or null when it is open.</summary>
@@ -384,14 +384,14 @@ public sealed partial class DemoFreePlaySession
     public string? HireRefusal(int index)
     {
         if (!GameModeRules.CrewHireable(_gameMode))
-            return "crew are not hired in this game";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_crew_not_hired");
         var applicants = Applicants();
         if (index < 0 || index >= applicants.Count)
             return "no such applicant";
         if (EffectiveCrewCapacity is int cap && Roster.Members.Count(m => m.IsPlayerCrew) >= cap)
-            return "Astronaut Complex capacity reached";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_crew_capacity");
         if (CrewFunds is { } funds && funds.Balance + 1e-9 < Hiring.NextCost)
-            return "not enough funds";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_crew_no_funds");
         return null;
     }
 
@@ -402,10 +402,11 @@ public sealed partial class DemoFreePlaySession
             return refusal;
         var applicant = Applicants()[index];
         if (CrewFunds is { } funds && !funds.TrySpend(Hiring.NextCost))
-            return "not enough funds";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_crew_no_funds");
         World.Roster.Add(applicant with { SaveType = CrewMember.CrewType });
         Hiring.RecordHire();
-        PostMessage(MessageCategory.Crew, MessageSeverity.Good, applicant.Name + " hired", applicant.Name + " joined as " + applicant.Role + ".");
+        PostMessage(MessageCategory.Crew, MessageSeverity.Good, Periapsis.Data.Localization.OwnText.Get("#PERI_crew_hired", applicant.Name),
+            Periapsis.Data.Localization.OwnText.Get("#PERI_crew_joined_as", applicant.Name, applicant.Role.ToString()));
         return null;
     }
 
@@ -413,14 +414,14 @@ public sealed partial class DemoFreePlaySession
     public string? FireRefusal(string name)
     {
         if (!GameModeRules.CrewHireable(_gameMode))
-            return "crew are not dismissed in this game";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_crew_not_dismissed");
         var member = Roster.Find(name);
         if (member is null || !member.IsPlayerCrew)
             return "no such crew member";
         // A tourist belongs to a contract and leaves with it, never by dismissal (owner, 2026-10-29).
         if (member.Role == CrewRole.Tourist)
-            return "tourists leave when their contract ends";
-        return member.Status == CrewStatus.Available ? null : "not available";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_crew_tourist_leaves");
+        return member.Status == CrewStatus.Available ? null : Periapsis.Data.Localization.OwnText.Get("#PERI_act_not_available");
     }
 
     /// <summary>Dismisses an available member (no refund). Returns null, or why not.</summary>

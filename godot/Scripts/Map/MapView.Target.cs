@@ -112,7 +112,7 @@ public sealed partial class MapView
             if (body.Id == bodyId)
                 return DemoFreePlaySession.DebugBodyName(body);
         }
-        return "Body " + bodyId;
+        return Txt.Get("#PERI_map_body_n", bodyId.ToString());
     }
 
     // ---- picking ---------------------------------------------------------------------------------------------------------------------
@@ -302,7 +302,7 @@ public sealed partial class MapView
             if (entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is not { IsTracked: true } && !isTarget)
                 continue;
             var debris = VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName) == VesselTypes.Debris;
-            var name = debris && !isTarget ? "" : string.IsNullOrEmpty(entry.Vessel.Name) ? "Vessel " + i : entry.Vessel.Name!;
+            var name = debris && !isTarget ? "" : string.IsNullOrEmpty(entry.Vessel.Name) ? Txt.Get("#PERI_map_vessel_n", i.ToString()) : entry.Vessel.Name!;
             if (!isTarget && !Ui.VesselTypeFilterStore.Filter.Shows(entry.Kind, entry.Vessel.Name, entry.TypeName))
                 continue; // plan 1426: a kind the game's type filter hides (flags included) is not marked, unless it is the target
             var near = isTarget || VesselNameShown(world, i);

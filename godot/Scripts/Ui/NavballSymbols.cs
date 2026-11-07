@@ -86,33 +86,33 @@ public static class NavballSymbols
         _upCache = null;
     }
 
-    /// <summary>The button's hover text.</summary>
+    /// <summary>The button's hover text, as a key (the consumer translates a text that starts with <c>#</c>, so a static table of them stays in the player's language).</summary>
     public static string NameOf(Symbol symbol) => symbol switch
     {
-        Symbol.Prograde => "hold prograde",
-        Symbol.Retrograde => "hold retrograde",
-        Symbol.Normal => "hold normal",
-        Symbol.AntiNormal => "hold anti-normal",
-        Symbol.RadialOut => "hold radial out",
-        Symbol.RadialIn => "hold radial in",
-        Symbol.Target => "hold target",
-        Symbol.AntiTarget => "hold anti-target",
-        _ => "manoeuvre",
+        Symbol.Prograde => "#PERI_nav_hold_prograde",
+        Symbol.Retrograde => "#PERI_nav_hold_retrograde",
+        Symbol.Normal => "#PERI_nav_hold_normal",
+        Symbol.AntiNormal => "#PERI_nav_hold_anti_normal",
+        Symbol.RadialOut => "#PERI_nav_hold_radial_out",
+        Symbol.RadialIn => "#PERI_nav_hold_radial_in",
+        Symbol.Target => "#PERI_nav_hold_target",
+        Symbol.AntiTarget => "#PERI_nav_hold_anti_target",
+        _ => "#PERI_nav_hold_manoeuvre",
     };
 
     /// <summary>Plan 831: the marker's own name, the base of its hover text (<see cref="Periapsis.Sim.Presentation.HudText.NavMarkerName"/> adds the speed frame to prograde and retrograde).</summary>
-    public static string TitleOf(Symbol symbol) => symbol switch
+    public static string TitleOf(Symbol symbol) => Periapsis.Data.Localization.OwnText.Get(symbol switch
     {
-        Symbol.Prograde => "Prograde",
-        Symbol.Retrograde => "Retrograde",
-        Symbol.Normal => "Normal",
-        Symbol.AntiNormal => "Anti-normal",
-        Symbol.RadialOut => "Radial out",
-        Symbol.RadialIn => "Radial in",
-        Symbol.Target => "Target",
-        Symbol.AntiTarget => "Anti-target",
-        _ => "Manoeuvre",
-    };
+        Symbol.Prograde => "#PERI_nav_prograde",
+        Symbol.Retrograde => "#PERI_nav_retrograde",
+        Symbol.Normal => "#PERI_nav_normal",
+        Symbol.AntiNormal => "#PERI_nav_anti_normal",
+        Symbol.RadialOut => "#PERI_nav_radial_out",
+        Symbol.RadialIn => "#PERI_nav_radial_in",
+        Symbol.Target => "#PERI_nav_target",
+        Symbol.AntiTarget => "#PERI_nav_anti_target",
+        _ => "#PERI_nav_manoeuvre",
+    });
 
     private static Color TintOf(Symbol symbol) => symbol switch
     {

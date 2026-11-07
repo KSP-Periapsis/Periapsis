@@ -70,7 +70,7 @@ public class EvaPartWindow581Tests
         Assert.Null(s.PlaceEvaNearPart(craft, thermo, 60.0));
         var run = s.GetAvailableActions(craft, thermo).First(a => a.ActionId.StartsWith(DemoFreePlaySession.ActionScienceRunPrefix, StringComparison.Ordinal));
         Assert.False(run.Enabled);
-        Assert.Equal("too far away", run.DisabledReason);
+        Assert.Equal(ActionText.TooFar, run.DisabledReason);
     }
 
     [InstallFact]

@@ -130,23 +130,23 @@ public sealed partial class DemoFreePlaySession
 
         // Gear and Light: nothing to switch is said and the state is left alone, as the keys did before groups.
         if (group == ActionGroupFlags.Gear && entries.All(e => e.Action.Kind != PartActionKind.GearToggle))
-            return new ActionGroupResult(group, ActionGroupState(group), 0, "Gear: no landing legs");
+            return new ActionGroupResult(group, ActionGroupState(group), 0, Periapsis.Data.Localization.OwnText.Get("#PERI_ag_msg_no_legs"));
         if (group == ActionGroupFlags.Light && entries.All(e => e.Action.Kind != PartActionKind.Light))
-            return new ActionGroupResult(group, ActionGroupState(group), 0, "Lights: no lights");
+            return new ActionGroupResult(group, ActionGroupState(group), 0, Periapsis.Data.Localization.OwnText.Get("#PERI_ag_msg_no_lights"));
         if (group == ActionGroupFlags.Abort)
         {
             if (entries.Count == 0)
             {
                 var say = !_abortSaidNone;
                 _abortSaidNone = true;
-                return new ActionGroupResult(group, ActionGroupState(group), 0, say ? "Abort: no abort actions assigned" : null);
+                return new ActionGroupResult(group, ActionGroupState(group), 0, say ? Periapsis.Data.Localization.OwnText.Get("#PERI_ag_msg_no_abort") : null);
             }
             _abortSaidNone = false;
         }
 
         // Plan 408: no pilot and no SAS part, no assist: the switch stays where it is and says why.
         if (group == ActionGroupFlags.SAS && !SasAvailable)
-            return new ActionGroupResult(group, ActionGroupState(group), 0, "Stability assist: " + SasRefusal);
+            return new ActionGroupResult(group, ActionGroupState(group), 0, Periapsis.Data.Localization.OwnText.Get("#PERI_hud_sas_refusal", SasRefusal ?? ""));
 
         bool newState;
         switch (group)

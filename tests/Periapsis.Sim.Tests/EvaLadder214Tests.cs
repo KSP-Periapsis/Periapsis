@@ -335,7 +335,7 @@ public class EvaLadder214Tests
 
         // In reach, but 4 m/s relative to the vessel (limit 2.5).
         session.SetPrimaryPhysics(near with { Velocity = near.Velocity + near.Position.Normalized * 4.0 });
-        Assert.Equal("moving too fast relative to the vessel", session.GrabLadder());
+        Assert.Equal(ActionText.TooFastRelative, session.GrabLadder());
         Assert.False(session.EvaHeld);
 
         // Back to the vessel's pace: allowed.

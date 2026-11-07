@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Config;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Inventory;
@@ -251,22 +252,22 @@ public sealed partial class DemoFreePlaySession
     public string? TransferItem(int fromVessel, string fromPart, int fromSlot, int toVessel, string toPart, int toSlot = -1)
     {
         if (PrimaryKind != VesselKind.Eva || PersonPartId() is not { } own)
-            return "only a person outside can move items";
+            return Txt.Get("#PERI_inv_only_outside_move");
         var fromPerson = fromVessel == PrimaryVesselIndex && string.Equals(fromPart, own, StringComparison.Ordinal);
         var toPerson = toVessel == PrimaryVesselIndex && string.Equals(toPart, own, StringComparison.Ordinal);
         if (!fromPerson && !toPerson)
-            return "one end must be the person's own slots";
+            return Txt.Get("#PERI_inv_own_slots");
         var far = ReachTo(fromVessel, fromPart) ?? ReachTo(toVessel, toPart);
         if (far is not null)
             return far;
         if (HolderOf(fromVessel, fromPart) is not { } source)
-            return "nothing to take from";
+            return Txt.Get("#PERI_inv_nothing_take_from");
         if (HolderOf(toVessel, toPart) is not { } destination)
-            return "no inventory there";
+            return Txt.Get("#PERI_inv_none_there");
         if (source.Items[fromSlot] is not { } stack)
-            return "nothing there";
+            return Txt.Get("#PERI_inv_nothing_there");
         if (fromPerson && string.Equals(stack.PartName, EvaChuteItem, StringComparison.Ordinal) && EvaChuteState is { } chute && (chute.IsOpen || chute.Phase == ParachutePhase.Armed))
-            return "the parachute is open";
+            return Txt.Get("#PERI_inv_chute_open");
         var moved = ItemInventory.TryTransfer(source.Items, fromSlot, stack.Quantity, destination.Items);
         if (!moved.Ok)
             return EditorInventory.RefusalText(moved.Refusal);
@@ -284,7 +285,7 @@ public sealed partial class DemoFreePlaySession
     public string? MoveItemWithin(int vesselIndex, string partId, int from, int to)
     {
         if (HolderOf(vesselIndex, partId) is not { } holder)
-            return "no inventory there";
+            return Txt.Get("#PERI_inv_none_there");
         if (ReachTo(vesselIndex, partId) is { } far)
             return far;
         var moved = holder.Items.TryMove(from, to);
@@ -298,9 +299,9 @@ public sealed partial class DemoFreePlaySession
     public string? StoreEvaItems(int vesselIndex, string partId)
     {
         if (PrimaryKind != VesselKind.Eva || PersonPartId() is not { } own)
-            return "only a person outside can store items";
+            return Txt.Get("#PERI_inv_only_outside_store");
         if (HolderOf(PrimaryVesselIndex, own) is not { } person)
-            return "no items carried";
+            return Txt.Get("#PERI_inv_none_carried");
         var any = false;
         string? lastRefusal = null;
         for (var slot = 0; slot < person.Items.SlotCount; slot++)
@@ -313,7 +314,7 @@ public sealed partial class DemoFreePlaySession
             else
                 lastRefusal = why;
         }
-        return any ? null : lastRefusal ?? "nothing carried";
+        return any ? null : lastRefusal ?? ActionText.NothingCarried;
     }
 
     private string? ExecuteInventoryAction(int vesselIndex, string partId, string actionId)

@@ -3,6 +3,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Diagnostics;
 
 namespace Periapsis.Sim.Updates;
@@ -80,16 +81,16 @@ public sealed class UpdateClient : IDisposable
             var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             var offer = ReleaseSelector.Select(json, channel, platform, currentVersion);
             return offer is null
-                ? new UpdateCheckResult(UpdateCheckStatus.UpToDate, null, "You have the newest version.")
-                : new UpdateCheckResult(UpdateCheckStatus.Offer, offer, "Version " + offer.Version + " is available.");
+                ? new UpdateCheckResult(UpdateCheckStatus.UpToDate, null, Txt.Get("#PERI_upd_newest"))
+                : new UpdateCheckResult(UpdateCheckStatus.Offer, offer, Txt.Get("#PERI_upd_available", offer.Version.ToString()));
         }
         catch (OperationCanceledException)
         {
-            return new UpdateCheckResult(UpdateCheckStatus.Failed, null, "The update check timed out.");
+            return new UpdateCheckResult(UpdateCheckStatus.Failed, null, Txt.Get("#PERI_upd_timed_out"));
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or UriFormatException)
         {
-            return new UpdateCheckResult(UpdateCheckStatus.Failed, null, "Could not reach the update server.");
+            return new UpdateCheckResult(UpdateCheckStatus.Failed, null, Txt.Get("#PERI_upd_unreachable"));
         }
     }
 
@@ -125,12 +126,12 @@ public sealed class UpdateClient : IDisposable
                 }
             }
             if (expectedSize > 0 && done != expectedSize)
-                throw new UpdateException("The download is incomplete (" + done + " of " + expectedSize + " bytes).");
+                throw new UpdateException(Txt.Get("#PERI_upd_incomplete", done.ToString(System.Globalization.CultureInfo.InvariantCulture), expectedSize.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
         catch (Exception ex) when (ex is IOException or HttpRequestException)
         {
             TryDelete(destination);
-            throw new UpdateException("The download failed.", ex);
+            throw new UpdateException(Txt.Get("#PERI_upd_download_failed"), ex);
         }
         catch
         {
@@ -150,7 +151,7 @@ public sealed class UpdateClient : IDisposable
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
-            throw new UpdateException("Could not reach the update server.", ex);
+            throw new UpdateException(Txt.Get("#PERI_upd_unreachable"), ex);
         }
         if (!response.IsSuccessStatusCode)
         {
@@ -190,10 +191,10 @@ public sealed class UpdateClient : IDisposable
 
     private static string Describe(HttpStatusCode status) => (int)status switch
     {
-        401 or 403 or 404 => "Updates are not available (the release list cannot be read).",
-        429 => "The update server is busy; try again later.",
-        >= 500 => "The update server has a problem; try again later.",
-        _ => "The update check failed (" + (int)status + ").",
+        401 or 403 or 404 => Txt.Get("#PERI_upd_not_available"),
+        429 => Txt.Get("#PERI_upd_busy"),
+        >= 500 => Txt.Get("#PERI_upd_server_problem"),
+        _ => Txt.Get("#PERI_upd_check_failed", ((int)status).ToString(System.Globalization.CultureInfo.InvariantCulture)),
     };
 
     private static void TryDelete(string path)

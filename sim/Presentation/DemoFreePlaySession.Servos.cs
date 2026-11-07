@@ -209,7 +209,7 @@ public sealed partial class DemoFreePlaySession
         {
             case ActionServoMoveToTarget:
                 if (state.Settings.Locked)
-                    return "the servo is locked";
+                    return Periapsis.Data.Localization.OwnText.Get("#PERI_servo_is_locked");
                 return ChangeServoSettings(vesselIndex, partInstanceId, s => s with { MotorOn = true });
             case ActionServoToggleLock:
                 return ChangeServoSettings(vesselIndex, partInstanceId, s => s with { Locked = !s.Locked });

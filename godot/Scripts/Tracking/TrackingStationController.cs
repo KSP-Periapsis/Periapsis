@@ -198,7 +198,7 @@ public sealed partial class TrackingStationController : Node
         var order = new List<(int, string, int)>();
         void Add(Periapsis.Sim.Bodies.BodyRecord body, int depth)
         {
-            order.Add((body.Id, body.Name ?? ("Body " + body.Id), depth));
+            order.Add((body.Id, body.Name ?? Txt.Get("#PERI_map_body_n", body.Id.ToString()), depth));
             if (byParent.TryGetValue(body.Id, out var children))
             {
                 foreach (var child in children)
@@ -326,7 +326,7 @@ public sealed partial class TrackingStationController : Node
             _view.SetBodyTarget(null, false, null);
             return;
         }
-        var name = "Body " + _focusedBody;
+        var name = Txt.Get("#PERI_map_body_n", _focusedBody.ToString());
         foreach (var body in _session.World.Bodies)
         {
             if (body.Id == _focusedBody)

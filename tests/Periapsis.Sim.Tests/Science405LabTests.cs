@@ -417,7 +417,7 @@ public class Science405LabTests
         var tank = PartId(s, "demo_tank");
         PutTwo(s, lab, Filed(Datum("probe@BodyInSpaceLow", 740)), tank, PartScienceState.Empty.WithStored(new[] { Datum("probe@EarthInSpaceLow", 10, "Earth") })); // 13 data
         var request = new ScienceDialogRequest(P, s.World.Vessels[P].Vessel.Name ?? "Vessel", tank, ScienceDialogRequest.ContainerModule, ScienceDialogMode.Review);
-        Assert.Equal("not enough room", s.ExecuteScienceDialogAction(request, ScienceDialogRequest.ContainerModule, 0, ScienceDialogButton.Lab));
+        Assert.Equal(ActionText.NotEnoughRoom, s.ExecuteScienceDialogAction(request, ScienceDialogRequest.ContainerModule, 0, ScienceDialogButton.Lab));
         Assert.Single(s.ScienceStateOf(P, tank).Stored);
     }
 

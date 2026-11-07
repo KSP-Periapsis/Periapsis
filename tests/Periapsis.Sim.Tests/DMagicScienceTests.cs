@@ -234,7 +234,7 @@ public class DMagicScienceTests
         var data = mag.ScienceStateOf(0, boom).Module(0).Data!;
         _out.WriteLine(data.SubjectId + " amount " + data.Amount);
         Assert.StartsWith("magScan@KerbinSrfLandedLaunchPad", data.SubjectId);
-        Assert.Equal("holds a result", mag.ExperimentRunRefusal(0, boom, 0));
+        Assert.Equal(ActionText.HoldsResult, mag.ExperimentRunRefusal(0, boom, 0));
 
         var gore = Pad("dmGoreSat", above: true)!;
         Run(gore, 2);

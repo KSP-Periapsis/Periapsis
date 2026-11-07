@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Crew;
@@ -505,16 +506,16 @@ public sealed partial class DemoFreePlaySession
     public string? EvaRefusal(string crewName)
     {
         if (PrimaryKind != VesselKind.Craft || IsCrashed)
-            return "only from a crewed craft";
+            return ActionText.OnlyFromCrewed;
         // Plan 417: the astronaut complex's level decides whether crew may leave a vessel at all.
         if (EvaFacilityRefusal() is { } facilityRefusal)
             return facilityRefusal;
         var aboard = World.Vessels[PrimaryVesselIndex].Crew?.Values.Any(names => names.Contains(crewName)) == true;
         if (aboard && Roster.Find(crewName) is { Role: CrewRole.Tourist })
-            return "tourists cannot go outside"; // plan 640: as in the original, a tourist is a passenger
+            return Txt.Get("#PERI_eva_tourist"); // plan 640: as in the original, a tourist is a passenger
         if (aboard && IsCrewUnconscious(crewName))
-            return "unconscious"; // plan 668
-        return aboard ? null : $"'{crewName}' is not aboard";
+            return ActionText.Unconscious; // plan 668
+        return aboard ? null : Txt.Get("#PERI_eva_not_aboard", crewName);
     }
 
     /// <summary>
@@ -531,7 +532,7 @@ public sealed partial class DemoFreePlaySession
         var entry = World.Vessels[PrimaryVesselIndex];
         var seat = entry.Crew?.FirstOrDefault(kv => kv.Value.Contains(crewName));
         if (seat is not { Key: not null } s)
-            return $"'{crewName}' is not aboard";
+            return Txt.Get("#PERI_eva_not_aboard", crewName);
 
         var attitude = EffectiveAttitude;
         var up = phys.Position.Normalized;
@@ -582,8 +583,8 @@ public sealed partial class DemoFreePlaySession
         // Plan 1488: as in the original, a hatch that is blocked (against the ground, or by the craft's own parts) lets nobody out: they stay inside and are told.
         if (EvaExitBlocked(body, phys.UniversalTime, position, ladderStart is null && airlockExit is not null, phys.Position, exitBoxes))
         {
-            PostMessage(MessageCategory.Crew, MessageSeverity.Warning, "Hatch obstructed", crewName + " cannot get out: something is in the way of the hatch.", toast: true);
-            return "hatch obstructed";
+            PostMessage(MessageCategory.Crew, MessageSeverity.Warning, Txt.Get("#PERI_eva_hatch_title"), Txt.Get("#PERI_eva_hatch_text", crewName), toast: true);
+            return ActionText.HatchObstructed;
         }
 
         // Plan 575 (owner choice): a person who steps out turns to the camera's heading, back to the camera, so forward moves away from it. A person put on a ladder keeps
@@ -1064,11 +1065,11 @@ public sealed partial class DemoFreePlaySession
     public string? ToggleEvaJetpack()
     {
         if (PrimaryKind != VesselKind.Eva)
-            return "not outside";
+            return ActionText.NotOutside;
         if (!RcsEnabled && !EvaHasItem(EvaJetpackItem))
-            return "no jetpack in the inventory";
+            return ActionText.NoJetpack;
         if (!RcsEnabled && EvaPropellantUnits <= 0)
-            return "no propellant";
+            return Txt.Get("#PERI_eva_no_propellant");
         RcsEnabled = !RcsEnabled;
         return null;
     }
@@ -1076,19 +1077,19 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The actions of the controlled person's right-click menu: flag, board, jetpack, ladder, parachute. Each carries why it cannot be used now.</summary>
     private void AddEvaActions(List<PartAction> actions)
     {
-        var plantWhy = EvaHeld ? "let go of the ladder first" : !_evaOnGround ? "only while standing on the ground" : null;
-        actions.Add(new PartAction(ActionEvaPlantFlag, "Plant flag", plantWhy is null, plantWhy));
+        var plantWhy = EvaHeld ? Txt.Get("#PERI_eva_let_go_first") : !_evaOnGround ? Txt.Get("#PERI_eva_ground_only") : null;
+        actions.Add(new PartAction(ActionEvaPlantFlag, Txt.Get("#PERI_eva_plant_flag"), plantWhy is null, plantWhy));
         var boardWhy = WhyCannotBoard();
-        actions.Add(new PartAction(ActionBoard, "Board", boardWhy is null, boardWhy));
-        var packWhy = !RcsEnabled && !EvaHasItem(EvaJetpackItem) ? "no jetpack in the inventory" : !RcsEnabled && EvaPropellantUnits <= 0 ? "no propellant" : null;
-        actions.Add(new PartAction(ActionEvaToggleJetpack, RcsEnabled ? "Jetpack off" : "Jetpack on", packWhy is null, packWhy));
+        actions.Add(new PartAction(ActionBoard, Txt.Get("#PERI_act_board"), boardWhy is null, boardWhy));
+        var packWhy = !RcsEnabled && !EvaHasItem(EvaJetpackItem) ? ActionText.NoJetpack : !RcsEnabled && EvaPropellantUnits <= 0 ? Txt.Get("#PERI_eva_no_propellant") : null;
+        actions.Add(new PartAction(ActionEvaToggleJetpack, Txt.Get(RcsEnabled ? "#PERI_eva_jetpack_off" : "#PERI_eva_jetpack_on"), packWhy is null, packWhy));
         var helmetWhy = EvaHelmetOn ? WhyCannotRemoveHelmet() : null;
-        actions.Add(new PartAction(ActionEvaHelmet, EvaHelmetOn ? "Helmet off" : "Helmet on", helmetWhy is null, helmetWhy));
-        actions.Add(new PartAction(ActionEvaLamp, EvaLampOn ? "Lamp off" : "Lamp on", true, null));
-        actions.Add(new PartAction(ActionEvaLadder, EvaHeld ? "Let go of ladder" : "Grab ladder", true, null));
+        actions.Add(new PartAction(ActionEvaHelmet, Txt.Get(EvaHelmetOn ? "#PERI_eva_helmet_off" : "#PERI_eva_helmet_on"), helmetWhy is null, helmetWhy));
+        actions.Add(new PartAction(ActionEvaLamp, Txt.Get(EvaLampOn ? "#PERI_eva_lamp_off" : "#PERI_eva_lamp_on"), true, null));
+        actions.Add(new PartAction(ActionEvaLadder, Txt.Get(EvaHeld ? "#PERI_eva_let_go_ladder" : "#PERI_eva_grab_ladder"), true, null));
         var chuteOpen = EvaChuteState is { } s && (s.IsOpen || s.Phase == ParachutePhase.Armed);
-        var chuteWhy = !chuteOpen && !EvaHasItem(EvaChuteItem) ? "no parachute in the inventory" : null;
-        actions.Add(new PartAction(ActionEvaChute, chuteOpen ? "Cut parachute" : "Open parachute", chuteWhy is null, chuteWhy));
+        var chuteWhy = !chuteOpen && !EvaHasItem(EvaChuteItem) ? ActionText.NoChute : null;
+        actions.Add(new PartAction(ActionEvaChute, Txt.Get(chuteOpen ? "#PERI_act_cut_chute" : "#PERI_eva_open_chute"), chuteWhy is null, chuteWhy));
     }
 
     // ── Boarding and flags ───────────────────────────────────────────────────────────────────────
@@ -1111,7 +1112,7 @@ public sealed partial class DemoFreePlaySession
     /// Plan 323: null when the controlled person could board something right now (the nearest free seat in reach, slow enough: what the board key would do), else why not.
     /// Reads only; the flight screen shows its "Board" prompt while this is null.
     /// </summary>
-    public string? WhyCannotBoard() => PrimaryKind != VesselKind.Eva ? "not outside" : _evaRagdoll.Limp ? "knocked out for the moment" : FindBoardTarget(null, null, out _, out var refused) ? null : refused;
+    public string? WhyCannotBoard() => PrimaryKind != VesselKind.Eva ? ActionText.NotOutside : _evaRagdoll.Limp ? Txt.Get("#PERI_eva_knocked_out") : FindBoardTarget(null, null, out _, out var refused) ? null : refused;
 
     /// <summary>Plan 388: the pole of a planted flag, half-extents (x, y, z) and centre height above its foot, m. The cloth does not collide.</summary>
     public const double FlagPoleHalfWidthMetres = 0.05, FlagPoleHeightMetres = 2.4;
@@ -1166,7 +1167,7 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Plan 323: null when the controlled person could board this part now, else why not (the part window's Board button).</summary>
     public string? WhyCannotBoardPart(int vesselIndex, string partId) =>
-        PrimaryKind != VesselKind.Eva ? "not outside" : _evaRagdoll.Limp ? "knocked out for the moment" : FindBoardTarget(vesselIndex, partId, out _, out var refused) ? null : refused;
+        PrimaryKind != VesselKind.Eva ? ActionText.NotOutside : _evaRagdoll.Limp ? Txt.Get("#PERI_eva_knocked_out") : FindBoardTarget(vesselIndex, partId, out _, out var refused) ? null : refused;
 
     /// <summary>
     /// Plan 323 (harness): the part boxes the sim collides vessel <paramref name="vesselIndex"/> by, centre-relative to its centre of mass in the world-aligned frame at the
@@ -1246,16 +1247,16 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Plan 464 (equivalence test): <see cref="WhyCannotBoardPart"/> by the unoptimised scan, which re-derives every craft's spheres on each call.</summary>
     public string? WhyCannotBoardPartReference(int vesselIndex, string partId) =>
-        PrimaryKind != VesselKind.Eva ? "not outside" : _evaRagdoll.Limp ? "knocked out for the moment" : FindBoardTarget(vesselIndex, partId, out _, out var refused, cached: false) ? null : refused;
+        PrimaryKind != VesselKind.Eva ? ActionText.NotOutside : _evaRagdoll.Limp ? Txt.Get("#PERI_eva_knocked_out") : FindBoardTarget(vesselIndex, partId, out _, out var refused, cached: false) ? null : refused;
 
     /// <summary>Plan 464 (equivalence test): <see cref="WhyCannotBoard"/> by the unoptimised scan.</summary>
     public string? WhyCannotBoardReference() =>
-        PrimaryKind != VesselKind.Eva ? "not outside" : _evaRagdoll.Limp ? "knocked out for the moment" : FindBoardTarget(null, null, out _, out var refused, cached: false) ? null : refused;
+        PrimaryKind != VesselKind.Eva ? ActionText.NotOutside : _evaRagdoll.Limp ? Txt.Get("#PERI_eva_knocked_out") : FindBoardTarget(null, null, out _, out var refused, cached: false) ? null : refused;
 
     private bool FindBoardTarget(int? onlyVessel, string? onlyPart, out (int Vessel, string Part, double Distance) target, out string refused, bool cached = true)
     {
         target = default;
-        refused = "no part with a free seat in reach";
+        refused = Txt.Get("#PERI_eva_no_seat_in_reach");
         if (!TryPrimaryPhys(out var phys, out var body))
         {
             refused = "no primary";
@@ -1289,7 +1290,7 @@ public sealed partial class DemoFreePlaySession
                     continue;
                 if ((phys.Velocity - state.Velocity).Magnitude > BoardingMaxRelativeSpeedMetresPerSecond)
                 {
-                    refused = "moving too fast relative to the vessel";
+                    refused = ActionText.TooFastRelative;
                     continue;
                 }
                 // Plan 511 (owner): carrying a result the craft already holds no longer stops boarding; MoveBoardingData discards the duplicates.
@@ -1306,11 +1307,11 @@ public sealed partial class DemoFreePlaySession
     private string? BoardInto(int? onlyVessel, string? onlyPart)
     {
         if (PrimaryKind != VesselKind.Eva)
-            return "not outside";
+            return ActionText.NotOutside;
         var self = World.Vessels[PrimaryVesselIndex];
         var name = self.Crew?.Values.SelectMany(n => n).FirstOrDefault();
         if (name is null)
-            return "nobody to board";
+            return Txt.Get("#PERI_eva_nobody_to_board");
         if (!FindBoardTarget(onlyVessel, onlyPart, out var b, out var refused))
             return refused;
 
@@ -1342,7 +1343,7 @@ public sealed partial class DemoFreePlaySession
         }
         if (FindBody(World, World.Vessels[System.Math.Min(PrimaryVesselIndex, World.Vessels.Count - 1)].Vessel.DominantBodyId).Name is { Length: > 0 } boardBody)
             RecordCrewEvent(name, FlightEvents.BoardVessel, boardBody);
-        LastCrewEvent = (UniversalTime, $"{name} boarded");
+        LastCrewEvent = (UniversalTime, Txt.Get("#PERI_eva_boarded", name));
         return null;
     }
 
@@ -1354,7 +1355,7 @@ public sealed partial class DemoFreePlaySession
     public string? PlantFlag(string flagName, string? flagUrl = null, string? plaqueText = null)
     {
         if (PrimaryKind != VesselKind.Eva || !_evaOnGround)
-            return "only while standing outside";
+            return Txt.Get("#PERI_eva_standing_outside");
         // Plan 417: planting a flag is a level of the astronaut complex.
         if (FlagFacilityRefusal() is { } facilityRefusal)
             return facilityRefusal;

@@ -221,7 +221,7 @@ public class Science405Tests
         Assert.False(string.IsNullOrEmpty(s.BuildScienceDialog(s.PendingScienceDialog)!.Entries[0].ResultText));
 
         // Used experiments say so: the goo cannot run twice, the crew report holds its result until it is dealt with.
-        Assert.Equal("holds a result", s.ExperimentRunRefusal(0, goo, 0));
+        Assert.Equal(ActionText.HoldsResult, s.ExperimentRunRefusal(0, goo, 0));
         Assert.StartsWith("You already have", s.ExperimentRunRefusal(0, pod, 0)); // plan 760: one report per situation
         Assert.Equal(2, s.StubLedger!.Events.Count(e => e.Kind == ScienceEventKind.Collected));
 
@@ -244,7 +244,7 @@ public class Science405Tests
         Run(s, 1);
         var goo = PartOf(s, 0, "GooExperiment");
         Assert.Null(s.RunExperiment(0, goo, 0));
-        Assert.Equal("needs a person outside", s.ExperimentResetRefusal(0, goo, 0));
+        Assert.Equal(ActionText.NeedsPersonOutside, s.ExperimentResetRefusal(0, goo, 0));
         // Outside the crew-report rule: no crew aboard, no report.
         var thermometer = PartOf(s, 0, "sensorThermometer");
         Assert.Null(s.RunExperiment(0, thermometer, 0)); // probe-class: no crew needed
@@ -282,7 +282,7 @@ public class Science405Tests
         var multiplier = s.ScienceBodies!.Multiplier("Kerbin", ScienceSituation.Landed);
         Assert.Equal(System.Math.Min(gooDef.ScienceCap, gooDef.BaseValue * multiplier) * 0.3, sent.ValueEstimate, 9);
         // The goo is spent, not ready: it needs a person outside to reset it.
-        Assert.Equal("reset it first", s.ExperimentRunRefusal(0, goo, 0));
+        Assert.Equal(ActionText.ResetFirst, s.ExperimentRunRefusal(0, goo, 0));
         Assert.Contains(s.Messages.NewestFirst(), m => m.Title.StartsWith("Transmitted"));
     }
 

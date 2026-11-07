@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Inventory;
+using Periapsis.Data.Localization;
 using Periapsis.Data.Parts;
 
 namespace Periapsis.Sim.Inventory;
@@ -65,22 +66,22 @@ public static class EditorInventory
     /// <summary>The words for a refusal, shown as a tooltip or a status (the plan 408 pattern: the operation says why).</summary>
     public static string RefusalText(InventoryRefusal why) => why switch
     {
-        InventoryRefusal.NoFreeSlot => "no free slot",
-        InventoryRefusal.VolumeExceeded => "not enough volume",
-        InventoryRefusal.MassExceeded => "too heavy for this container",
-        InventoryRefusal.NotStorable => "cannot be stored",
-        InventoryRefusal.StackFull => "the stack is full and no slot is free",
-        InventoryRefusal.Empty => "nothing there",
-        InventoryRefusal.NoSuchSlot => "no such slot",
-        _ => "refused",
+        InventoryRefusal.NoFreeSlot => OwnText.Get("#PERI_inv_r_no_slot"),
+        InventoryRefusal.VolumeExceeded => OwnText.Get("#PERI_inv_r_volume"),
+        InventoryRefusal.MassExceeded => OwnText.Get("#PERI_inv_r_mass"),
+        InventoryRefusal.NotStorable => OwnText.Get("#PERI_inv_r_not_storable"),
+        InventoryRefusal.StackFull => OwnText.Get("#PERI_inv_r_stack_full"),
+        InventoryRefusal.Empty => OwnText.Get("#PERI_inv_nothing_there"),
+        InventoryRefusal.NoSuchSlot => OwnText.Get("#PERI_inv_r_no_such_slot"),
+        _ => OwnText.Get("#PERI_inv_r_refused"),
     };
 
     /// <summary>"2 of 3 slots, volume 40 of 100" (the wording is ours <c>[H]</c>; the numbers are the part's).</summary>
     public static string Summary(ItemInventory items)
     {
         var ci = CultureInfo.InvariantCulture;
-        return items.UsedSlots.ToString(ci) + " of " + items.SlotCount.ToString(ci) + " slots, volume "
-            + items.UsedVolume.ToString("0.##", ci) + " of " + items.Limits.VolumeLimit.ToString("0.##", ci);
+        return OwnText.Get("#PERI_inv_summary", items.UsedSlots.ToString(ci), items.SlotCount.ToString(ci),
+            items.UsedVolume.ToString("0.##", ci), items.Limits.VolumeLimit.ToString("0.##", ci));
     }
 
     /// <summary>The funds the items in a container text are worth: each stored item's cost times its quantity (an item the lookup does not know costs nothing).</summary>

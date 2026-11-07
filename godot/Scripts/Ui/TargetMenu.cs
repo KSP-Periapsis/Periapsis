@@ -59,8 +59,8 @@ public sealed partial class TargetMenu : PanelContainer
         _buttons.Clear();
         _title.Text = title;
         TargetButton = AddButton(isTarget
-            ? new Entry("Clear target", "Stop targeting this", clearTarget)
-            : new Entry("Set as target", "Target this: the navball markers, the closest approach and the transfer planner use it", setTarget));
+            ? new Entry(Periapsis.Data.Localization.OwnText.Get("#PERI_ts_clear_target"),Periapsis.Data.Localization.OwnText.Get("#PERI_tm_clear_target_tip"), clearTarget)
+            : new Entry(Periapsis.Data.Localization.OwnText.Get("#PERI_ts_set_as_target"),Periapsis.Data.Localization.OwnText.Get("#PERI_tm_set_target_tip"), setTarget));
         TargetButton.Name = isTarget ? "ClearTarget" : "SetTarget";
         if (extra is not null)
         {

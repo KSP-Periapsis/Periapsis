@@ -19,7 +19,7 @@ public sealed partial class FlightReadouts : Control
 {
     private static readonly (StabilityHoldMode Mode, NavballSymbols.Symbol? Symbol, string Text, string Tooltip)[] HoldButtons =
     {
-        (StabilityHoldMode.Current, null, "SAS", "assist: hold the current attitude"),
+        (StabilityHoldMode.Current, null, "SAS", "#PERI_hud_hold_current"),
         (StabilityHoldMode.Prograde, NavballSymbols.Symbol.Prograde, "", NavballSymbols.NameOf(NavballSymbols.Symbol.Prograde)),
         (StabilityHoldMode.Retrograde, NavballSymbols.Symbol.Retrograde, "", NavballSymbols.NameOf(NavballSymbols.Symbol.Retrograde)),
         (StabilityHoldMode.Normal, NavballSymbols.Symbol.Normal, "", NavballSymbols.NameOf(NavballSymbols.Symbol.Normal)),
@@ -122,7 +122,7 @@ public sealed partial class FlightReadouts : Control
                 // Plan 327: the RCS switch sits next to SAS, the same kind of button (lit while on); R and a click both toggle it.
                 var top = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
                 top.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
-                _rcsButton = UiKit.IconButton(null, "RCS", "reaction control system: on or off");
+                _rcsButton = UiKit.IconButton(null, "RCS", Txt.Get("#PERI_hud_rcs_tip"));
                 _rcsButton.Name = "RcsButton";
                 UiKit.WithHotkey(_rcsButton, "flight.toggle_rcs", inText: false);
                 if (clickRcs is not null)
@@ -133,11 +133,11 @@ public sealed partial class FlightReadouts : Control
                 // Plan 340: the brake, gear and light switches in the same style, in a row of their own (B / G / U; lit = on, a click does what the key does).
                 var switches = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
                 switches.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
-                _brakeButton = UiKit.IconButton(null, "BRK", "brakes (the key holds them; a click keeps them on)");
+                _brakeButton = UiKit.IconButton(null, "BRK", Txt.Get("#PERI_hud_brake_tip"));
                 _brakeButton.Name = "BrakeButton";
-                _gearButton = UiKit.IconButton(null, "GEAR", "landing gear");
+                _gearButton = UiKit.IconButton(null, "GEAR", Txt.Get("#PERI_hud_gear_tip"));
                 _gearButton.Name = "GearButton";
-                _lightsButton = UiKit.IconButton(null, "LGT", "lights");
+                _lightsButton = UiKit.IconButton(null, "LGT", Txt.Get("#PERI_hud_lights_tip"));
                 _lightsButton.Name = "LightsButton";
                 UiKit.WithHotkey(_brakeButton, "flight.brake", inText: false);
                 UiKit.WithHotkey(_gearButton, "flight.gear", inText: false);
@@ -254,7 +254,7 @@ public sealed partial class FlightReadouts : Control
         {
             if (m != mode)
                 continue;
-            return symbol is { } s ? "hold " + Periapsis.Sim.Presentation.HudText.NavMarkerName(NavballSymbols.TitleOf(s), view) : tooltip.StartsWith('#') ? Txt.Get(tooltip) : tooltip;
+            return symbol is { } s ? Txt.Get("#PERI_nav_hold_marker", Periapsis.Sim.Presentation.HudText.NavMarkerName(NavballSymbols.TitleOf(s), view)) : tooltip.StartsWith('#') ? Txt.Get(tooltip) : tooltip;
         }
         return "";
     }
@@ -355,7 +355,7 @@ public sealed partial class FlightReadouts : Control
             // Plan 408: no pilot and no SAS part: every assist button says why it is off.
             if (!snapshot.SasAvailable)
             {
-                button.TooltipText = "Stability assist: " + snapshot.SasRefusal;
+                button.TooltipText = Txt.Get("#PERI_hud_sas_refusal", snapshot.SasRefusal ?? "");
                 button.SetMeta("sas_tip", true);
             }
             else

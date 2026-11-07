@@ -895,7 +895,7 @@ public sealed partial class MapView : Node3D
         using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.landing"))
             UpdateLandingCrosses();
 
-        var caption = "MAP   " + FocusName(world);
+        var caption = Periapsis.Data.Localization.OwnText.Get("#PERI_map_caption", FocusName(world));
         // Plan 1482: what the buildings' levels lock is no longer a standing line here; a click on a locked control posts a notice (PostLockNotice), the disabled button has its tooltip.
         // Plan 429: a harness run labels its made-up figures on the map itself (a toast would sit on the network's button).
         if (CaptionSuffix.Length > 0)
@@ -946,13 +946,13 @@ public sealed partial class MapView : Node3D
     private string FocusName(Periapsis.Sim.World.World world)
     {
         if (FocusVesselIndex >= 0 && FocusVesselIndex < world.Vessels.Count)
-            return world.Vessels[FocusVesselIndex].Vessel.Name ?? "Vessel";
+            return world.Vessels[FocusVesselIndex].Vessel.Name ?? Periapsis.Data.Localization.OwnText.Get("#PERI_map_vessel_plain");
         foreach (var body in world.Bodies)
         {
             if (body.Id == FocusBodyId)
-                return body.Name ?? ("Body " + body.Id);
+                return body.Name ?? Periapsis.Data.Localization.OwnText.Get("#PERI_map_body_n", body.Id.ToString());
         }
-        return "no focus";
+        return Periapsis.Data.Localization.OwnText.Get("#PERI_map_no_focus");
     }
 
     /// <summary>The name shown for the current focus (for the harness).</summary>

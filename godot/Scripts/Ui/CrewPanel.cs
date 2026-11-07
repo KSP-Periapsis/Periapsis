@@ -195,9 +195,10 @@ public sealed partial class CrewPanel : DraggablePanel
         if (_session.CrewReportAvailable(name))
         {
             var refusal = _session.CrewReportRefusal(name);
-            var enabled = refusal is null or "holds a result";
+            var holds = refusal == ActionText.HoldsResult;
+            var enabled = refusal is null || holds;
             var badge = DemoFreePlaySession.ScienceRemainingBadge(_session.CrewReportScienceRemaining(name));
-            entries.Add(("CrewReport", refusal == "holds a result" ? "Review report" : "Crew report" + badge, enabled ? Txt.Get("#PERI_crew_run_the_crew_report_of_the_part_this") : Txt.Get("#PERI_crew_not_now_x", refusal ?? ""), enabled, () => RunCrewReport(name)));
+            entries.Add(("CrewReport", holds ? Txt.Get("#PERI_crew_review_report") : Txt.Get("#PERI_crew_report_label") + badge, enabled ? Txt.Get("#PERI_crew_run_the_crew_report_of_the_part_this") : Txt.Get("#PERI_crew_not_now_x", refusal ?? ""), enabled, () => RunCrewReport(name)));
         }
         _menu.OpenAt(at, entries);
     }
@@ -515,9 +516,9 @@ public sealed partial class CrewPanel : DraggablePanel
             if (_detailReport.Text != reportLabel)
                 _detailReport.Text = reportLabel;
             _detailReport.ClipText = true;
-            _detailReport.Disabled = refusal is not (null or "holds a result");
+            _detailReport.Disabled = refusal is not null && refusal != ActionText.HoldsResult;
             _detailReport.TooltipText = _detailReport.Disabled ? Txt.Get("#PERI_crew_not_now_x", refusal ?? "")
-                : refusal == "holds a result" ? "Review the stored crew report: keep, transmit or reset it"
+                : refusal == ActionText.HoldsResult ? Txt.Get("#PERI_crew_review_tip")
                 : Txt.Get("#PERI_crew_run_the_crew_report_of_the_part_this") + ScienceTip(_session.CrewReportScienceRemaining(name));
         }
     }

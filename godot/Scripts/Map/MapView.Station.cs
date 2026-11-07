@@ -119,7 +119,7 @@ public sealed partial class MapView
 
     private void PlaceBodyName(Periapsis.Sim.Bodies.BodyRecord body, Node3D root, Color colour, bool pill)
     {
-        var name = body.Name ?? ("Body " + body.Id);
+        var name = body.Name ?? Periapsis.Data.Localization.OwnText.Get("#PERI_map_body_n", body.Id.ToString());
         var radiusPixels = BodyDiscPixels(root);
         var shift = 0f;
         // Plan 515: the name goes with the body's faded lines, and is not drawn where a nearer body's disc covers it.
@@ -247,7 +247,7 @@ public sealed partial class MapView
             var selected = i == FocusVesselIndex;
             if (!selected && !Ui.VesselTypeFilterStore.Filter.Shows(entry.Kind, entry.Vessel.Name, entry.TypeName))
                 continue; // plan 1426: a kind the game's type filter hides (flags included) is not marked, unless it is the selected one
-            var stationName = entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is { IsTracked: false } ? "Unknown Object" : entry.Vessel.Name ?? ("Vessel " + i);
+            var stationName = entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is { IsTracked: false } ? Periapsis.Data.Localization.OwnText.Get("#PERI_sim_ts_unknown_object_name") : entry.Vessel.Name ?? Periapsis.Data.Localization.OwnText.Get("#PERI_map_vessel_n", i.ToString());
             var near = selected || VesselNameShown(world, i);
             _markers.Place(StationKey(i), MapPosition(inertial - _origin), _camera, selected ? UiTheme.Accent : StationColour(entry),
                 near ? stationName : "", dot: true, pill: false, dotPixels: selected ? UiTheme.MapDotSize * 1.4f : null);

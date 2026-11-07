@@ -466,7 +466,7 @@ public class InventoryEditorFlight447Tests
         Assert.Equal("evaJetpack", s.InventoryRowOf(vessel, part)!.Cells[0].PartName);
         Assert.False(s.EvaHasItem(DemoFreePlaySession.EvaJetpackItem));
         Assert.False(s.RcsEnabled); // the pack that left is off
-        Assert.Equal("no jetpack in the inventory", s.ToggleEvaJetpack());
+        Assert.Equal(ActionText.NoJetpack, s.ToggleEvaJetpack());
         Assert.False(s.GetAvailableActions(DemoFreePlaySession.PrimaryVesselIndex, person).First(a => a.ActionId == DemoFreePlaySession.ActionEvaToggleJetpack).Enabled);
 
         // Back again: both items, the pack works.
@@ -496,7 +496,7 @@ public class InventoryEditorFlight447Tests
 
         // Chute into the pod: it cannot be opened (no parachute), the pod holds it.
         Assert.Null(s.TransferItem(DemoFreePlaySession.PrimaryVesselIndex, person, 0, vessel, part));
-        Assert.Equal("no parachute in the inventory", s.DeployEvaChute());
+        Assert.Equal(ActionText.NoChute, s.DeployEvaChute());
         Assert.Null(s.TransferItem(vessel, part, 0, DemoFreePlaySession.PrimaryVesselIndex, person));
 
         // Board with both items, the roster keeps them; the "Store" action empties a person into a container with room.
@@ -521,7 +521,7 @@ public class InventoryEditorFlight447Tests
         // Put the person 200 m away from the pod.
         s.TryPrimaryPhys(out var phys, out _);
         s.SetPrimaryPhysics(phys with { Position = phys.Position + phys.Position.Normalized * 200.0 });
-        Assert.Equal("too far away", s.TransferItem(DemoFreePlaySession.PrimaryVesselIndex, person, 1, vessel, part));
+        Assert.Equal(ActionText.TooFar, s.TransferItem(DemoFreePlaySession.PrimaryVesselIndex, person, 1, vessel, part));
         Assert.Equal(2, s.CarriedItems().Count);
     }
 }

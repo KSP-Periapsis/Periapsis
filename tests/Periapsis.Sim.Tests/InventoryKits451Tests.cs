@@ -128,11 +128,11 @@ public class InventoryKits451Tests
     {
         var (s, craft, _) = Outside();
         Assert.Equal(0, s.CarriedCount(DemoFreePlaySession.EvaRepairKitItem));
-        Assert.Equal("needs 1 repair kit, carrying 0", s.RepairRefusal(craft, Leg));
+        Assert.Equal(Periapsis.Data.Localization.OwnText.Get("#PERI_rep_need_kits", "1", "0"), s.RepairRefusal(craft, Leg));
         var offered = s.GetAvailableActions(craft, Leg).Single(a => a.ActionId == DemoFreePlaySession.ActionRepairPart);
         Assert.False(offered.Enabled);
-        Assert.Equal("needs 1 repair kit, carrying 0", offered.DisabledReason);
-        Assert.Equal("needs 1 repair kit, carrying 0", s.ExecuteAction(craft, Leg, DemoFreePlaySession.ActionRepairPart));
+        Assert.Equal(Periapsis.Data.Localization.OwnText.Get("#PERI_rep_need_kits", "1", "0"), offered.DisabledReason);
+        Assert.Equal(Periapsis.Data.Localization.OwnText.Get("#PERI_rep_need_kits", "1", "0"), s.ExecuteAction(craft, Leg, DemoFreePlaySession.ActionRepairPart));
         Assert.True(s.IsPartBroken(craft, Leg));
     }
 
@@ -159,7 +159,7 @@ public class InventoryKits451Tests
         var (s, craft, _) = Outside();
         s.RepairKitCost = _ => 2;
         Give(s, DemoFreePlaySession.EvaRepairKitItem, 1);
-        Assert.Equal("needs 2 repair kits, carrying 1", s.ExecuteAction(craft, Leg, DemoFreePlaySession.ActionRepairPart));
+        Assert.Equal(Periapsis.Data.Localization.OwnText.Get("#PERI_rep_need_kits", "2", "1"),s.ExecuteAction(craft, Leg, DemoFreePlaySession.ActionRepairPart));
         Assert.Equal(1, s.CarriedCount(DemoFreePlaySession.EvaRepairKitItem));
         Assert.True(s.IsPartBroken(craft, Leg));
         Give(s, DemoFreePlaySession.EvaRepairKitItem, 1);
@@ -175,7 +175,7 @@ public class InventoryKits451Tests
         var (s, craft, _) = Outside();
         s.SetEvaInputOverride(new EvaInput(Forward: -1), 250);
         Run(s, 6.0);
-        Assert.Equal("too far away", s.RepairRefusal(craft, Leg)); // reach before the kit
+        Assert.Equal(ActionText.TooFar, s.RepairRefusal(craft, Leg)); // reach before the kit
         var (free, craftFree, _) = Outside();
         free.RepairKitsRequired = false;
         Assert.Null(free.ExecuteAction(craftFree, Leg, DemoFreePlaySession.ActionRepairPart)); // the [H] setting: no kits needed
@@ -188,10 +188,10 @@ public class InventoryKits451Tests
         var (s, craft, _) = Outside();
         s.SetEvaInputOverride(new EvaInput(Forward: -1), 250);
         Run(s, 6.0);
-        Assert.Equal("too far away", s.RepairRefusal(craft, Leg)); // walked away: out of reach
+        Assert.Equal(ActionText.TooFar, s.RepairRefusal(craft, Leg)); // walked away: out of reach
         Assert.Null(s.PlaceEvaNearPart(craft, Leg, 0.4));
         Assert.InRange(s.EvaGapToPart(craft, Leg)!.Value, 0.39, 0.41);
-        Assert.Equal("needs 1 repair kit, carrying 0", s.RepairRefusal(craft, Leg)); // reach is met, so the kit is what is missing
+        Assert.Equal(Periapsis.Data.Localization.OwnText.Get("#PERI_rep_need_kits", "1", "0"), s.RepairRefusal(craft, Leg)); // reach is met, so the kit is what is missing
         Assert.Equal("no such part", s.PlaceEvaNearPart(craft, "nonesuch"));
     }
 
@@ -279,7 +279,7 @@ public class InventoryKits451Tests
         // Walk away: out of reach is said first.
         s.SetEvaInputOverride(new EvaInput(Forward: -1), 250);
         Run(s, 6.0);
-        Assert.Equal("too far away", s.TakeItemRefusal(item));
+        Assert.Equal(ActionText.TooFar, s.TakeItemRefusal(item));
     }
 
     [Fact]

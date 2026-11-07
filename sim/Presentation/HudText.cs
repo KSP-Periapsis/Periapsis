@@ -425,13 +425,13 @@ public static class HudText
     /// </summary>
     public static string NavMarkerName(string baseName, FlightViewMode view)
     {
-        if (baseName != "Prograde" && baseName != "Retrograde")
+        if (baseName != Periapsis.Data.Localization.OwnText.Get("#PERI_nav_prograde") && baseName != Periapsis.Data.Localization.OwnText.Get("#PERI_nav_retrograde"))
             return baseName;
         return view switch
         {
-            FlightViewMode.Docking => baseName + " (target)",
-            FlightViewMode.Surface or FlightViewMode.Rover => baseName + " (surface)",
-            FlightViewMode.Orbit => baseName + " (orbit)",
+            FlightViewMode.Docking => Periapsis.Data.Localization.OwnText.Get("#PERI_nav_frame_target", baseName),
+            FlightViewMode.Surface or FlightViewMode.Rover => Periapsis.Data.Localization.OwnText.Get("#PERI_nav_frame_surface", baseName),
+            FlightViewMode.Orbit => Periapsis.Data.Localization.OwnText.Get("#PERI_nav_frame_orbit", baseName),
             _ => baseName,
         };
     }

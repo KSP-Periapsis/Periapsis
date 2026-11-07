@@ -280,7 +280,7 @@ public sealed partial class MapCheck
                     Fail(key + ": the click did not open the target menu");
                 else if (menu.TitleText != expectedName)
                     Fail($"{key}: the menu is for '{menu.TitleText}', expected '{expectedName}'");
-                else if (menu.TargetButton is null || menu.TargetButton.Text != (_step == 112 ? "Clear target" : "Set as target"))
+                else if (menu.TargetButton is null || menu.TargetButton.Text != Periapsis.Data.Localization.OwnText.Get(_step == 112 ? "#PERI_ts_clear_target" : "#PERI_ts_set_as_target"))
                     Fail(key + ": no " + (_step == 112 ? "Clear target" : "Set as target") + " button");
                 _saveShot(System.IO.Path.Combine(_outDir, _step switch { 102 => "target-map-menu-body.png", 107 => "target-map-menu-vessel.png", _ => "target-map-menu-path.png" }));
                 _nextAt = t + 0.1;

@@ -51,7 +51,7 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Plan 552: the short label of the Crew window's report button: "Review" for a held result, else "Report" and the science still to gain (the part window's badge).</summary>
     public string CrewReportButtonLabel(string crewName) =>
-        CrewReportRefusal(crewName) == "holds a result" ? "Review" : "Report" + ScienceRemainingBadge(CrewReportScienceRemaining(crewName));
+        CrewReportRefusal(crewName) == ActionText.HoldsResult ? Periapsis.Data.Localization.OwnText.Get("#PERI_sd_review") : Periapsis.Data.Localization.OwnText.Get("#PERI_sd_report") +ScienceRemainingBadge(CrewReportScienceRemaining(crewName));
 
     /// <summary>
     /// Runs the crew report of the part the person sits in (the science dialog opens with its result). A part that already holds its report opens the dialog on it instead, so the person can keep,
@@ -63,7 +63,7 @@ public sealed partial class DemoFreePlaySession
             return "no crew report here";
         // Plan 746: a pod that can stack runs the next report; only one that cannot opens the held one.
         // Plan 760: a second report of the same situation is refused (plan 418's one result per subject), not opened.
-        if (ExperimentRunRefusal(t.Vessel, t.PartId, t.Module) == "holds a result" && ScienceStateOf(t.Vessel, t.PartId).Module(t.Module).Data is not null)
+        if (ExperimentRunRefusal(t.Vessel, t.PartId, t.Module) == ActionText.HoldsResult && ScienceStateOf(t.Vessel, t.PartId).Module(t.Module).Data is not null)
         {
             RequestScienceDialog(new ScienceDialogRequest(t.Vessel, VesselNameOf(t.Vessel), t.PartId, t.Module, ScienceDialogMode.Review));
             return null;

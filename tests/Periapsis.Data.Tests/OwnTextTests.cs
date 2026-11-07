@@ -61,6 +61,21 @@ public class OwnTextTests
         Assert.Empty(copied);
     }
 
+    /// <summary>Plan 1557: the refusal, science dialog, EVA, repair, inventory, construction, navball and updater texts are translated in zh-cn and ru (not left as English).</summary>
+    [Theory]
+    [InlineData("zh-cn")]
+    [InlineData("ru")]
+    public void The_plan_1557_texts_are_translated_not_copied(string code)
+    {
+        string[] prefixes = { "#PERI_ref_", "#PERI_sci_", "#PERI_sd_", "#PERI_sit_", "#PERI_eva_", "#PERI_rep_", "#PERI_sas_", "#PERI_inv_", "#PERI_con_", "#PERI_nav_", "#PERI_hud_hold_current", "#PERI_hud_rcs_tip", "#PERI_ag_msg_", "#PERI_tm_" };
+        string[] same = { "#PERI_sd_data", "#PERI_sci_note" }; // a number with the unit Mits, and two values with a comma, stay as they are
+        var copied = OwnText.Dictionary.Keys("en-us")
+            .Where(k => prefixes.Any(p => k.StartsWith(p, StringComparison.Ordinal)) && !same.Contains(k))
+            .Where(k => OwnText.Dictionary.Lookup(code, k) == OwnText.Dictionary.Lookup("en-us", k))
+            .ToList();
+        Assert.Empty(copied);
+    }
+
     [Fact]
     public void The_bundled_fallback_font_is_in_the_repository_with_its_licence()
     {

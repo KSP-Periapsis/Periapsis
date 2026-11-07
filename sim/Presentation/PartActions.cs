@@ -611,7 +611,7 @@ public sealed partial class DemoFreePlaySession
             // Plan 581: a person outside deploys what the original lets an EVA reach, within reach of the part.
             if (PrimaryKind != VesselKind.Eva || !IsEvaReachableDeployAction(actionId) || vesselIndex < 0 || vesselIndex >= World.Vessels.Count
                 || World.Vessels[vesselIndex].Kind != VesselKind.Craft)
-                return "actions only on controlled vessel";
+                return Txt.Get("#PERI_act_only_controlled");
             if (ReachRefusal(vesselIndex, partInstanceId, DefaultScienceReachMetres) is { } far)
                 return far;
         }
@@ -775,14 +775,14 @@ public sealed partial class DemoFreePlaySession
         if ((actionId == ActionDeployLeg || actionId == ActionRetractLeg) && !isLeg)
             return "not a landing leg";
         if (actionId == ActionRetractLeg && GearCarriesLoad(vesselIndex, partInstanceId))
-            return "carrying load";
+            return Txt.Get("#PERI_act_carrying_load");
         if (string.Equals(actionId, ActionToggleAnimation, StringComparison.Ordinal))
         {
             if (!IsAnimateGenericToggleName(partName))
                 return "nothing to open or close";
             var animOpen = DeployStateOf(entry, partInstanceId).Phase is DeployPhase.Extended or DeployPhase.Extending;
             if (animOpen && IsAnimateGenericOneShotName(partName))
-                return "already played";
+                return Txt.Get("#PERI_act_already_played");
             return SetDeployState(vesselIndex, partInstanceId, extending: !animOpen);
         }
         if (actionId == ActionExtendLadder || actionId == ActionRetractLadder)
@@ -935,8 +935,8 @@ public sealed partial class DemoFreePlaySession
         // Plan 1534: the part's module lets go of named objects.
         if (_partCatalogueByName.TryGetValue(part.PartName, out var jettisonDef)
             && Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.ObjectJettisonOf(jettisonDef) is not null)
-            return ReleaseObjects(vesselIndex, new[] { partInstanceId }) > 0 ? null : "already jettisoned";
-        return "nothing to activate";
+            return ReleaseObjects(vesselIndex, new[] { partInstanceId }) > 0 ? null : Txt.Get("#PERI_act_already_jettisoned");
+        return Txt.Get("#PERI_act_nothing_to_activate");
     }
 
     /// <summary>
@@ -949,11 +949,11 @@ public sealed partial class DemoFreePlaySession
             return "invalid vessel";
         var entry = World.Vessels[vesselIndex];
         if (entry.ActivatedPartIds is not { } current || !current.Contains(partInstanceId))
-            return "not running";
+            return Txt.Get("#PERI_act_not_running");
         if (!IsEnginePartByName(PartNameOf(entry, partInstanceId)))
             return "not an engine";
         if (!EngineAllowsShutdown(PartNameOf(entry, partInstanceId)))
-            return "this engine cannot be shut down";
+            return Txt.Get("#PERI_act_cannot_shut_down");
         var activated = new HashSet<string>(current, StringComparer.Ordinal);
         activated.Remove(partInstanceId);
         World.SetActivatedPartIds(vesselIndex, activated);
@@ -1049,7 +1049,7 @@ public sealed partial class DemoFreePlaySession
         if (!TryGetMultiMode(entry, partInstanceId, out var mode) || mode is null)
             return "not a multi-mode engine";
         if (!mode.AutoSwitchAvailable)
-            return "auto-switch not available";
+            return Txt.Get("#PERI_act_autoswitch_unavailable");
         var now = EngineModes.IsAutoSwitchOn(mode, entry.EngineAutoSwitch, partInstanceId);
         var dict = new Dictionary<string, bool>(
             entry.EngineAutoSwitch ?? new Dictionary<string, bool>(StringComparer.Ordinal), StringComparer.Ordinal);
@@ -1164,9 +1164,9 @@ public sealed partial class DemoFreePlaySession
             return "invalid vessel";
         var entry = World.Vessels[vesselIndex];
         if (entry.AssemblyParts is null || entry.AssemblyParts.Count < 2)
-            return "not enough parts";
+            return Txt.Get("#PERI_act_not_enough_parts");
         if (cutPartIds.Count == 0)
-            return "nothing to cut";
+            return Txt.Get("#PERI_act_nothing_to_cut");
 
         // Each decoupler's ejection push, from its part definition.
         Dictionary<string, double>? ejection = null;
@@ -1243,7 +1243,7 @@ public sealed partial class DemoFreePlaySession
         if (cradleIndex >= 0 && vesselIndex == PrimaryVesselIndex)
             RecordSeparatingPieces(cradleIndex); // plan 1070: the cradle is clear of the capsule as a stage piece is
         if (pieces == 0)
-            return "nothing separated";
+            return Txt.Get("#PERI_act_nothing_separated");
 
         // Plan 078, decision 1: a piece made of launch clamps alone is a ground fixture from this moment.
         MarkClampFixtures(World.Vessels.Count - pieces);
@@ -1305,7 +1305,7 @@ public sealed partial class DemoFreePlaySession
 
         var cutId = DockedCutId(entry, port.Value);
         if (cutId is null)
-            return "not docked";
+            return Txt.Get("#PERI_act_not_docked");
 
         // Plan 094: the piece that leaves holds the cut part, and takes the name its port arrived with.
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -1398,7 +1398,7 @@ public sealed partial class DemoFreePlaySession
             : new Dictionary<string, ParachuteState>(StringComparer.Ordinal);
         next.TryGetValue(partInstanceId, out var state);
         if (state.IsOpen)
-            return "already deployed";
+            return Txt.Get("#PERI_act_already_deployed");
         next[partInstanceId] = state with { Mode = mode ?? ParachuteSafety.NextMode(state.Mode) };
         World.SetParachuteStates(vesselIndex, next);
         return null;
@@ -1442,7 +1442,7 @@ public sealed partial class DemoFreePlaySession
             return "part not found";
 
         if (IsBroken(entry, partInstanceId))
-            return "broken";
+            return Txt.Get("#PERI_act_broken");
 
         var current = DeployStateOf(entry, partInstanceId);
 

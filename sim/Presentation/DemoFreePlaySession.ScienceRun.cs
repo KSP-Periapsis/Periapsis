@@ -116,10 +116,10 @@ public sealed partial class DemoFreePlaySession
 
     private void OnScienceGained(ScienceGain gain)
     {
-        var what = gain.Kind == ScienceEventKind.Transmitted ? "transmitted" : "recovered";
-        var title = gain.Title.Length > 0 ? gain.Title + " " + what : "Lab science recovered";
-        PostMessage(MessageCategory.Science, MessageSeverity.Good, "Science gained: +" + gain.Points.ToString("0.##", CultureInfo.InvariantCulture),
-            title + ". Balance " + gain.Balance.ToString("0.##", CultureInfo.InvariantCulture) + " science.");
+        var title = gain.Title.Length == 0 ? Txt.Get("#PERI_sci_lab_recovered")
+            : Txt.Get(gain.Kind == ScienceEventKind.Transmitted ? "#PERI_sci_gain_transmitted" : "#PERI_sci_gain_recovered", gain.Title);
+        PostMessage(MessageCategory.Science, MessageSeverity.Good, Txt.Get("#PERI_sci_gained", gain.Points.ToString("0.##", CultureInfo.InvariantCulture)),
+            Txt.Get("#PERI_sci_gained_text", title, gain.Balance.ToString("0.##", CultureInfo.InvariantCulture)));
     }
 
     /// <summary>
@@ -340,7 +340,7 @@ public sealed partial class DemoFreePlaySession
     private string? ReachRefusal(int vesselIndex, string partId, double rangeMetres)
     {
         var gap = EvaGapToPart(vesselIndex, partId);
-        return gap is null ? "too far away" : gap.Value > rangeMetres ? "too far away" : null;
+        return gap is null || gap.Value > rangeMetres ? ActionText.TooFar : null;
     }
 
     // ---- can it run ------------------------------------------------------------------------------------------------------------------
@@ -348,18 +348,18 @@ public sealed partial class DemoFreePlaySession
     private string? SituationRefusal(ExperimentDefinition def, ScienceExperimentModule m)
     {
         if (ScienceViewFor(m) is not { } view || !TryGetPrimaryRelativeState(out _, out var body))
-            return "no situation";
+            return Txt.Get("#PERI_ref_no_situation");
         var situation = view.Situation;
         // Plan 1476: a plugin experiment states its own refusal text for a situation it cannot run in.
-        string Say(string generic) => m.CustomFailMessage is { Length: > 0 } custom ? custom : generic;
+        string Say(string genericKey) => m.CustomFailMessage is { Length: > 0 } custom ? custom : Txt.Get(genericKey);
         switch (ScienceSubjects.Availability(def, situation, (body.AtmosphereTopAltitude ?? 0.0) > 0))
         {
-            case ExperimentAvailability.WrongSituation: return Say("not in this situation");
-            case ExperimentAvailability.NeedsAtmosphere: return Say("needs an atmosphere");
-            case ExperimentAvailability.NeedsNoAtmosphere: return Say("needs vacuum");
+            case ExperimentAvailability.WrongSituation: return Say("#PERI_ref_not_in_situation");
+            case ExperimentAvailability.NeedsAtmosphere: return Say("#PERI_ref_needs_atmosphere");
+            case ExperimentAvailability.NeedsNoAtmosphere: return Say("#PERI_ref_needs_vacuum");
         }
         if (m.SituationMask is int mask && (mask & (int)situation) == 0)
-            return Say("not in this situation");
+            return Say("#PERI_ref_not_in_situation");
         if (ScienceModuleRules.BodyRefusal(m.Rule, body.Name ?? "", (body.AtmosphereTopAltitude ?? 0.0) > 0) is { } bodyWhy)
             return Say(bodyWhy);
         return null;
@@ -384,17 +384,17 @@ public sealed partial class DemoFreePlaySession
             return "unknown experiment";
         var state = ScienceStateOf(vesselIndex, partId).Module(module);
         if (state.Inoperable)
-            return "inoperable";
+            return Txt.Get("#PERI_ref_inoperable");
         // Plan 746 (owner): a crew report stacks, so a pod that holds one may run another: the earlier result moves into the part's own container first.
         if (state.Data is not null && !CrewReportCanStack(vesselIndex, partId, part.PartName, m, state.Data))
-            return "holds a result";
+            return ActionText.HoldsResult;
         if (state.Deployed && !m.Rerunnable && state.Data is null)
-            return "reset it first";
+            return ActionText.ResetFirst;
         if (def.RequiredExperimentLevel is double need && need > ScienceExperimentLevel)
-            return "needs a better facility";
+            return Txt.Get("#PERI_ref_needs_facility");
         // Inventory step 7: the EVA science experiment runs only outside, and only with a kit in the person's inventory.
         if (m.RequiresEvaSituation && actor == ScienceActor.Inside)
-            return "needs a person outside";
+            return ActionText.NeedsPersonOutside;
         if (m.RequiresInventoryPart && actor is ScienceActor.Self or ScienceActor.Outside && EvaScienceKitRefusal() is { } noKit)
             return noKit;
         switch (actor)
@@ -485,10 +485,10 @@ public sealed partial class DemoFreePlaySession
         // Plan 412: a part whose config carries a deploy animation opens it for the experiment.
         PlayExperimentAnimation(vesselIndex, partId, part.PartName, open: true);
         // Plan 648: no dialog; the result stays in the part and "Review data" (part menu) opens it. A notification says what was recorded.
-        var note = bodyName + ", " + situation.Words();
-        if (worth is { } w)
-            note += ", " + System.Math.Round(System.Math.Max(0.0, w), 1).ToString("0.#", CultureInfo.InvariantCulture) + " science";
-        PostMessage(MessageCategory.Science, MessageSeverity.Good, def.Title + " recorded", note + ". Review data on the part to keep, transmit or discard it.", toast: true);
+        var note = worth is { } w
+            ? Txt.Get("#PERI_sci_note_worth", bodyName, situation.Words(), System.Math.Round(System.Math.Max(0.0, w), 1).ToString("0.#", CultureInfo.InvariantCulture))
+            : Txt.Get("#PERI_sci_note", bodyName, situation.Words());
+        PostMessage(MessageCategory.Science, MessageSeverity.Good, Txt.Get("#PERI_sci_recorded", def.Title), Txt.Get("#PERI_sci_recorded_text", note), toast: true);
         return null;
     }
 
@@ -505,22 +505,22 @@ public sealed partial class DemoFreePlaySession
         var m = modules[module];
         var state = ScienceStateOf(vesselIndex, partId).Module(module);
         if (!state.Deployed && state.Data is null)
-            return "nothing to reset";
+            return Txt.Get("#PERI_ref_nothing_to_reset");
         if (!m.Resettable)
-            return "cannot be reset";
+            return Txt.Get("#PERI_ref_cannot_reset");
         switch (ActorFor(vesselIndex, part.PartName))
         {
             case ScienceActor.None: return ActionText.NotControlled;
-            case ScienceActor.Inside when !m.Rerunnable: return "needs a person outside";
+            case ScienceActor.Inside when !m.Rerunnable: return ActionText.NeedsPersonOutside;
             case ScienceActor.Outside:
                 if (!m.ResettableOnEva)
-                    return "cannot be reset from outside";
+                    return Txt.Get("#PERI_ref_cannot_reset_outside");
                 // Plan 418 (owner): only resetting a non-rerunnable experiment needs a scientist; taking data and rerunnable experiments need none.
                 // Plan 575: and at the level the install's ScienceResetSkill names (the acting person's own level, a scientist outside).
                 if (!m.Rerunnable)
                 {
                     if (ActingPerson() is not { } who)
-                        return "needs a scientist";
+                        return Txt.Get("#PERI_ref_needs_scientist");
                     if (Crew.CrewTraits.ScienceResetRefusal(CrewTraitCatalogue, who.Member.Role, who.Level) is { } levelWhy)
                         return levelWhy;
                 }
@@ -600,7 +600,7 @@ public sealed partial class DemoFreePlaySession
         var where = held.Situation.Words();
         if (SubjectBiomeOf(held) is { Length: > 0 } biome)
             where += "/" + biome;
-        return "You already have a " + held.Title.ToLowerInvariant() + " from " + where + " aboard";
+        return Txt.Get("#PERI_ref_already_have", held.Title.ToLowerInvariant(), where);
     }
 
     /// <summary>Plan 511: "2 duplicate results discarded" (the message of a store or a boarding that threw duplicates away).</summary>
@@ -608,8 +608,8 @@ public sealed partial class DemoFreePlaySession
     {
         if (count <= 0)
             return;
-        PostMessage(MessageCategory.Science, MessageSeverity.Info, "Duplicate science discarded",
-            count.ToString(CultureInfo.InvariantCulture) + (count == 1 ? " duplicate result was" : " duplicate results were") + " discarded");
+        PostMessage(MessageCategory.Science, MessageSeverity.Info, Txt.Get("#PERI_sci_dup_title"),
+            Txt.Get("#PERI_sci_dup_text", count.ToString(CultureInfo.InvariantCulture)));
     }
 
     /// <summary>Null when the container of <paramref name="partId"/> may take <paramref name="data"/> now, else why not (repeated subjects, the lab's storage).</summary>
@@ -617,7 +617,7 @@ public sealed partial class DemoFreePlaySession
     {
         var entry = World.Vessels[vesselIndex];
         if (!TryFindPart(entry, partId, out var part) || ContainerModulesOf(part.PartName).Count == 0)
-            return "no container";
+            return Txt.Get("#PERI_act_sci_no_container");
         var held = ScienceStateOf(vesselIndex, partId).Stored;
         // Plan 418: one result per subject on a whole vessel (owner design choice); a move inside one vessel adds no second copy.
         if (!sameVessel && HeldSubject(vesselIndex, data.SubjectId) is { } dup)
@@ -627,7 +627,7 @@ public sealed partial class DemoFreePlaySession
             // Plan 791 [P] (wiki): the lab holds at most 750 data; a result whose data used up is a spent record that takes no room.
             var total = held.Sum(h => h.Amount * (1.0 - System.Math.Clamp(h.LabBoost, 0.0, 1.0))) + data.Amount + (alsoMoving?.Sum(d => d.Amount) ?? 0.0);
             if (total > lab.DataStorage + 1e-9)
-                return "not enough room";
+                return ActionText.NotEnoughRoom;
         }
         return null;
     }
@@ -642,7 +642,7 @@ public sealed partial class DemoFreePlaySession
     public string? TakeExperimentData(int vesselIndex, string partId, int module)
     {
         if (PrimaryKind != VesselKind.Eva || OwnPersonPartId(out var selfVessel) is not { } selfPart)
-            return "only a person outside can take data";
+            return Txt.Get("#PERI_ref_only_outside_take");
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
             return "no such part";
         var modules = ExperimentModulesOf(part.PartName);
@@ -651,11 +651,11 @@ public sealed partial class DemoFreePlaySession
         var m = modules[module];
         var state = ScienceStateOf(vesselIndex, partId).Module(module);
         if (state.Data is not { } data)
-            return "no data";
+            return ActionText.NoData;
         if (vesselIndex != selfVessel)
         {
             if (!m.DataIsCollectable)
-                return "cannot be collected";
+                return Txt.Get("#PERI_ref_cannot_collect");
             if (ReachRefusal(vesselIndex, partId, m.InteractionRange ?? DefaultScienceReachMetres) is { } far)
                 return far;
         }
@@ -670,15 +670,15 @@ public sealed partial class DemoFreePlaySession
     public string? ContainerStoreRefusal(int vesselIndex, string partId)
     {
         if (PrimaryKind != VesselKind.Eva || OwnPersonPartId(out var selfVessel) is not { } selfPart)
-            return "only a person outside can store data";
+            return Txt.Get("#PERI_ref_only_outside_store");
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
             return "no such part";
         if (ContainerModulesOf(part.PartName) is not { Count: > 0 } containers)
-            return "no container";
+            return Txt.Get("#PERI_act_sci_no_container");
         if (vesselIndex == selfVessel)
-            return "that is your own container";
+            return Txt.Get("#PERI_ref_own_container");
         if (ScienceStateOf(selfVessel, selfPart).Stored.Count == 0)
-            return "nothing carried";
+            return ActionText.NothingCarried;
         return ReachRefusal(vesselIndex, partId, containers[0].StorageRange > 0 ? containers[0].StorageRange : DefaultScienceReachMetres);
     }
 
@@ -716,22 +716,22 @@ public sealed partial class DemoFreePlaySession
         }
         SetScienceState(selfVessel, selfPart, ScienceStateOf(selfVessel, selfPart).WithStored(kept));
         PostDuplicatesDiscarded(discarded);
-        return moved == 0 && discarded == 0 ? firstWhy ?? "the container takes none of it" : null;
+        return moved == 0 && discarded == 0 ? firstWhy ?? Txt.Get("#PERI_ref_takes_none") : null;
     }
 
     /// <summary>Null when the controlled person can take everything in <paramref name="partId"/>'s container now, else why not.</summary>
     public string? ContainerCollectRefusal(int vesselIndex, string partId)
     {
         if (PrimaryKind != VesselKind.Eva || OwnPersonPartId(out var selfVessel) is null)
-            return "only a person outside can take data";
+            return Txt.Get("#PERI_ref_only_outside_take");
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
             return "no such part";
         if (ContainerModulesOf(part.PartName) is not { Count: > 0 } containers)
-            return "no container";
+            return Txt.Get("#PERI_act_sci_no_container");
         if (vesselIndex == selfVessel)
-            return "that is your own container";
+            return Txt.Get("#PERI_ref_own_container");
         if (ScienceStateOf(vesselIndex, partId).Stored.Count == 0)
-            return "no data";
+            return ActionText.NoData;
         return ReachRefusal(vesselIndex, partId, containers[0].StorageRange > 0 ? containers[0].StorageRange : DefaultScienceReachMetres);
     }
 
@@ -791,7 +791,7 @@ public sealed partial class DemoFreePlaySession
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
             return "no such part";
         if (ContainerModulesOf(part.PartName) is not { Count: > 0 } containers || !containers[0].ShowStatus)
-            return "no container";
+            return Txt.Get("#PERI_act_sci_no_container");
         if (CollectAllCandidates(vesselIndex, partId).Count > 0)
             return null;
         var kept = 0;
@@ -801,7 +801,7 @@ public sealed partial class DemoFreePlaySession
                     for (var k = 0; k < ExperimentModulesOf(p.PartName).Count; k++)
                         if (!CollectAllTakes(ExperimentModulesOf(p.PartName)[k]) && ScienceStateOf(vesselIndex, p.PartInstanceId).Module(k).Data is not null)
                             kept++;
-        return kept > 0 ? "no data elsewhere on the craft to collect (" + kept + " result" + (kept == 1 ? "" : "s") + " stay in their instrument)" : "no data elsewhere on the craft";
+        return kept > 0 ? Txt.Get("#PERI_ref_nothing_elsewhere_kept", kept.ToString(CultureInfo.InvariantCulture)) : Txt.Get("#PERI_ref_nothing_elsewhere");
     }
 
     /// <summary>
@@ -844,7 +844,7 @@ public sealed partial class DemoFreePlaySession
             }
         }
         PostDuplicatesDiscarded(discarded);
-        return moved == 0 && discarded == 0 ? firstWhy ?? "the container takes none of it" : null;
+        return moved == 0 && discarded == 0 ? firstWhy ?? Txt.Get("#PERI_ref_takes_none") : null;
     }
 
     /// <summary>Whether a container may send its data to another container of the same vessel (the install's transfer keys).</summary>
@@ -863,10 +863,10 @@ public sealed partial class DemoFreePlaySession
         if (vesselIndex != PrimaryVesselIndex)
             return ActionText.NotControlled;
         if (!TransferAllowed(vesselIndex, fromPartId, toPartId))
-            return "these containers do not transfer";
+            return Txt.Get("#PERI_ref_no_transfer");
         var from = ScienceStateOf(vesselIndex, fromPartId);
         if (dataIndex < 0 || dataIndex >= from.Stored.Count)
-            return "no data";
+            return ActionText.NoData;
         var d = from.Stored[dataIndex];
         if (ContainerCannotTake(vesselIndex, toPartId, d, null, true) is { } refusal)
             return refusal;
@@ -884,7 +884,7 @@ public sealed partial class DemoFreePlaySession
             return ActionText.NotControlled;
         var state = ScienceStateOf(vesselIndex, partId);
         if (dataIndex < 0 || dataIndex >= state.Stored.Count)
-            return "no data";
+            return ActionText.NoData;
         var rest = state.Stored.ToList();
         rest.RemoveAt(dataIndex);
         SetScienceState(vesselIndex, partId, state.WithStored(rest));
@@ -996,7 +996,7 @@ public sealed partial class DemoFreePlaySession
         if (actionId.StartsWith(ActionScienceReviewPrefix, StringComparison.Ordinal) && Index(actionId, ActionScienceReviewPrefix, out module))
         {
             if (ScienceStateOf(vesselIndex, partInstanceId).Module(module).Data is null)
-                return "no data";
+                return ActionText.NoData;
             _scienceDialogs.Enqueue(new ScienceDialogRequest(vesselIndex, VesselNameOf(vesselIndex), partInstanceId, module, ScienceDialogMode.Review));
             return null;
         }
@@ -1004,7 +1004,7 @@ public sealed partial class DemoFreePlaySession
         {
             case ActionScienceContainerReview:
                 if (ScienceStateOf(vesselIndex, partInstanceId).Stored.Count == 0)
-                    return "no data";
+                    return ActionText.NoData;
                 _scienceDialogs.Enqueue(new ScienceDialogRequest(vesselIndex, VesselNameOf(vesselIndex), partInstanceId, ScienceDialogRequest.ContainerModule, ScienceDialogMode.Review));
                 return null;
             case ActionScienceContainerStore: return StoreCarriedData(vesselIndex, partInstanceId);
@@ -1083,13 +1083,13 @@ public sealed partial class DemoFreePlaySession
         var footer = "";
         if (request.Module == ScienceDialogRequest.ContainerModule)
         {
-            footer = state.Stored.Count.ToString(CultureInfo.InvariantCulture) + " results, "
-                + state.Stored.Sum(x => x.Amount).ToString("0.#", CultureInfo.InvariantCulture) + " Mits";
+            footer = Txt.Get("#PERI_sd_footer", state.Stored.Count.ToString(CultureInfo.InvariantCulture),
+                state.Stored.Sum(x => x.Amount).ToString("0.#", CultureInfo.InvariantCulture));
             if (TryLabOf(part.PartName, out var lab, out _) && lab.DataStorage > 0)
-                footer = state.Stored.Count.ToString(CultureInfo.InvariantCulture) + " results, "
-                    + ScienceLabRules.HeldOfCap(state.Stored.Sum(x => x.Amount), lab.DataStorage) + " Mits";
+                footer = Txt.Get("#PERI_sd_footer", state.Stored.Count.ToString(CultureInfo.InvariantCulture),
+                    ScienceLabRules.HeldOfCap(state.Stored.Sum(x => x.Amount), lab.DataStorage));
         }
-        var title = request.Mode == ScienceDialogMode.Result && entries.Count == 1 ? entries[0].Title : "Science data";
+        var title = request.Mode == ScienceDialogMode.Result && entries.Count == 1 ? entries[0].Title : Txt.Get("#PERI_sd_title");
         return new ScienceDialogModel(title, partTitle, entries, footer);
     }
 
@@ -1099,9 +1099,9 @@ public sealed partial class DemoFreePlaySession
         var subjectLine = d.BodyName + ", " + d.Situation.Words();
         if (SubjectBiomeOf(d) is { Length: > 0 } biome)
             subjectLine += ", " + biome;
-        var data = d.Amount.ToString("0.#", CultureInfo.InvariantCulture) + " Mits";
-        if (d.LabBoost > 1e-9)
-            data += ", lab boost " + (d.LabBoost * 100.0).ToString("0", CultureInfo.InvariantCulture) + "%";
+        var data = d.LabBoost > 1e-9
+            ? Txt.Get("#PERI_sd_data_boost", d.Amount.ToString("0.#", CultureInfo.InvariantCulture), (d.LabBoost * 100.0).ToString("0", CultureInfo.InvariantCulture))
+            : Txt.Get("#PERI_sd_data", d.Amount.ToString("0.#", CultureInfo.InvariantCulture));
         var value = ScienceValueLine(d, def);
         var text = ScienceText(d.ResultKey, "");
         return new ScienceDialogEntry(module, dataIndex, d.Title, subjectLine, text, data, value, DialogButtons(vi, partId, part, module, dataIndex, d),
@@ -1121,22 +1121,21 @@ public sealed partial class DemoFreePlaySession
         {
             var rec0 = ScienceValueEstimate.Recovered(def, ScienceBodies, d.BodyName, d.Situation);
             var xmit0 = ScienceValueEstimate.Transmitted(def, ScienceBodies, d.BodyName, d.Situation, d.TransmitScalar, d.LabBoost);
-            return "Worth about " + rec0.ToString("0.#", inv) + " science recovered, " + xmit0.ToString("0.#", inv) + " transmitted";
+            return Txt.Get("#PERI_sd_worth_about", rec0.ToString("0.#", inv), xmit0.ToString("0.#", inv));
         }
         if (!ledger.Enabled)
-            return "Sandbox: science points are not earned";
+            return Txt.Get("#PERI_sd_sandbox");
         var factor = System.Math.Min(1.0, System.Math.Max(0.0, d.TransmitScalar) + System.Math.Max(0.0, d.LabBoost));
         var rec = ledger.Preview(ScienceEventKind.Recovered, d.ExperimentId, d.BodyName, d.Situation, d.SubjectId, d.Amount);
         var xmit = ledger.Preview(ScienceEventKind.Transmitted, d.ExperimentId, d.BodyName, d.Situation, d.SubjectId, d.Amount, factor);
-        var line = "Worth " + rec.ToString("0.##", inv) + " science recovered, " + xmit.ToString("0.##", inv) + " transmitted";
         if (ResolveScienceSubject(d.ExperimentId, d.BodyName, d.Situation) is { } sv && sv.Cap > 0.0)
-            line += "; " + ledger.EarnedOf(d.SubjectId).ToString("0.##", inv) + " of " + sv.Cap.ToString("0.##", inv) + " already earned here";
-        return line;
+            return Txt.Get("#PERI_sd_worth_cap", rec.ToString("0.##", inv), xmit.ToString("0.##", inv), ledger.EarnedOf(d.SubjectId).ToString("0.##", inv), sv.Cap.ToString("0.##", inv));
+        return Txt.Get("#PERI_sd_worth", rec.ToString("0.##", inv), xmit.ToString("0.##", inv));
     }
 
     /// <summary>Plan 770: "Transmits: 50 %" for a transmit scalar of 0.5 (the experiment's <c>xmitDataScalar</c>, with a lab's boost added, to at most 1).</summary>
     public static string TransmitEfficiencyText(double factor) =>
-        "Transmits: " + (System.Math.Min(1.0, System.Math.Max(0.0, factor)) * 100.0).ToString("0.#", CultureInfo.InvariantCulture) + " %";
+        Txt.Get("#PERI_sd_transmits", (System.Math.Min(1.0, System.Math.Max(0.0, factor)) * 100.0).ToString("0.#", CultureInfo.InvariantCulture));
 
     /// <summary>
     /// Plan 770: the warning for a transmission that will not pay in full, or empty: "Transmitting gives only 1.2 of 2.4 science" (or "gives 0 science" when the subject's transmit share is used up).
@@ -1152,7 +1151,7 @@ public sealed partial class DemoFreePlaySession
         var full = ledger.PreviewFirst(d.ExperimentId, d.BodyName, d.Situation, d.Amount, factor);
         if (gives >= full - 1e-6)
             return "";
-        return gives < 0.005 ? "Transmitting gives 0 science" : "Transmitting gives only " + gives.ToString("0.##", inv) + " of " + full.ToString("0.##", inv) + " science";
+        return gives < 0.005 ? Txt.Get("#PERI_sd_gives_zero") : Txt.Get("#PERI_sd_gives_part", gives.ToString("0.##", inv), full.ToString("0.##", inv));
     }
 
     // The biome is the tail of the subject id after the situation token (empty when the subject carries none).
@@ -1168,24 +1167,24 @@ public sealed partial class DemoFreePlaySession
         var buttons = new List<ScienceDialogButton>();
         var actor = ActorFor(vi, part.PartName);
         var inModule = module != ScienceDialogRequest.ContainerModule;
-        buttons.Add(new ScienceDialogButton(ScienceDialogButton.Keep, inModule ? "Keep" : "Close", true, null));
-        var xmitWhy = actor == ScienceActor.None ? ActionText.NotControlled : actor == ScienceActor.Outside ? "go back to the vessel" : TransmitRefusal(vi, d);
-        buttons.Add(new ScienceDialogButton(ScienceDialogButton.Transmit, "Transmit", xmitWhy is null, xmitWhy));
+        buttons.Add(new ScienceDialogButton(ScienceDialogButton.Keep, inModule ? Txt.Get("#PERI_sd_keep") : Txt.Get("#PERI_sd_close"), true, null));
+        var xmitWhy = actor == ScienceActor.None ? ActionText.NotControlled : actor == ScienceActor.Outside ? Txt.Get("#PERI_ref_go_back") : TransmitRefusal(vi, d);
+        buttons.Add(new ScienceDialogButton(ScienceDialogButton.Transmit, Txt.Get("#PERI_sd_transmit"), xmitWhy is null, xmitWhy));
         if (inModule)
         {
             var resetWhy = ExperimentResetRefusal(vi, partId, module);
-            buttons.Add(new ScienceDialogButton(ScienceDialogButton.Reset, "Reset", resetWhy is null, resetWhy));
+            buttons.Add(new ScienceDialogButton(ScienceDialogButton.Reset, Txt.Get("#PERI_act_sci_reset"), resetWhy is null, resetWhy));
             if (actor is ScienceActor.Outside or ScienceActor.Self)
             {
-                var takeWhy = (ExperimentModulesOf(part.PartName) is { } ms && module < ms.Count && !ms[module].DataIsCollectable) ? "cannot be collected"
+                var takeWhy = (ExperimentModulesOf(part.PartName) is { } ms && module < ms.Count && !ms[module].DataIsCollectable) ? Txt.Get("#PERI_ref_cannot_collect")
                     : (actor == ScienceActor.Outside ? ReachRefusal(vi, partId, DefaultScienceReachMetres) : null)
-                      ?? (OwnPersonPartId(out var sv) is { } sp ? ContainerCannotTake(sv, sp, d, null, sv == vi) : "no container");
-                buttons.Add(new ScienceDialogButton(ScienceDialogButton.Take, "Take data", takeWhy is null, takeWhy));
+                      ?? (OwnPersonPartId(out var sv) is { } sp ? ContainerCannotTake(sv, sp, d, null, sv == vi) : Txt.Get("#PERI_act_sci_no_container"));
+                buttons.Add(new ScienceDialogButton(ScienceDialogButton.Take, Txt.Get("#PERI_act_sci_take"), takeWhy is null, takeWhy));
             }
         }
         else
         {
-            buttons.Add(new ScienceDialogButton(ScienceDialogButton.Discard, "Discard", actor != ScienceActor.None, actor == ScienceActor.None ? ActionText.NotControlled : null));
+            buttons.Add(new ScienceDialogButton(ScienceDialogButton.Discard, Txt.Get("#PERI_sd_discard"), actor != ScienceActor.None, actor == ScienceActor.None ? ActionText.NotControlled : null));
             if (World.Vessels[vi].AssemblyParts is { } parts)
             {
                 foreach (var other in parts)
@@ -1193,12 +1192,12 @@ public sealed partial class DemoFreePlaySession
                     if (other.PartInstanceId == partId || !TransferAllowed(vi, partId, other.PartInstanceId))
                         continue;
                     var why = ContainerCannotTake(vi, other.PartInstanceId, d, null, true);
-                    buttons.Add(new ScienceDialogButton(ScienceDialogButton.TransferPrefix + other.PartInstanceId, "Move to " + (GetPartInfo(vi, other.PartInstanceId)?.DisplayName ?? other.PartName), why is null, why));
+                    buttons.Add(new ScienceDialogButton(ScienceDialogButton.TransferPrefix + other.PartInstanceId, Txt.Get("#PERI_sd_move_to", GetPartInfo(vi, other.PartInstanceId)?.DisplayName ?? other.PartName ?? ""), why is null, why));
                 }
             }
         }
         if (LabTargetFor(vi, partId, d) is { } labPart)
-            buttons.Add(new ScienceDialogButton(ScienceDialogButton.Lab, "Lab", labPart.Why is null, labPart.Why));
+            buttons.Add(new ScienceDialogButton(ScienceDialogButton.Lab, Txt.Get("#PERI_sd_lab"), labPart.Why is null, labPart.Why));
         return buttons;
     }
 
@@ -1210,14 +1209,14 @@ public sealed partial class DemoFreePlaySession
     {
         var vi = ResolveDialogVessel(request);
         if (vi < 0)
-            return "the part is gone";
+            return Txt.Get("#PERI_ref_part_gone");
         var partId = request.PartId;
         TryFindPart(World.Vessels[vi], partId, out var part);
         var inModule = module != ScienceDialogRequest.ContainerModule;
         var state = ScienceStateOf(vi, partId);
         ScienceData? d = inModule ? state.Module(module).Data : dataIndex >= 0 && dataIndex < state.Stored.Count ? state.Stored[dataIndex] : null;
         if (d is null && buttonId != ScienceDialogButton.Keep)
-            return "no data";
+            return ActionText.NoData;
         switch (buttonId)
         {
             case ScienceDialogButton.Keep:
@@ -1262,19 +1261,19 @@ public sealed partial class DemoFreePlaySession
         {
             var ms = state.Module(k);
             var title = ScienceExperiments?.Find(experiments[k].ExperimentId)?.Title ?? experiments[k].ExperimentId;
-            var status = ms.Inoperable ? "inoperable"
-                : ms.Data is { } d ? "holds " + d.Amount.ToString("0.#", CultureInfo.InvariantCulture) + " Mits"
-                : ms.Deployed ? "used, needs a reset" : "ready";
-            lines.Add(new KeyValuePair<string, string>("Science" + k.ToString(CultureInfo.InvariantCulture), "Experiment " + title + ": " + status));
+            var status = ms.Inoperable ? Txt.Get("#PERI_ref_inoperable")
+                : ms.Data is { } d ? Txt.Get("#PERI_sd_st_holds", d.Amount.ToString("0.#", CultureInfo.InvariantCulture))
+                : ms.Deployed ? Txt.Get("#PERI_sd_st_used") : Txt.Get("#PERI_sd_st_ready");
+            lines.Add(new KeyValuePair<string, string>("Science" + k.ToString(CultureInfo.InvariantCulture), Txt.Get("#PERI_sd_experiment_line", title, status)));
             // Plan 770: the share of the science a transmission keeps (the module's xmitDataScalar), as the original's part info shows it.
             lines.Add(new KeyValuePair<string, string>("ScienceXmit" + k.ToString(CultureInfo.InvariantCulture), TransmitEfficiencyText(experiments[k].TransmitScalar ?? 1.0)));
         }
         if (ContainerModulesOf(part.PartName).Count > 0)
             lines.Add(new KeyValuePair<string, string>("ScienceStored",
-                "Stored data: " + state.Stored.Count.ToString(CultureInfo.InvariantCulture) + " results, "
-                + (TryLabOf(part.PartName, out var labCap, out _) && labCap.DataStorage > 0
-                    ? ScienceLabRules.HeldOfCap(state.Stored.Sum(x => x.Amount), labCap.DataStorage)
-                    : state.Stored.Sum(x => x.Amount).ToString("0.#", CultureInfo.InvariantCulture)) + " Mits"));
+                Txt.Get("#PERI_sd_stored", state.Stored.Count.ToString(CultureInfo.InvariantCulture),
+                    TryLabOf(part.PartName, out var labCap, out _) && labCap.DataStorage > 0
+                        ? ScienceLabRules.HeldOfCap(state.Stored.Sum(x => x.Amount), labCap.DataStorage)
+                        : state.Stored.Sum(x => x.Amount).ToString("0.#", CultureInfo.InvariantCulture))));
         if (TransmissionStatusText(vesselIndex, partId) is { } xmit)
             lines.Add(new KeyValuePair<string, string>("ScienceTransmit", xmit));
         if (LabStatusText(vesselIndex, partId) is { } lab)

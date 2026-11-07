@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Crew;
@@ -145,12 +146,12 @@ public sealed partial class DemoFreePlaySession
     public string? RepairRefusal(int vesselIndex, string partInstanceId)
     {
         if (ActingPerson() is not { } who)
-            return "only a person outside can repair";
+            return Txt.Get("#PERI_rep_only_outside");
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || vesselIndex == PrimaryVesselIndex)
             return "not a part of another craft";
         var entry = World.Vessels[vesselIndex];
         if (!HasPart(entry, partInstanceId) || !IsBroken(entry, partInstanceId))
-            return "not broken";
+            return Txt.Get("#PERI_rep_not_broken");
         var gate = BreakableKindOf(PartNameOf(entry, partInstanceId)) switch
         {
             BreakableKind.Leg => CrewTraits.LegRepairRefusal(who.Member.Role, who.Level),
@@ -197,7 +198,7 @@ public sealed partial class DemoFreePlaySession
         if (held >= need)
             return null;
         var ci = System.Globalization.CultureInfo.InvariantCulture;
-        return "needs " + need.ToString(ci) + (need == 1 ? " repair kit" : " repair kits") + ", carrying " + held.ToString(ci);
+        return Txt.Get("#PERI_rep_need_kits", need.ToString(ci), held.ToString(ci));
     }
 
     private string? ExecuteRepair(int vesselIndex, string partInstanceId)
@@ -216,7 +217,8 @@ public sealed partial class DemoFreePlaySession
         var next = new Dictionary<string, bool>(entry.BrokenParts!, StringComparer.Ordinal);
         next.Remove(partInstanceId);
         World.SetBrokenParts(vesselIndex, next.Count > 0 ? next : null);
-        PostMessage(MessageCategory.Vessel, MessageSeverity.Good, PartTitleOf(partName) + " repaired", "Repaired by " + (ActingPerson()?.Member.Name ?? "an engineer") + ".");
+        PostMessage(MessageCategory.Vessel, MessageSeverity.Good, Txt.Get("#PERI_rep_title", PartTitleOf(partName)),
+            ActingPerson()?.Member.Name is { } repairer ? Txt.Get("#PERI_rep_by", repairer) : Txt.Get("#PERI_rep_by_engineer"));
         return null;
     }
 }
