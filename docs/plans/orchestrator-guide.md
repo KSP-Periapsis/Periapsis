@@ -11,15 +11,19 @@ only what the orchestrator does; it doesn't repeat those.
 
 1. Ask the owner for **today's weekly-usage cap**, e.g. "today's max is 50 %", if they haven't given one.
 2. Check usage with `get_usage`. Note the weekly percent and the 5-hour window.
-3. Bring the main checkout up to date: `git -C <repo> fetch -q`, then `git -C <repo> merge --ff-only origin/main`, then
-   `dotnet build <repo>/godot`. Plain `git pull` fails with "Cannot rebase onto multiple branches", so use the two commands.
+3. Do not pull or build in the main checkout: the owner tests there and updates it themself (owner, 2026-11-07). Only when
+   they ask: `git -C <repo> fetch -q`, then `git -C <repo> merge --ff-only origin/main`, then `dotnet build <repo>/godot`
+   (plain `git pull` fails with "Cannot rebase onto multiple branches").
 4. Read the open entries in `docs/plans/known-bugs.md` and the stubs in `docs/plans/backlog/`. They are the queue, except
    stubs marked as an idea, "later" or "not decided" in the stub or its README row: those wait for the owner's go
    (2026-10-31: pod Collect All was implemented from the queue and reverted).
 
 ## 2. Budget rules (hard)
 
-- **Weekly cap:** keep starting tasks while weekly usage is below the owner's cap for the day. Tasks already running may
+- **Weekly cap:** keep starting tasks while weekly usage is below the owner's cap for the day. With no cap given, run until
+  usage actually stops the work; the 100 % reading is not a stop (owner, 2026-11-07: "you can go above 100%"). After a
+  weekly reset the day's cap is the pacing rule, not a question to the owner: the week starts Saturday 09:00 and day N may
+  use up to N/7 of it (14 %, 29 %, 43 %, 57 %, 71 %, 86 %, 100 %); write it to the hooks' `cap.txt` (plan 1518). Tasks already running may
   finish past it. Never stop early "to leave margin"; the owner has corrected this more than once.
 - **Use it to the last percent.** At 95, 98 or 99 % of the cap, still start the next task. Hitting the limit is harmless: a
   running agent only pauses and resumes after the reset, nothing is lost. "Only 2 % left" or "it might not finish" is never a
@@ -75,7 +79,7 @@ The owner streams bugs and ideas while testing. For each one:
 
 ## 5. When an agent reports
 
-1. If it merged: `fetch` and `merge --ff-only` in the main checkout, then `dotnet build godot`.
+1. If it merged: leave the main checkout alone unless the owner asked for a pull and build (section 1).
 2. Read the report critically. Check what was not run (full suite, harness, netstandard build) and say so to the owner.
    If a merge skipped `sim` netstandard2.1, build it yourself.
 3. Tell the owner in a few lines: what changed for them, what wasn't verified, and any decision they need to make. Send
