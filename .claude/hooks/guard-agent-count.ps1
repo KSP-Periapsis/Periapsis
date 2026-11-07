@@ -1,79 +1,59 @@
 # Limits concurrently running subagents to 3 (owner, 2026-11-03; AGENTS.md 'Agent working rules').
 # Usage: guard-agent-count.ps1 <pre|post|stop>   (hook payload on stdin)
-#   pre : PreToolUse on Agent. Denies (exit 2) when the limit is reached, else records an entry keyed by tool_use_id.
-#   post: PostToolUse / PostToolUseFailure on Agent. A foreground end (or failure) removes the entry by tool_use_id;
-#         a background launch (tool_response.status = async_launched) attaches tool_response.agentId to it.
-#   stop: SubagentStop. Removes the entry whose agentId = payload agent_id.
-# Entries older than 3 hours expire (a killed session never sends a stop). PERIAPSIS_ALLOW_AGENTS=<n> raises the limit.
-# State: $env:PERIAPSIS_AGENT_STATE or <temp>/periapsis-agent-guard/state.json (outside the repo). A missing or corrupt
-# state file is reset; a payload that cannot be parsed is refused on 'pre' (fail closed, like guard-shell).
+#   pre : PreToolUse on Agent. Counts the subagents that are really running and denies (exit 2) at the limit.
+#   post, stop: no-ops, kept so existing settings entries stay valid.
+# Plan 1528: the guard no longer keeps its own list (a refused launch and a stopped agent stayed in it for 3 hours).
+# It reads Claude Code's own subagent records in the project's transcript folder (the parent of the payload's
+# transcript_path, every session of this project, so parallel sessions share the limit):
+#   <project>/<session>/subagents/agent-<id>.meta.json   ("finished":true once the agent ended)
+#   <project>/<session>/subagents/agent-<id>.jsonl       (written on every step of the agent)
+# Running = meta without "finished":true and a .jsonl written in the last 30 minutes (a stopped agent never gets
+# "finished" and drops out when its log goes quiet; 30 min covers a long foreground test run).
+# PERIAPSIS_ALLOW_AGENTS=<n> raises the limit. PERIAPSIS_AGENT_PROJECT_DIR overrides the folder (tests).
+# A payload that cannot be parsed is refused (fail closed, like guard-shell); an unreadable record is skipped.
 param([string]$Mode = 'pre')
 $raw = [Console]::In.ReadToEnd()
+if ($Mode -ne 'pre') { exit 0 }
 $payload = $null
 try { if (-not [string]::IsNullOrWhiteSpace($raw)) { $payload = $raw | ConvertFrom-Json } } catch { $payload = $null }
 if ($null -eq $payload) {
-    if ($Mode -eq 'pre') {
-        [Console]::Error.WriteLine("Blocked by .claude/hooks/guard-agent-count.ps1: could not parse the hook payload, so the agent launch is refused (fail closed). Retry; if it keeps failing, tell the owner the guard is broken.")
-        exit 2
-    }
-    exit 0
+    [Console]::Error.WriteLine("Blocked by .claude/hooks/guard-agent-count.ps1: could not parse the hook payload, so the agent launch is refused (fail closed). Retry; if it keeps failing, tell the owner the guard is broken.")
+    exit 2
 }
 $limit = 3
 $override = 0
 if ([int]::TryParse([string]$env:PERIAPSIS_ALLOW_AGENTS, [ref]$override) -and $override -gt 0) { $limit = $override }
-$ttl = [TimeSpan]::FromHours(3)
-$statePath = $env:PERIAPSIS_AGENT_STATE
-if ([string]::IsNullOrWhiteSpace($statePath)) { $statePath = Join-Path (Join-Path ([IO.Path]::GetTempPath()) 'periapsis-agent-guard') 'state.json' }
+$quiet = [TimeSpan]::FromMinutes(30)
 
-$mutex = New-Object System.Threading.Mutex($false, 'Local\PeriapsisAgentGuard')
-[void]$mutex.WaitOne(10000)
-$deny = $false
-try {
-    $now = [DateTime]::UtcNow
-    $entries = @()
-    try {
-        if (Test-Path -LiteralPath $statePath) {
-            $parsed = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
-            foreach ($e in @($parsed)) {
-                if ($null -ne $e -and $e.started) {
-                    $entries += [pscustomobject]@{ toolUseId = [string]$e.toolUseId; agentId = [string]$e.agentId; description = [string]$e.description; started = ([DateTime]::Parse([string]$e.started, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)).ToUniversalTime() }
-                }
-            }
-        }
-    } catch { $entries = @() }   # corrupt state: reset
-    $entries = @($entries | Where-Object { ($now - $_.started) -lt $ttl })
+$projectDir = $env:PERIAPSIS_AGENT_PROJECT_DIR
+if ([string]::IsNullOrWhiteSpace($projectDir)) {
+    $tp = [string]$payload.transcript_path
+    if ([string]::IsNullOrWhiteSpace($tp)) { exit 0 }   # nothing to count against: allow
+    $projectDir = Split-Path -Parent $tp
+}
+if (-not (Test-Path -LiteralPath $projectDir)) { exit 0 }
 
-    $toolUseId = [string]$payload.tool_use_id
-    switch ($Mode) {
-        'pre' {
-            if ($entries.Count -ge $limit) {
-                $names = ($entries | ForEach-Object { if ($_.description) { $_.description } else { '(no description)' } }) -join '; '
-                [Console]::Error.WriteLine("Blocked by .claude/hooks/guard-agent-count.ps1: $($entries.Count) agents running ($names); wait for one to finish and queue this one (limit $limit; the owner can raise it with PERIAPSIS_ALLOW_AGENTS).")
-                $deny = $true
-            } else {
-                $entries += [pscustomobject]@{ toolUseId = $toolUseId; agentId = ''; description = [string]$payload.tool_input.description; started = $now }
+$now = [DateTime]::UtcNow
+$running = @()
+foreach ($session in @(Get-ChildItem -LiteralPath $projectDir -Directory -ErrorAction SilentlyContinue)) {
+    $sub = Join-Path $session.FullName 'subagents'
+    if (-not (Test-Path -LiteralPath $sub)) { continue }
+    foreach ($log in @(Get-ChildItem -LiteralPath $sub -Filter 'agent-*.jsonl' -File -ErrorAction SilentlyContinue)) {
+        if (($now - $log.LastWriteTimeUtc) -ge $quiet) { continue }
+        $metaPath = [IO.Path]::ChangeExtension($log.FullName, '.meta.json')
+        $desc = $log.BaseName
+        try {
+            if (Test-Path -LiteralPath $metaPath) {
+                $meta = Get-Content -LiteralPath $metaPath -Raw | ConvertFrom-Json
+                if ($meta.finished -eq $true) { continue }
+                if ($meta.description) { $desc = [string]$meta.description }
             }
-        }
-        'post' {
-            $status = [string]$payload.tool_response.status
-            if ($status -eq 'async_launched') {
-                foreach ($e in $entries) { if ($e.toolUseId -eq $toolUseId) { $e.agentId = [string]$payload.tool_response.agentId } }
-            } else {
-                $entries = @($entries | Where-Object { $_.toolUseId -ne $toolUseId })
-            }
-        }
-        'stop' {
-            $aid = [string]$payload.agent_id
-            if ($aid) { $entries = @($entries | Where-Object { $_.agentId -ne $aid }) }
-        }
+        } catch { }
+        $running += $desc
     }
-    if (-not $deny) {
-        $dir = Split-Path -Parent $statePath
-        if ($dir -and -not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Force -Path $dir) }
-        $out = @($entries | ForEach-Object { [ordered]@{ toolUseId = $_.toolUseId; agentId = $_.agentId; description = $_.description; started = $_.started.ToString('o') } })
-        $json = if ($out.Count -eq 0) { '[]' } else { ConvertTo-Json -InputObject $out -Compress }
-        Set-Content -LiteralPath $statePath -Value $json -Encoding utf8
-    }
-} finally { $mutex.ReleaseMutex() }
-if ($deny) { exit 2 }
+}
+if ($running.Count -ge $limit) {
+    [Console]::Error.WriteLine("Blocked by .claude/hooks/guard-agent-count.ps1: $($running.Count) agents running ($($running -join '; ')); wait for one to finish and queue this one (limit $limit; the owner can raise it with PERIAPSIS_ALLOW_AGENTS).")
+    exit 2
+}
 exit 0
