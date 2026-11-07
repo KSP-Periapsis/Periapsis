@@ -49,9 +49,6 @@ plan that fixes an entry deletes it here and names it on the plan's `**Fixes:**`
 are the record. Entries fixed before 2026-10-09 are in git history
 (`git log -S "<title>" -- docs/plans/known-bugs.md`).
 
-### Navball still not sharp enough - [reported]
-
-Owner report 2026-11-07: "Since we are now making the navball ourselves, i think it should look sharper than it does." Plans 1490/1512 already render the ball at screen size with a generated 2048x1024 colour map and anisotropic filtering. Next: draw the lines, degree marks and numbers procedurally in the ball's shader (analytic anti-aliased lines from the sphere coordinate, resolution-independent) instead of sampling a texture, and check the markers/bezel too. Judge by one close-up screenshot against the current build.
 
 ### Parachute deploy puffs - [reported, not reproduced]
 
