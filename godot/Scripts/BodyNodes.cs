@@ -45,6 +45,10 @@ public sealed class BodyNodes
         public ReliefLibrary.Maps? ReliefMaps;
         /// <summary>Plan 601: the camera came within <see cref="PrefetchRadii"/> before the terrain was wanted, so its assets are made ahead and the switch waits for them.</summary>
         public bool PrefetchBegun;
+        /// <summary>Plan 1550: the terrain's material and bake system are made (a frame of their own, ahead of the nodes), waiting for the camera's band to build the nodes or the show threshold.</summary>
+        public bool SurfaceReady;
+        public Material? PendingSurface;
+        public TerrainBakeSystem? PendingBake;
         /// <summary>Plan 1140: the globe's eclipse uniforms are set (another body shadows it).</summary>
         public bool EclipseOn;
     }
@@ -54,6 +58,15 @@ public sealed class BodyNodes
     /// (biome images, detail textures) are made, a little at a time, so the switch to the terrain finds them ready. 1.6 is about 120 km over a moon of 200 km radius.
     /// </summary>
     public const double PrefetchRadii = 1.6;
+
+    /// <summary>
+    /// Plan 1550 (owner): a body's terrain is built hidden (the assets, the shader and bake arrays, the nodes, the first chunks and their bakes, a step a frame, the bakes on low-priority workers) from
+    /// this multiple of its own show altitude, so that crossing the show threshold only shows it. 1.33 is the owner's moon case (shown at 30 km, built from 40 km); the altitude is each body's own
+    /// (<see cref="TerrainDisplayRule.DefaultDistanceMultiplier"/> over its radius and highest ground), never one absolute number. 1 builds at the threshold as before.
+    /// <c>PERIAPSIS_TERRAIN_PREBUILD_FACTOR=&lt;factor&gt;</c> overrides it for a run.
+    /// </summary>
+    public static double TerrainPrebuildAltitudeFactor { get; set; } =
+        double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_PREBUILD_FACTOR"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var factor) ? Math.Max(1.0, factor) : 1.33;
 
     private readonly Dictionary<int, System.Threading.Tasks.Task<BiomeSurfaceImages?>> _biomeTasks = new();
 
@@ -416,16 +429,27 @@ public sealed class BodyNodes
         var want = TerrainDisplayRule.WantsTerrain(distance, radius + _sampler.MaximumProceduralElevationMetres(body.Id));
         if (ForceGlobe)
             want = false;
+        // Plan 1550: the prebuild band (hidden terrain, built ahead) lies above the show threshold.
+        var showAltitude = TerrainDisplayRule.DefaultDistanceMultiplier * (radius + _sampler.MaximumProceduralElevationMetres(body.Id)) - radius;
+        var prebuild = !ForceGlobe && (want || distance < radius + showAltitude * TerrainPrebuildAltitudeFactor);
         // Plan 345: terrain of a body the camera has been away from for a while is freed (chunks, build workers, material), not kept hidden: a flight over five bodies and a return
         // to the hub left the nodes and the memory of all five. It is built again, a few seconds' work, if the camera comes back.
-        if (!want && entry.Terrain is not null)
+        if (!prebuild && (entry.Terrain is not null || entry.SurfaceReady))
         {
             var now = Time.GetTicksMsec();
             if (entry.UnwantedSinceMs == 0)
                 entry.UnwantedSinceMs = now;
             if (now - entry.UnwantedSinceMs >= FreeTerrainAfterMs)
             {
-                entry.Terrain.FreeAll();
+                if (entry.Terrain is not null)
+                    entry.Terrain.FreeAll();
+                else
+                {
+                    entry.PendingBake?.Dispose();
+                }
+                entry.SurfaceReady = false;
+                entry.PendingSurface = null;
+                entry.PendingBake = null;
                 entry.Terrain = null;
                 entry.TerrainMaterial = null;
                 entry.UnwantedSinceMs = 0;
@@ -441,27 +465,35 @@ public sealed class BodyNodes
         if (entry.Terrain is null)
         {
             // Plan 601: well before the switch, the biome images are baked on a worker and the detail textures read one a frame; the terrain waits for them (the globe stays) when this began ahead of time.
-            var nearEnough = want || TerrainDisplayRule.WantsTerrain(distance, radius + _sampler.MaximumProceduralElevationMetres(body.Id), TerrainDisplayRule.DefaultDistanceMultiplier * PrefetchRadii);
+            var nearEnough = prebuild || TerrainDisplayRule.WantsTerrain(distance, radius + _sampler.MaximumProceduralElevationMetres(body.Id), TerrainDisplayRule.DefaultDistanceMultiplier * PrefetchRadii);
             if (nearEnough)
             {
                 var ready = PrefetchTerrainAssets(body.Id, entry);
                 if (!want)
+                {
                     entry.PrefetchBegun = true;
+                    if (!ready)
+                        return;
+                }
                 else if (!ready && entry.PrefetchBegun)
                     return;
             }
         }
-        if (want && entry.Terrain is null)
+        if (prebuild && entry.Terrain is null)
         {
             var id = body.Id;
             var sampler = _sampler;
-            Material surface = entry.Material;
-            TerrainBakeSystem? bake = null;
-            if (entry.Material.AlbedoTexture is { } colourMap)
+            Material surface = entry.PendingSurface ?? entry.Material;
+            TerrainBakeSystem? bake = entry.PendingBake;
+            // Plan 1550: the material and the bake system (the shader programs, the texture arrays) take a frame of their own, the nodes the next one (unless the terrain is wanted now).
+            if (!entry.SurfaceReady && entry.Material.AlbedoTexture is { } colourMap)
             {
                 // Plan 316: the colour map shaded close up with detail textures (colour-matched, mean-preserving).
-                var (detail, means) = DetailTextures(id);
-                entry.TerrainMaterial = TerrainShader.CreateMaterial("Terrain " + (body.Name ?? id.ToString()), colourMap, detail, means, id, radius, BiomeImagesFor(id));
+                using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.create-material"))
+                {
+                    var (detail, means) = DetailTextures(id);
+                    entry.TerrainMaterial = TerrainShader.CreateMaterial("Terrain " + (body.Name ?? id.ToString()), colourMap, detail, means, id, radius, BiomeImagesFor(id));
+                }
                 TerrainShader.SetBiomeEnabled(entry.TerrainMaterial, _biomeDressing);
                 TerrainShader.SetQuality(entry.TerrainMaterial, _lodBias, _detailQuality);
                 surface = entry.TerrainMaterial;
@@ -469,17 +501,24 @@ public sealed class BodyNodes
                 // Plan 1524: the other bodies' ground (their colour map dressed by the macro field, slopes and craters) is baked too.
                 if (BakeAllowed && TerrainBakeSystem.IsSupported)
                 {
+                    using var bakeScope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.create-bake");
                     if (!TerrainShadingRules.UsesMapAsBase(id))
                         bake = MakeBake(entry.TerrainMaterial, colourMap, radius, BiomeImagesFor(id));
                     else if (AirlessBakeAllowed)
                         bake = MakeAirlessBake(entry.TerrainMaterial, colourMap, id, radius, BiomeImagesFor(id));
                 }
+                entry.PendingSurface = surface;
+                entry.PendingBake = bake;
+                entry.SurfaceReady = true;
+                if (!want)
+                    return;
             }
-            entry.Terrain = new TerrainNodes(
-                entry.Root, radius,
-                (lat, lon) => sampler.TryGetRenderElevationMetres(id, lat, lon, out var elevation) ? elevation : 0.0,
-                surface,
-                withWater: TerrainDisplayRule.OceanBodyIds.Contains(id), bodyId: id, bake: bake);
+            using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.create-nodes"))
+                entry.Terrain = new TerrainNodes(
+                    entry.Root, radius,
+                    (lat, lon) => sampler.TryGetRenderElevationMetres(id, lat, lon, out var elevation) ? elevation : 0.0,
+                    surface,
+                    withWater: TerrainDisplayRule.OceanBodyIds.Contains(id), bodyId: id, bake: bake);
             entry.Terrain.SetWaterLodBias(_lodBias);
             _log($"[Periapsis.Godot] terrain for body '{body.Name ?? id.ToString()}' (id {id}): max level {TerrainNodes.MaxLevel}, "
                 + $"radius {radius:F0} m");
@@ -488,7 +527,7 @@ public sealed class BodyNodes
         if (entry.Terrain is null)
             return;
         entry.Terrain.Visible = want;
-        if (want)
+        if (prebuild)
         {
             entry.Terrain.SetLodView(CameraFovDegrees, ViewportHeightPixels);
             entry.Terrain.SetLodPreset(TerrainLodPreset);
@@ -514,20 +553,26 @@ public sealed class BodyNodes
     /// Plan 1524: the ground bake of a body whose colour map is the base. The map's two blurred copies the palette reads (mips 5 and 6) are made once per body on a worker; chunks bake with
     /// <see cref="TerrainGroundBake.BakeAirlessChunk"/>.
     /// </summary>
+    /// <summary>Plan 1550: the colour map's read-back and its two blurred copies, started once per body (from the prefetch, ahead of the switch, or by the bake itself).</summary>
+    private System.Threading.Tasks.Task<(TerrainGroundBake.MapMip Mip5, TerrainGroundBake.MapMip Mip6)> StartAirlessMapMips(int bodyId, Texture2D colourMap)
+    {
+        if (_bodyMapMips.TryGetValue(bodyId, out var mips))
+            return mips;
+        using var mapScope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.bake-map-readback");
+        var image = colourMap.GetImage();
+        if (image.IsCompressed())
+            image.Decompress();
+        image.Convert(Image.Format.Rgba8);
+        image.ClearMipmaps();
+        var bytes = image.GetData();
+        int width = image.GetWidth(), height = image.GetHeight();
+        image.Dispose();
+        return _bodyMapMips[bodyId] = System.Threading.Tasks.Task.Run(() => (TerrainGroundBake.MapMip.FromRgba8(bytes, width, height, 5), TerrainGroundBake.MapMip.FromRgba8(bytes, width, height, 6)));
+    }
+
     private TerrainBakeSystem MakeAirlessBake(ShaderMaterial material, Texture2D colourMap, int bodyId, double radius, BiomeSurfaceImages? biome)
     {
-        if (!_bodyMapMips.TryGetValue(bodyId, out var mips))
-        {
-            var image = colourMap.GetImage();
-            if (image.IsCompressed())
-                image.Decompress();
-            image.Convert(Image.Format.Rgba8);
-            image.ClearMipmaps();
-            var bytes = image.GetData();
-            int width = image.GetWidth(), height = image.GetHeight();
-            image.Dispose();
-            _bodyMapMips[bodyId] = mips = System.Threading.Tasks.Task.Run(() => (TerrainGroundBake.MapMip.FromRgba8(bytes, width, height, 5), TerrainGroundBake.MapMip.FromRgba8(bytes, width, height, 6)));
-        }
+        var mips = StartAirlessMapMips(bodyId, colourMap);
         var weightFix = System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_WEIGHTFIX") != "0";
         var cratersOn = System.Environment.GetEnvironmentVariable("PERIAPSIS_CRATER_EDGE") != "off";
         var edgeFade = System.Environment.GetEnvironmentVariable("PERIAPSIS_CRATER_EDGE") != "0";
@@ -541,6 +586,8 @@ public sealed class BodyNodes
     /// </summary>
     private TerrainBakeSystem MakeBake(ShaderMaterial material, Texture2D colourMap, double radius, BiomeSurfaceImages? biome)
     {
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.warm-baked-shaders"))
+            TerrainShader.WarmBakedShaders(); // plan 1550: the other bodies' variant too, here in the load, not in the frame a moon's terrain comes up
         if (_homeMapMips is null)
         {
             // The map's pixels are read once (the image and the copy of its bytes are dropped as soon as the two blurred copies are made, on a worker).
@@ -611,6 +658,21 @@ public sealed class BodyNodes
                 }
                 if (loaded.Texture is not null)
                     break;
+            }
+        }
+        // Plan 1550: the one-time setup of a map-based body's ground bake, one step a call: the baked programs' parse, then the colour map's read-back (its blurred copies on a worker).
+        if (BakeAllowed && AirlessBakeAllowed && TerrainShadingRules.UsesMapAsBase(bodyId) && TerrainBakeSystem.IsSupported)
+        {
+            if (!TerrainShader.BakedWarmed)
+            {
+                using var scope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.warm-baked-shaders");
+                TerrainShader.WarmBakedShaders();
+                return false;
+            }
+            if (!_bodyMapMips.ContainsKey(bodyId))
+            {
+                StartAirlessMapMips(bodyId, entry.Material.AlbedoTexture);
+                return false;
             }
         }
         return biomeReady;

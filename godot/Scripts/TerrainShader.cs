@@ -55,6 +55,23 @@ public static class TerrainShader
 
     private static Shader? _bakedAirlessShader;
 
+    private static bool _bakedWarmed;
+    public static bool BakedWarmed => _bakedWarmed;
+
+    /// <summary>
+    /// Plan 1550: makes both baked programs (and reads their uniform lists, which is what parses them) ahead of the first terrain that needs one: the airless variant took 212 ms in the frame the first map-based
+    /// body's terrain came up (the home variant 75 ms, at load). Called at load and when a body's terrain assets are prefetched; idempotent. Main thread.
+    /// </summary>
+    public static void WarmBakedShaders()
+    {
+        if (_bakedWarmed)
+            return;
+        _bakedWarmed = true;
+        foreach (var shader in new[] { BakedShader, BakedAirlessShader })
+            if (!BakedUniformNames.ContainsKey(shader))
+                BakedUniformNames[shader] = shader.GetShaderUniformList().Select(entry => entry.AsGodotDictionary()["name"].AsString()).Where(name => Array.IndexOf(BakedOnlyUniforms, name) < 0).ToArray();
+    }
+
     private static string FullCode => Strip(Template, "BAKEDECL", "BAKEVERT", "BAKED");
 
     private static string BakedCode(bool airless) => Strip(Template, "HEAVY", "FULL", airless ? "BAKEHOME" : "BAKEAIR")

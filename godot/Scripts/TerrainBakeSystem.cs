@@ -175,7 +175,10 @@ public sealed class TerrainBakeSystem
         _snowArray.TextureRdRid = _rdSnowTexture;
         for (var i = LayerCapacity - 1; i >= 0; i--)
             _free.Push(i);
-        _baked = TerrainShader.CreateBakedMaterial(material, _array, TextureSize, _snowArray, TerrainGroundBake.SnowSize, airless);
+        var arraysMs = clock.Elapsed.TotalMilliseconds;
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.bake-material"))
+            _baked = TerrainShader.CreateBakedMaterial(material, _array, TextureSize, _snowArray, TerrainGroundBake.SnowSize, airless);
+        _log($"[Periapsis.Godot] terrain ground bake: arrays {arraysMs:F0} ms, baked material {clock.Elapsed.TotalMilliseconds - arraysMs:F0} ms");
         _log($"[Periapsis.Godot] terrain ground bake{(airless ? " (map-based body)" : "")}: {LayerCapacity} layers of {TextureSize} x {TextureSize} and {TerrainGroundBake.SnowSize} x {TerrainGroundBake.SnowSize} for {(airless ? "craters" : "snow")} ({ArrayBytes / 1048576.0:F1} MiB, {LayerBytes / 1024.0:F0} KiB a chunk), made in {clock.Elapsed.TotalMilliseconds:F0} ms");
         var count = Math.Clamp(System.Environment.ProcessorCount / 4, 1, 3);
         _workers = new Thread[count];
