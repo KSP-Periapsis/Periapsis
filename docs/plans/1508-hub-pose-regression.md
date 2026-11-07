@@ -22,7 +22,7 @@ Plan 1498's hub measurement (`-harness tour -tour-ab-only zzzz -tour-shadow-dist
 
 ## Found, not changed
 
-The hub never gives the terrain its camera's field of view and viewport height (`BodyNodes.CameraFovDegrees`, `ViewportHeightPixels` are set in `Boot.PoseNodes`, not in `PoseHub`), so the hub keeps plan 1499's legacy distance rule and whole index grids: 213 chunks drawn before and after, the pixel split rule and decimation act in flight only. Wiring it would change the hub's picture and GPU cost (the hub is GPU-bound, plan 1498), so it is a separate decision.
+The hub never gives the terrain its camera's field of view and viewport height (`BodyNodes.CameraFovDegrees`, `ViewportHeightPixels` are set in `Boot.PoseNodes`, not in `PoseHub`), so the hub keeps plan 1499's legacy distance rule and whole index grids: 213 chunks drawn before and after, the pixel split rule and decimation act in flight only. Wiring it would change the hub's picture and GPU cost (the hub is GPU-bound, plan 1498), so it is a separate decision. (Done by plan 1537: no visible change, 6 % fewer triangles.)
 
 ## Outcome
 

@@ -569,6 +569,20 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
         Do(() => _flow.SaveShot(Path.Combine(_outDir, "hub-view.png"))); // plan 466: the before and after picture of the hub view
         if (System.Environment.GetEnvironmentVariable("PERIAPSIS_TOUR_BAKE_DIFF") == "1")
             BakeDiff("hub");
+        // Plan 1537: pictures taken by two builds are compared afterwards: PERIAPSIS_TOUR_COMPARE="a.png|b.png;c.png|d.png" writes each pair's difference (noise floor and change) into the report.
+        if (System.Environment.GetEnvironmentVariable("PERIAPSIS_TOUR_COMPARE") is { Length: > 0 } pairs)
+        {
+            Do(() =>
+            {
+                var index = 0;
+                foreach (var pair in pairs.Split(';', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var files = pair.Split('|');
+                    if (files.Length == 2)
+                        _report[$"compare.{index++}.{Path.GetFileName(Path.GetDirectoryName(files[0]))}-{Path.GetFileName(Path.GetDirectoryName(files[1]))}"] = ImageCompare.Compare(files[0], files[1]);
+                }
+            });
+        }
         if (_loadSlug is not null)
         {
             if (_probes)

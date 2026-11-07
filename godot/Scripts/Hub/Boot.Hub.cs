@@ -1263,7 +1263,12 @@ public partial class Boot
     private void PoseHub(RenderFrameSnapshot frame, double deltaSeconds)
     {
         if (_bodies is not null && _camera is not null)
+        {
             _bodies.CameraForwardWorld = -_camera.GlobalBasis.Z;
+            // Plan 1537: the terrain's on-screen detail rule (plan 1499) needs the field of view and the viewport height, as in flight.
+            _bodies.CameraFovDegrees = _camera.Fov;
+            _bodies.ViewportHeightPixels = GetViewport().GetVisibleRect().Size.Y;
+        }
         var plap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.pose.bodies", ref plap);
