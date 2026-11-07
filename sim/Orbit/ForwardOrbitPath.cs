@@ -158,8 +158,15 @@ public static class ForwardOrbitPath
         var openTimes = bound
             ? null
             : TimesByTrueAnomaly(current.Mu, el, startUt, startUt + span, maxSamples, current.SphereOfInfluenceRadius * 1.1);
+        // Plan 1558: a closed orbit takes the same turning-spaced times (one revolution from now).
+        var boundTimes = bound ? TimesByTrueAnomaly(current.Mu, el, startUt, startUt + span, maxSamples, 0.0) : null;
 
         double prevT = startUt;
+        double prevT0 = startUt;
+        StateVector? prevState = null;
+        // Plan 1558: the previous sample's body places are kept for the crossing search; the walk writes each sample into one of two dictionaries and swaps them (no allocation per sample).
+        var prevPositions = new Dictionary<int, Vec3>(bodies.Count);
+        var prevVelocities = new Dictionary<int, Vec3>(bodies.Count);
         var clipped = false;
         var pos = new Dictionary<int, Vec3>(bodies.Count);
         var vel = new Dictionary<int, Vec3>(bodies.Count);
@@ -173,6 +180,10 @@ public static class ForwardOrbitPath
             else if (i == 0)
             {
                 t = startUt;
+            }
+            else if (boundTimes is not null)
+            {
+                t = boundTimes[i];
             }
             else
             {
@@ -214,17 +225,31 @@ public static class ForwardOrbitPath
                 break;
             }
 
+            // Plan 1558: a short crossing of a small, fast moon's sphere falls between two samples (both outside), so the samples alone never see it. Between two samples inside the current
+            // sphere, the distance to each child body is searched for a minimum inside its radius.
+            var tRefineEnd = t;
+            if (i > 0 && dominant == current.Id && prevState is StateVector before
+                && TryFindMissedCrossing(bodies, current, el, prevT0, t, prevPositions, prevVelocities, before, pos, vel, inertial, positionsNow, velocitiesNow, out var missedBody, out var missedUt))
+            {
+                dominant = missedBody;
+                tRefineEnd = missedUt;
+            }
+
             if (i == 0 || dominant == current.Id)
             {
                 currentPts.Add(pt);
                 lastInside = pt;
+                prevState = inertial;
+                (prevVelocities, vel) = (vel, prevVelocities);
+                (prevPositions, pos) = (pos, prevPositions);
+                prevT0 = t;
                 continue;
             }
 
             // First SOI change. Refine the crossing, keep the last inside point.
             newBodyId = dominant;
             RefineCrossing(
-                bodies, current, el, lastInside?.Ut ?? startUt, t,
+                bodies, current, el, lastInside?.Ut ?? startUt, tRefineEnd,
                 positionsNow, velocitiesNow, current.Id,
                 out tCross, out inertialCross);
             if (inertialCross is StateVector cross)
@@ -241,6 +266,27 @@ public static class ForwardOrbitPath
 
         if (newBodyId is null)
             return new Result(currentPts, Array.Empty<Point>(), null, loop: bound && !clipped);
+
+        // Plan 1558: the walk spread its samples over the whole revolution, and the path ends at the crossing: draw the part that is left with the full count, even in true anomaly.
+        if (!clipped && tCross > startUt && currentPts.Count > 0
+            && TimesByTrueAnomaly(current.Mu, el, startUt, tCross, maxSamples, 0.0) is { } fine)
+        {
+            var dense = new List<Point>(fine.Length);
+            for (var k = 0; k < fine.Length; k++)
+            {
+                try
+                {
+                    dense.Add(new Point(fine[k], TwoBody.StateFromElements(current.Mu, el, fine[k]).Position, current.Id));
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    dense = null!;
+                    break;
+                }
+            }
+            if (dense is not null && dense.Count >= 2)
+                currentPts = dense;
+        }
 
         var chain = new List<Patch>();
         var next = BuildChain(
@@ -424,6 +470,123 @@ public static class ForwardOrbitPath
         return pts.Count >= 2 ? pts : Array.Empty<Point>();
     }
 
+    /// <summary>
+    /// Plan 1558: whether the conic enters a child body's sphere of influence between two samples that both lie outside it. The sampled distance to a child bounds the closest the path can have
+    /// come in between (the two can close at no more than their relative speed), and only when that bound reaches the sphere is the distance searched (a grid, then golden section) for a point inside.
+    /// Gives the earliest such child and a time inside its sphere.
+    /// </summary>
+    private static bool TryFindMissedCrossing(
+        IReadOnlyList<BodyRecord> bodies,
+        BodyRecord current,
+        OrbitalElements el,
+        double t0,
+        double t1,
+        IReadOnlyDictionary<int, Vec3> pos0,
+        IReadOnlyDictionary<int, Vec3> vel0,
+        StateVector state0,
+        IReadOnlyDictionary<int, Vec3> pos1,
+        IReadOnlyDictionary<int, Vec3> vel1,
+        StateVector state1,
+        IReadOnlyDictionary<int, Vec3> positionsNow,
+        IReadOnlyDictionary<int, Vec3>? velocitiesNow,
+        out int bodyId,
+        out double tInside)
+    {
+        bodyId = current.Id;
+        tInside = t1;
+        var dt = t1 - t0;
+        if (!(dt > 0))
+            return false;
+        var bestT = double.PositiveInfinity;
+        for (var k = 0; k < bodies.Count; k++)
+        {
+            var child = bodies[k];
+            var soi = child.SphereOfInfluenceRadius;
+            if (child.ParentId != current.Id || !(soi > 0) || !pos0.TryGetValue(child.Id, out var c0) || !pos1.TryGetValue(child.Id, out var c1))
+                continue;
+            var d0 = (state0.Position - c0).Magnitude;
+            var d1 = (state1.Position - c1).Magnitude;
+            // The two close at no more than the craft's fastest speed on this conic (its periapsis speed) plus the child's speed about the current body. The distance is then at least
+            // (d0 + d1 - v * dt) / 2 inside the interval; an interval that bound clears is dropped, any other is halved (the earliest half first) until a sample is inside the sphere.
+            var vChild = System.Math.Max((VelAt(vel0, child.Id) - VelAt(vel0, current.Id)).Magnitude, (VelAt(vel1, child.Id) - VelAt(vel1, current.Id)).Magnitude);
+            var vMax = PeriapsisSpeed(current.Mu, el) + 1.2 * vChild;
+            var evaluations = 0;
+
+            double Dist(double t, out StateVector st, out Dictionary<int, Vec3> posAt)
+            {
+                st = default;
+                posAt = null!;
+                if (!TryInertial(bodies, current, el, t, positionsNow, velocitiesNow, out st, out posAt))
+                    return double.PositiveInfinity;
+                return posAt.TryGetValue(child.Id, out var c) ? (st.Position - c).Magnitude : double.PositiveInfinity;
+            }
+
+            double Search(double a, double da, double b, double db)
+            {
+                if (0.5 * (da + db - vMax * (b - a)) >= soi || b - a < 1.0 || ++evaluations > 400)
+                    return double.NaN;
+                var mid = 0.5 * (a + b);
+                var dm = Dist(mid, out _, out _);
+                if (dm < soi)
+                    return mid;
+                var left = Search(a, da, mid, dm);
+                return double.IsNaN(left) ? Search(mid, dm, b, db) : left;
+            }
+
+            var tMin = Search(t0, d0, t1, d1);
+            if (double.IsNaN(tMin) || tMin >= bestT)
+                continue;
+            if (Dist(tMin, out var stMin, out var posMin) is double.PositiveInfinity)
+                continue;
+            var dominant = SphereOfInfluence.SelectDominant(bodies, stMin.Position, posMin);
+            if (dominant == current.Id)
+                continue;
+            bestT = tMin;
+            bodyId = dominant;
+        }
+
+        if (double.IsInfinity(bestT))
+            return false;
+        tInside = bestT;
+        return true;
+    }
+
+    /// <summary>The fastest speed on a conic: at periapsis. Zero when it cannot be worked out.</summary>
+    private static double PeriapsisSpeed(double mu, OrbitalElements el)
+    {
+        var a = el.SemiMajorAxis;
+        var e = el.Eccentricity;
+        var v2 = e < 1.0 ? mu * (1.0 + e) / (a * (1.0 - e)) : mu * (e + 1.0) / (-a * (e - 1.0));
+        return v2 > 0 && double.IsFinite(v2) ? System.Math.Sqrt(v2) : 0.0;
+    }
+
+    /// <summary>
+    /// Plan 1558: the first time between <paramref name="t0"/> and <paramref name="t1"/> at which the conic <paramref name="el"/> about <paramref name="current"/> is inside the sphere of a body
+    /// that is not <paramref name="current"/> (a child it meets), found by the search a sampled walk uses between its samples; the body then dominant there. For a caller that steps
+    /// the clock in long jumps (rails warp) and would otherwise jump over a short crossing of a small moon's sphere.
+    /// </summary>
+    public static bool TryFindSoiEntry(
+        IReadOnlyList<BodyRecord> bodies,
+        BodyRecord current,
+        OrbitalElements el,
+        double t0,
+        double t1,
+        IReadOnlyDictionary<int, Vec3> positionsNow,
+        IReadOnlyDictionary<int, Vec3>? velocitiesNow,
+        out int bodyId,
+        out double tInside)
+    {
+        bodyId = current.Id;
+        tInside = t1;
+        if (!(t1 > t0)
+            || !TryInertial(bodies, current, el, t0, positionsNow, velocitiesNow, out var s0, out var p0)
+            || !TryInertial(bodies, current, el, t1, positionsNow, velocitiesNow, out var s1, out var p1))
+            return false;
+        PositionsAt(bodies, t0, positionsNow, velocitiesNow, out _, out var v0);
+        PositionsAt(bodies, t1, positionsNow, velocitiesNow, out _, out var v1);
+        return TryFindMissedCrossing(bodies, current, el, t0, t1, p0, v0, s0, p1, v1, s1, positionsNow, velocitiesNow, out bodyId, out tInside);
+    }
+
     private static void RefineCrossing(
         IReadOnlyList<BodyRecord> bodies,
         BodyRecord current,
@@ -508,6 +671,107 @@ public static class ForwardOrbitPath
     /// </summary>
     private static double[]? TimesByTrueAnomaly(double mu, OrbitalElements el, double tStart, double tEnd, int samples, double rMax)
     {
+        // Plan 1558: even steps in true anomaly leave the sharp turn at the far end of a long ellipse (radius of curvature a(1-e^2), against a chord of r * dnu there: 20 times longer than the
+        // bend at e 0.95) as a few straight segments. A dense candidate set is walked for the direction its velocity turns through, and the samples are spread evenly over that turning
+        // (a quarter of the weight stays even in true anomaly, so a straight run is not left with one chord).
+        const int denseFactor = 4;
+        if (samples < 8)
+            return TimesByTrueAnomalyEven(mu, el, tStart, tEnd, samples, rMax);
+        var dense = TimesByTrueAnomalyEven(mu, el, tStart, tEnd, samples * denseFactor, rMax, evenEccentric: true);
+        if (dense is null)
+            return null;
+        var times = new List<double>(dense);
+        var param = new List<double>(dense.Length);
+        for (var j = 0; j < dense.Length; j++)
+            param.Add((double)j / (dense.Length - 1));
+        var dirs = new List<Vec3>(dense.Length);
+        const double stepTurn = 0.01; // a candidate step turns no more than this (0.6 degrees), found by halving the steps that turn more
+        const int maxCandidates = 8000; // a near-radial pass (periapsis metres from the centre) turns half a revolution inside a fraction of a second: it takes the halvings to find it
+        try
+        {
+            foreach (var t in dense)
+            {
+                var v = TwoBody.StateFromElements(mu, el, t).Velocity;
+                var mag = v.Magnitude;
+                if (!(mag > 0) || !double.IsFinite(mag))
+                    return TimesByTrueAnomalyEven(mu, el, tStart, tEnd, samples, rMax);
+                dirs.Add(v / mag);
+            }
+
+            for (var pass = 0; pass < 28 && times.Count < maxCandidates; pass++)
+            {
+                var added = false;
+                var nextTimes = new List<double>(times.Count + 16);
+                var nextParam = new List<double>(times.Count + 16);
+                var nextDirs = new List<Vec3>(times.Count + 16);
+                for (var j = 0; j < times.Count; j++)
+                {
+                    if (j > 0 && Turn(dirs[j - 1], dirs[j]) > stepTurn && times[j] - times[j - 1] > 1e-6)
+                    {
+                        var tm = 0.5 * (times[j - 1] + times[j]);
+                        var vm = TwoBody.StateFromElements(mu, el, tm).Velocity;
+                        var mm = vm.Magnitude;
+                        if (mm > 0 && double.IsFinite(mm))
+                        {
+                            nextTimes.Add(tm);
+                            nextParam.Add(0.5 * (param[j - 1] + param[j]));
+                            nextDirs.Add(vm / mm);
+                            added = true;
+                        }
+                    }
+                    nextTimes.Add(times[j]);
+                    nextParam.Add(param[j]);
+                    nextDirs.Add(dirs[j]);
+                }
+                times = nextTimes;
+                param = nextParam;
+                dirs = nextDirs;
+                if (!added)
+                    break;
+            }
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return TimesByTrueAnomalyEven(mu, el, tStart, tEnd, samples, rMax);
+        }
+
+        var m = times.Count;
+        var measure = new double[m];
+        var turn = 0.0;
+        for (var j = 1; j < m; j++)
+        {
+            turn += Turn(dirs[j - 1], dirs[j]);
+            measure[j] = turn;
+        }
+        if (!(turn > 1e-9))
+            return TimesByTrueAnomalyEven(mu, el, tStart, tEnd, samples, rMax);
+        for (var j = 0; j < m; j++)
+            measure[j] = 0.75 * measure[j] / turn + 0.25 * param[j];
+        var result = new double[samples];
+        result[0] = times[0];
+        var index = 0;
+        for (var k = 1; k < samples - 1; k++)
+        {
+            var target = (double)k / (samples - 1);
+            var next = index + 1;
+            while (next < m - 1 && measure[next] < target)
+                next++;
+            // The nearer of the two candidates around the target, never one already used.
+            if (next > index + 1 && System.Math.Abs(measure[next - 1] - target) < System.Math.Abs(measure[next] - target))
+                next--;
+            index = System.Math.Min(next, m - 1 - (samples - 1 - k));
+            index = System.Math.Max(index, k);
+            result[k] = times[index];
+        }
+        result[samples - 1] = times[m - 1];
+        return result;
+    }
+
+    private static double Turn(Vec3 a, Vec3 b) =>
+        System.Math.Acos(System.Math.Clamp(a.X * b.X + a.Y * b.Y + a.Z * b.Z, -1.0, 1.0));
+
+    private static double[]? TimesByTrueAnomalyEven(double mu, OrbitalElements el, double tStart, double tEnd, int samples, double rMax, bool evenEccentric = false)
+    {
         var e = el.Eccentricity;
         var a = el.SemiMajorAxis;
         if (samples < 3 || !(tEnd > tStart) || mu <= 0 || !double.IsFinite(tEnd))
@@ -555,7 +819,10 @@ public static class ForwardOrbitPath
             double m;
             if (bound)
             {
-                var ea = EllipticEFromNu(nu, e);
+                // Plan 1558: the candidates of the turning-spaced walk are even in eccentric anomaly, which turns the same few degrees a step at both ends of the major axis.
+                var ea = evenEccentric
+                    ? EllipticEFromNu(nu0, e) + (EllipticEFromNu(nu1, e) - EllipticEFromNu(nu0, e)) * i / denom
+                    : EllipticEFromNu(nu, e);
                 m = ea - e * System.Math.Sin(ea);
             }
             else

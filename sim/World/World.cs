@@ -744,7 +744,7 @@ public sealed class World
         AdvanceRailsCore(deltaTime, maxStep, skip);
     }
 
-    private void AdvanceRailsCore(double deltaTime, double maxStep, HashSet<int>? skip)
+    private void AdvanceRailsCore(double deltaTime, double maxStep, HashSet<int>? skip, bool searched = false)
     {
         if (deltaTime < 0)
             throw new ArgumentOutOfRangeException(nameof(deltaTime));
@@ -754,6 +754,19 @@ public sealed class World
             return;
 
         var targetUt = UniversalTime + deltaTime;
+
+        // Plan 1558: a long jump (rails warp) steps every vessel with the bodies where they are at its end, so a short crossing of a small moon's sphere of influence fell between two steps and the
+        // craft flew through it unnoticed. The jump is cut at the first crossing any vessel makes (found analytically, as the map's predicted path does), the clock stops there, and the rest follows.
+        if (!searched && deltaTime > maxStep && _hasBodyEphemerides)
+        {
+            var cut = EarliestSoiEntry(targetUt, skip);
+            if (cut < targetUt - 0.5 && cut > UniversalTime + 0.5)
+            {
+                AdvanceRailsCore(cut - UniversalTime, maxStep, skip, searched: true);
+                AdvanceRailsCore(targetUt - UniversalTime, maxStep, skip);
+                return;
+            }
+        }
 
         if (_hasBodyEphemerides)
             UpdateBodyPositions(targetUt);
@@ -800,6 +813,37 @@ public sealed class World
         }
 
         UniversalTime = targetUt;
+    }
+
+    /// <summary>Plan 1558: the earliest time before <paramref name="targetUt"/> at which a rails vessel enters a sphere of influence it would otherwise step over; infinity when none does.</summary>
+    private double EarliestSoiEntry(double targetUt, HashSet<int>? skip)
+    {
+        var earliest = double.PositiveInfinity;
+        for (var i = 0; i < _vessels.Count; i++)
+        {
+            var entry = _vessels[i];
+            if ((skip is not null && skip.Contains(i)) || entry.Kind is VesselKind.GroundFixture or VesselKind.SpaceObject
+                || entry.LandedBodyFixed is not null || entry.Vessel.UniversalTime > targetUt)
+                continue;
+            BodyRecord? current = null;
+            foreach (var b in Bodies)
+            {
+                if (b.Id == entry.Vessel.DominantBodyId)
+                    current = b;
+            }
+            if (current is not { } body || body.Mu <= 0)
+                continue;
+            try
+            {
+                if (Orbit.ForwardOrbitPath.TryFindSoiEntry(Bodies, body, entry.Vessel.Elements, entry.Vessel.UniversalTime, targetUt, BodyPositions, BodyVelocities, out _, out var at)
+                    && at < earliest)
+                    earliest = at;
+            }
+            catch (ArgumentException)
+            {
+            }
+        }
+        return earliest;
     }
 
     /// <summary>

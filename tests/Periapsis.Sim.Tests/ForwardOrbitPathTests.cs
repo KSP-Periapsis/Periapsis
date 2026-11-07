@@ -76,8 +76,8 @@ public class ForwardOrbitPathTests
         Assert.All(path.Current, p => Assert.Equal(ParentId, p.AttractorId));
         Assert.True(path.Next.Count >= 2, "expected a drawable patched segment in the child SOI");
         Assert.All(path.Next, p => Assert.Equal(ChildId, p.AttractorId));
-        // Crossing is before apoapsis, so we did not walk a full period about the parent.
-        Assert.True(path.Current.Count < 96);
+        // Crossing is before apoapsis, so we did not walk a full period about the parent (plan 1558: the arc that is left gets all the samples).
+        Assert.True(path.Current[path.Current.Count - 1].Relative.Magnitude < ra);
     }
 
     [Fact]
@@ -132,11 +132,11 @@ public class ForwardOrbitPathTests
                 minDistNearApoapsis = d;
         }
 
-        // Near periapsis the minimum gap should be smaller than near apoapsis,
-        // because adaptive sampling clusters points where the vessel moves fast.
-        Assert.True(minDistNearPeriapsis < minDistNearApoapsis,
-            $"Expected denser sampling near periapsis (min gap {minDistNearPeriapsis:E3}) " +
-            $"than near apoapsis (min gap {minDistNearApoapsis:E3})");
+        // Plan 1558: points go where the path turns (a chord's error is the turn over its length), so periapsis is not left to one chord and the stretched apoapsis end gets as many points
+        // as its bend needs: the gaps near periapsis and apoapsis are within a factor of three of each other, and no step turns more than a few times the average.
+        Assert.True(minDistNearPeriapsis < 3.0 * minDistNearApoapsis && minDistNearApoapsis < 3.0 * minDistNearPeriapsis,
+            $"gaps near periapsis ({minDistNearPeriapsis:E3}) and apoapsis ({minDistNearApoapsis:E3}) should be comparable");
+        Assert.True(MaxTurn(pts) < 0.12, $"worst turn {MaxTurn(pts):F3} rad");
     }
 
     private static double MaxTurn(IReadOnlyList<ForwardOrbitPath.Point> pts)

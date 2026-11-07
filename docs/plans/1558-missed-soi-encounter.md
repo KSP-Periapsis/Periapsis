@@ -1,0 +1,22 @@
+# Plan 1558: a deep pass of a small moon has an encounter (and the planned path is drawn as an arc)
+
+**Branch:** `1558-missed-soi-encounter`. Task doc: `1558-missed-soi-encounter-task.md`. Owner report 2026-11-07: the map shows a closest approach of 58 km to the home body's second moon (sphere of influence about 2,200 km) on a **manoeuvre node's planned path** (made by the Transfer tool's fast mode, the approach about 45 degrees out of the moon's plane), but no encounter; and the planned path after a node is drawn as straight segments, most visibly toward apoapsis.
+
+## Diagnosis
+
+- The encounter test (`ForwardOrbitPath.Sample`) looked at the dominant body only **at the samples**. The closest-approach scan (`TargetApproach.Scan`, 360 time samples then golden section) ignores spheres altogether, so it found the 58 km pass the sphere walk never saw. A short crossing of a small, fast moon's sphere (an inclined approach is the short chord) fell between two samples, both outside. The planned path used 200 samples a segment (the coasting orbit 2048) and the drag count 48; with 48 or 200 samples spread over a whole revolution the miss is easy.
+- The real flight had the same hole: `World.AdvanceRailsCore` steps every vessel with the bodies **where they are at the end of the jump** and checks the dominant body at the step ends only, so under rails warp a crossing shorter than a jump was never entered (the craft flew through the sphere undeflected).
+- The planned path is released at full quality correctly (`OrbitLines.RefreshGhost` rebuilds at `GhostSamplesPerSegment` when the drag flag clears; `Plan385Tests` covers it). Nothing keeps the settled path at the drag count. It was coarse because (a) 200 samples a segment, (b) samples were even in **true anomaly**: the far end of a long ellipse has a radius of curvature `a(1-e^2)` against a chord of `r*dnu` (20 times the bend at e 0.95), so apoapsis got a few long straight chords, (c) the walk spread its samples over the whole revolution though the segment ends at the sphere crossing.
+- The Transfer tool's fast mode (`TransferAim`, plan 1260) is in-plane by design: it aims the far apsis at the target's orbital radius at the angle of the target's position projected into the craft's plane, and reports `OutOfPlaneMetres`; only the option "wait for an in-plane window" looks on for a window near the plane. So a moon 6 degrees off the equator and a craft in another plane gives an approach that is tens of degrees out of the moon's plane: expected, not a bug.
+
+## Change
+
+- `ForwardOrbitPath.Sample`: between two samples inside the current sphere, each child body is checked with a conservative bound (the two close at no more than the craft's periapsis speed plus the child's speed, so the distance in an interval is at least `(d0 + d1 - v*dt)/2`); only an interval that bound cannot clear is halved, earliest half first, until a point inside the child's sphere is found. The crossing is then refined as before. Cost: two or three distance reads for the intervals far from any moon.
+- `ForwardOrbitPath.TryFindSoiEntry` (the same search for one long interval) is used by `World.AdvanceRailsCore`: a jump longer than `maxStep` is cut at the earliest entry any rails vessel makes, the clock stops there (bodies at that time), and the rest follows. The cut part runs once per jump (`searched`).
+- Sample spacing: `TimesByTrueAnomaly` keeps its contract (n times, first and last exact) but spaces them by **how far the velocity turns** (chord error = turn over the chord): candidates even in eccentric anomaly (hyperbolas: true anomaly), steps that turn more than 0.01 rad halved, then samples picked so that 75% of the spacing is even in turning and 25% even in the curve parameter (a straight run is not left with one chord). This is zoom-independent: a fixed turn per chord is a fixed fraction of the bend's radius on screen.
+- After a crossing the arc that is left (start to crossing) is re-sampled with the full count, not the share of a whole revolution it had.
+- `OrbitLines.GhostSamplesPerSegment` 200 to 1024 (the drag count stays 48, patches get half). Built once when the plan settles and cached; the rebuild cost is measured (`GhostCostMs`) and throttled as before.
+
+## Not done
+
+Exits from a sphere inside one long jump still re-place the craft with the bodies at the jump's end (the entry is cut; the exit is not). Listed in `known-bugs.md`.

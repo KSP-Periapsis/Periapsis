@@ -767,7 +767,7 @@ public sealed class OrbitLines
     public const double GhostLaunchThrottleSeconds = 0.2;
 
     /// <summary>Samples per planned segment.</summary>
-    public const int GhostSamplesPerSegment = 200;
+    public const int GhostSamplesPerSegment = 1024;
 
     /// <summary>Plan 385: samples per planned segment while a node is dragged (a quarter of the full count: a line that follows the pointer needs the shape, not the detail).</summary>
     public const int DragSamplesPerSegment = 48;
