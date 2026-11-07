@@ -28,8 +28,19 @@ public readonly record struct SuicideBurnTiming(double SecondsUntilStart, bool L
 /// <summary>The landing predictions of one path, from <see cref="LandingPrediction"/>.</summary>
 public static class LandingPrediction
 {
-    /// <summary>Height over the contact radius at which a suicide burn is meant to have stopped the craft (m).</summary>
+    /// <summary>Height over the contact radius at which a suicide burn is meant to have stopped the craft (m) when no <see cref="LandingMargins"/> is given.</summary>
     public const double StopMarginMetres = 5.0;
+
+    /// <summary>
+    /// Plan 1551: what the suicide-burn cue leaves for what the model does not know. <see cref="StopMarginMetres"/>: the height over the ground at which the burn is to have stopped the craft.
+    /// <see cref="ReactionSeconds"/>: how long after the cue the thrust is taken to begin (the player's reaction; the cue is that much earlier). <see cref="SpoolRatePerSecond"/>:
+    /// the rate (1/s) of the first-order lag of the engines' output after the throttle goes up (null: instant), as <c>EngineSpool</c> flies it.
+    /// </summary>
+    public readonly record struct LandingMargins(double StopMarginMetres, double ReactionSeconds, double? SpoolRatePerSecond)
+    {
+        /// <summary>The bare model (the margin of plan 386, no reaction, no spool): what the pure search flies when it is not given a margin.</summary>
+        public static LandingMargins Bare => new(LandingPrediction.StopMarginMetres, 0.0, null);
+    }
 
     /// <summary>True when <paramref name="body"/> has an atmosphere: the landing aids are hidden there (a descent through air is not a ballistic fall onto the ground).</summary>
     public static bool HasAtmosphere(BodyRecord body) => body.AtmosphereTopAltitude is > 0;
@@ -193,12 +204,12 @@ public static class LandingPrediction
     /// ends at least the margin over the landing spot is bisected out, so a shallow arc and a straight drop are treated the same. The mass is the present one (a burn only gets
     /// lighter, so the figure is on the safe side). Null when there is no thrust or mass.
     /// </summary>
-    public static SuicideBurnTiming? SuicideBurn(BodyRecord body, OrbitalElements elements, double nowUt, LandingSpot spot, double thrustNewtons, double massKg)
+    public static SuicideBurnTiming? SuicideBurn(BodyRecord body, OrbitalElements elements, double nowUt, LandingSpot spot, double thrustNewtons, double massKg, LandingMargins? margins = null)
     {
         if (thrustNewtons <= 0 || massKg <= 0)
             return null;
         // One stage that burns for ever at its present mass (a burn only gets lighter, so the figure is on the safe side).
-        return SuicideBurn(body, elements, nowUt, spot, new[] { new BurnSegment(double.PositiveInfinity, massKg, thrustNewtons, 0.0) });
+        return SuicideBurn(body, elements, nowUt, spot, new[] { new BurnSegment(double.PositiveInfinity, massKg, thrustNewtons, 0.0) }, margins);
     }
 
     /// <summary>One stage of the burn to fly (plan 980): how long it burns, the craft's mass when it lights, its thrust and mass flow. The next segment's mass already has the separated stage taken off.</summary>
@@ -209,10 +220,13 @@ public static class LandingPrediction
     /// (the mass falling by the flow), then the next stage's, so a craft whose present stage cannot stop it alone starts the burn early enough for the whole sequence to. After the last segment
     /// there is no thrust. Insufficient only when no stage can out-push the gravity at the spot. Null for no segments.
     /// </summary>
-    public static SuicideBurnTiming? SuicideBurn(BodyRecord body, OrbitalElements elements, double nowUt, LandingSpot spot, IReadOnlyList<BurnSegment> segments)
+    public static SuicideBurnTiming? SuicideBurn(BodyRecord body, OrbitalElements elements, double nowUt, LandingSpot spot, IReadOnlyList<BurnSegment> segments, LandingMargins? margins = null)
     {
         if (segments.Count == 0 || body.Mu <= 0 || spot.UniversalTime <= nowUt)
             return null;
+        var m = margins ?? LandingMargins.Bare;
+        var reaction = double.IsFinite(m.ReactionSeconds) ? System.Math.Max(0.0, m.ReactionSeconds) : 0.0;
+        var spoolRate = m.SpoolRatePerSecond is { } sr && double.IsFinite(sr) && sr > 0 ? sr : (double?)null;
         var first = segments[0];
         if (first.ThrustNewtons <= 0 || first.MassKg <= 0)
             return null;
@@ -227,7 +241,17 @@ public static class LandingPrediction
         if (best <= surfaceGravity)
             return new SuicideBurnTiming(0.0, Late: true, Insufficient: true, spot.ImpactSpeed, best - surfaceGravity);
 
-        double AccelerationAt(double burnSeconds)
+        // Seconds since the cue: nothing for the reaction time, then the stages' thrust, rising along the engines' spool lag.
+        double AccelerationAt(double sinceCue)
+        {
+            var burnSeconds = sinceCue - reaction;
+            if (burnSeconds < 0.0)
+                return 0.0;
+            var ramp = spoolRate is { } rate ? 1.0 - System.Math.Exp(-rate * burnSeconds) : 1.0;
+            return ramp * StageAcceleration(burnSeconds);
+        }
+
+        double StageAcceleration(double burnSeconds)
         {
             var start = 0.0;
             foreach (var segment in segments)
@@ -245,7 +269,7 @@ public static class LandingPrediction
 
         // Margin left over the ground by a burn started at each time (decreasing as the start gets later).
         double Margin(double startUt) => BurnEndHeight(body, elements, startUt, spot, AccelerationAt) - spot.ContactRadius;
-        var needed = StopMarginMetres;
+        var needed = double.IsFinite(m.StopMarginMetres) ? System.Math.Max(0.0, m.StopMarginMetres) : StopMarginMetres;
         var above = nowUt;
         // Plan 1423: a craft that is still climbing has no burn to start yet; the burn belongs to the descent after the top of the path (the spot is on that branch). Braking
         // against an upward velocity now would only push it down, so "late" there is no verdict: the search starts at the top, and nothing is shown if even that is late.

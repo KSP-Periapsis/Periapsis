@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Sim.Bodies;
+using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Vessel;
@@ -25,6 +26,55 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Plan 435: true while a manoeuvre handle is held (the panel sets it); the planned-orbit searches wait for the release.</summary>
     public bool ManoeuvreDragActive { get; set; }
+
+    private double _landingStopMarginMetres = Periapsis.Data.Settings.LandingAidSettings.DefaultStopMarginMetres;
+    private double _landingReactionSeconds = Periapsis.Data.Settings.LandingAidSettings.DefaultReactionSeconds;
+
+    /// <summary>Plan 1551: the suicide-burn cue's margins (settings <c>Landing.StopMarginMetres</c>, <c>Landing.ReactionSeconds</c>); the engines' spool-up is read off the engines. Sanitised like the settings.</summary>
+    public void SetLandingMargins(double stopMarginMetres, double reactionSeconds)
+    {
+        var margins = Periapsis.Data.Settings.LandingAidSettings.Of(stopMarginMetres, reactionSeconds);
+        _landingStopMarginMetres = margins.StopMarginMetres;
+        _landingReactionSeconds = margins.ReactionSeconds;
+        _landingAidsStamp = 0; // recompute at once
+    }
+
+    /// <summary>
+    /// Plan 1551: the rate (1/s) of the first-order lag with which the lit engines' output follows a throttle that goes up, as one engine with the same thrust-weighted spool time
+    /// (an engine without the key is instant); null when none of them spools.
+    /// </summary>
+    private double? ActiveSpoolUpRate()
+    {
+        if (_partCatalogueByName is null || World.Vessels.Count <= PrimaryVesselIndex)
+            return null;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.AssemblyParts is not { Count: > 0 } parts || entry.ActivatedPartIds is not { Count: > 0 } activated)
+            return null;
+        double weightSum = 0, timeSum = 0;
+        foreach (var part in parts)
+        {
+            if (part.PartName is null || !activated.Contains(part.PartInstanceId)
+                || !_partCatalogueByName.TryGetValue(part.PartName, out var def)
+                || !DemoEngineModule.TryParseStockEngine(def, ActiveEngines.IsSecondary(entry.EngineModes, part.PartInstanceId), out var spec) || spec is null)
+                continue;
+            var limit = entry.ThrustLimits is { } limits && limits.TryGetValue(part.PartInstanceId, out var l) ? System.Math.Clamp(l, 0.0, 1.0) : 1.0;
+            var weight = spec.MaxThrustNewtons * limit;
+            if (weight <= 0)
+                continue;
+            weightSum += weight;
+            if (spec.AccelerationRate is { } rate && rate > 0 && double.IsFinite(rate))
+                timeSum += weight / rate;
+        }
+        return weightSum > 0 && timeSum > 1e-9 ? weightSum / timeSum : null;
+    }
+
+    /// <summary>Plan 1551: the cue as it reads at <paramref name="nowUt"/>: the countdown computed at <paramref name="computedUt"/> runs down with the clock (the aids are recomputed only every few tenths of a second, and the path up to the burn is ballistic).</summary>
+    public static SuicideBurnTiming? AgedBurn(SuicideBurnTiming? burn, double computedUt, double nowUt)
+    {
+        if (burn is not { } b || b.Late || b.Insufficient || nowUt <= computedUt)
+            return burn;
+        return b with { SecondsUntilStart = System.Math.Max(0.0, b.SecondsUntilStart - (nowUt - computedUt)) };
+    }
 
     private LandingAidsState _landingAids = LandingAidsState.None;
     private long _landingAidsStamp;
@@ -159,9 +209,10 @@ public sealed partial class DemoFreePlaySession
                 // Plan 980: the burn runs through the stage sequence (the delta-v readout's rows: mass at ignition, flow and exhaust velocity of each stage, the separated mass already off the next one);
                 // the first stage keeps the thrust here and now. Without rows it is the present stage at the present mass.
                 var segments = BurnSegmentsFromAnalysis(_flightAnalysisCache, thrust, inventory.TotalMassKg);
+                var margins = new LandingPrediction.LandingMargins(_landingStopMarginMetres, _landingReactionSeconds, ActiveSpoolUpRate()); // plan 1551
                 burn = segments.Count > 0
-                    ? LandingPrediction.SuicideBurn(body, elements, ut, spotNow, segments)
-                    : LandingPrediction.SuicideBurn(body, elements, ut, spotNow, thrust, inventory.TotalMassKg);
+                    ? LandingPrediction.SuicideBurn(body, elements, ut, spotNow, segments, margins)
+                    : LandingPrediction.SuicideBurn(body, elements, ut, spotNow, thrust, inventory.TotalMassKg, margins);
             }
         }
         return new LandingAidsState(current, nodes, burn, ut);

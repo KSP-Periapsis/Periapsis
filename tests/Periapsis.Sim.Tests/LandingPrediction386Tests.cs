@@ -260,6 +260,23 @@ public sealed class LandingPrediction386Tests
         Assert.True(strong.SecondsUntilStart > weak.SecondsUntilStart + 1.0, $"{strong.SecondsUntilStart:F1} against {weak.SecondsUntilStart:F1}");
     }
 
+    /// <summary>Plan 1551: each margin moves the start earlier (a higher stop, a slower thrust rise, a reaction time), and never later.</summary>
+    [Fact]
+    public void Each_margin_starts_the_burn_earlier()
+    {
+        var (body, vessel, spot) = FallFixture();
+        double Start(LandingPrediction.LandingMargins? m) => LandingPrediction.SuicideBurn(body, vessel.Elements, 0.0, spot, 60_000.0, 5000.0, m)!.Value.SecondsUntilStart;
+        var bare = Start(null);
+        Assert.Equal(bare, Start(LandingPrediction.LandingMargins.Bare), 6);
+        var higher = Start(new LandingPrediction.LandingMargins(40.0, 0.0, null));
+        var slower = Start(new LandingPrediction.LandingMargins(LandingPrediction.StopMarginMetres, 0.0, 1.0));
+        var reacting = Start(new LandingPrediction.LandingMargins(LandingPrediction.StopMarginMetres, 1.5, null));
+        _out.WriteLine($"bare {bare:F2} s, 40 m margin {higher:F2} s, spool 1/s {slower:F2} s, reaction 1.5 s {reacting:F2} s");
+        Assert.True(higher < bare - 0.005, "a higher stop starts earlier (the fixture falls fast: 35 m more is a few hundredths of a second)");
+        Assert.True(slower < bare - 0.3, "a thrust that rises slowly starts earlier");
+        Assert.True(reacting < bare - 1.0, "a reaction time starts earlier");
+    }
+
     // ---- plan 980: a burn that takes more than one stage ----
 
     // A lander whose first stage (14.4 m/s squared, 10 s) cannot stop it alone: the second stage (an upper stage with less thrust, 12.5 m/s squared at its ignition mass) finishes the job.

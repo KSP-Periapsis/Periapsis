@@ -120,6 +120,37 @@ public class PhysicsSettingsTests
         }
     }
 
+    /// <summary>Plan 1551: the suicide-burn cue's margins round-trip, are not written at their defaults, and a bad value reads as the default or a clamp.</summary>
+    [Fact]
+    public void The_landing_margins_round_trip_and_sanitise()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-landing-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, "settings.json");
+            var file = GameSettingsFile.Default.WithPhysics(PhysicsSettings.Of(100.0, 15.0)).WithLanding(LandingAidSettings.Of(25.0, 1.5));
+            GameSettingsStore.Save(file, path);
+            var back = GameSettingsStore.Load(path);
+            Assert.Equal(25.0, back.Landing!.StopMarginMetres, 1e-9);
+            Assert.Equal(1.5, back.Landing!.ReactionSeconds, 1e-9);
+            Assert.Equal(100.0, back.Physics!.TickHighHz, 1e-9);
+            GameSettingsStore.Save(back.WithUi(new UiSettings { UiScale = 1.5 }), path);
+            Assert.Equal(25.0, GameSettingsStore.Load(path).Landing!.StopMarginMetres, 1e-9);
+            GameSettingsStore.Save(back.WithLanding(LandingAidSettings.Of(LandingAidSettings.DefaultStopMarginMetres, LandingAidSettings.DefaultReactionSeconds)), path);
+            Assert.DoesNotContain("StopMarginMetres", File.ReadAllText(path), StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(LandingAidSettings.DefaultStopMarginMetres, GameSettingsStore.Load(path).Landing!.StopMarginMetres, 1e-9);
+            File.WriteAllText(path, "{\"Landing\":{\"StopMarginMetres\":-3,\"ReactionSeconds\":9000}}");
+            var bad = GameSettingsStore.Load(path).Landing!;
+            Assert.Equal(LandingAidSettings.DefaultStopMarginMetres, bad.StopMarginMetres, 1e-9);
+            Assert.Equal(LandingAidSettings.MaxReactionSeconds, bad.ReactionSeconds, 1e-9);
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     [Fact]
     public void A_bad_value_in_the_file_reads_as_the_default_or_a_clamp_and_low_stays_under_high()
     {

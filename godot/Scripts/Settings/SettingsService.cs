@@ -174,6 +174,9 @@ public sealed class SettingsService
     public void SetSound(double master, double effects, double ui, double music) =>
         Update(file => file.WithSound(new SoundSettings { Master = master, Effects = effects, Ui = ui, Music = music }));
 
+    /// <summary>Plan 1551: the suicide-burn cue's margins (the defaults when the player never set any). Read once when a flight starts; set by hand in the settings file's <c>Landing</c> section.</summary>
+    public LandingAidSettings Landing => Current.Landing ?? LandingAidSettings.Of(LandingAidSettings.DefaultStopMarginMetres, LandingAidSettings.DefaultReactionSeconds);
+
     /// <summary>Plan 1494: the high physics tick rate in Hz (30 when the player never set one). Read once when a flight starts.</summary>
     public double PhysicsTickHighHz => Current.Physics?.TickHighHz ?? PhysicsSettings.DefaultTickHighHz;
 

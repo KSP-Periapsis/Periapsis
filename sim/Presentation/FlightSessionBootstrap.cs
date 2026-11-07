@@ -256,6 +256,7 @@ public static class FlightSessionBootstrap
             partModels: data.PartModels);
 
         session.SetPhysicsRates(request.PhysicsTickHighHz, request.PhysicsTickLowHz); // plans 1485, 1494
+        session.SetLandingMargins(request.LandingStopMarginMetres, request.LandingReactionSeconds); // plan 1551
         Lap("localization, session");
         // Plan 210: which biome a point is in, over the maps built at load beside the elevation sampler.
         var biomes = elevation?.Biomes;
@@ -502,6 +503,12 @@ public sealed class FlightSessionRequest
 
     /// <summary>Plan 1494: the low physics rate, Hz (the settings file's <c>Physics.TickLowHz</c>, or <c>-physics-hz-low</c>, <c>-physics-hz</c>); the session keeps it at or below the high one. Equal to the high rate: a fixed rate.</summary>
     public double PhysicsTickLowHz { get; set; } = Periapsis.Sim.Time.PhysicsTick.DefaultLowHz;
+
+    /// <summary>Plan 1551: the suicide-burn cue's stop height, m (the settings file's <c>Landing.StopMarginMetres</c>).</summary>
+    public double LandingStopMarginMetres { get; set; } = Periapsis.Data.Settings.LandingAidSettings.DefaultStopMarginMetres;
+
+    /// <summary>Plan 1551: the reaction time the suicide-burn cue allows for, s (the settings file's <c>Landing.ReactionSeconds</c>).</summary>
+    public double LandingReactionSeconds { get; set; } = Periapsis.Data.Settings.LandingAidSettings.DefaultReactionSeconds;
 
     /// <summary>Spawn parked on the launch pad instead of in a circular orbit.</summary>
     public bool SpawnOnPad { get; set; }

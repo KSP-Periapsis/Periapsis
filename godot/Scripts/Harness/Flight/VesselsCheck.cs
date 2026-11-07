@@ -495,6 +495,14 @@ public sealed partial class VesselsCheck
 
     // ---- report ----------------------------------------------------------------------------------------------------------------
 
+    private static int CountNamed(Node node, string name)
+    {
+        var n = node.Name == name ? 1 : 0;
+        foreach (var child in node.GetChildren())
+            n += CountNamed(child, name);
+        return n;
+    }
+
     private bool Crash()
     {
         if (!Session.TryPrimaryPhys(out var phys, out var body))
@@ -567,7 +575,11 @@ public sealed partial class VesselsCheck
             ["closed"] = _boot.OpenFlightReportWindow is null,
             ["utAdvancedAfterSeconds"] = Round(Session.UniversalTime - utClosed, 3),
             ["serialStill"] = Session.FlightEndSerial,
-        }, _boot.OpenFlightReportWindow is null && Session.UniversalTime - utClosed > 0.1 && Session.FlightEndSerial == 1);
+            // Plan 1551: nothing of the destroyed craft is left drawn as a stand-in (the probe column of a craft without parts).
+            ["probeStandIns"] = CountNamed(_boot.GetTree().Root, "probe"),
+            ["primaryParts"] = Session.World.Vessels[0].AssemblyParts?.Count ?? 0,
+            ["primaryDrawnRootChildren"] = _boot.ControlledRoot?.GetChildCount() ?? -1,
+        }, _boot.OpenFlightReportWindow is null && Session.UniversalTime - utClosed > 0.1 && Session.FlightEndSerial == 1 && CountNamed(_boot.GetTree().Root, "probe") == 0);
 
         // A second flight end opens the report again; Revert to pad launches the craft again at the pad.
         var revertsBefore = _boot.RevertCount;

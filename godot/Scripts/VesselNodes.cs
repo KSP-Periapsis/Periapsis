@@ -83,6 +83,9 @@ public sealed class VesselNodes
     private ulong _plumeUsec;
     private readonly Dictionary<string, ModelExtract> _modelExtracts;
     private const string ProbeLayout = "probe";
+
+    /// <summary>Plan 1551: the layout of a craft that had parts and lost every one (destroyed): nothing is drawn, not even the probe stand-in.</summary>
+    private const string DestroyedLayout = "destroyed";
     private string? _layout;
     private bool _rebuiltPending;
     private readonly HandoverStore _handover;
@@ -203,7 +206,7 @@ public sealed class VesselNodes
     {
         var oldParts = _layoutParts;
         var oldCount = _partNodes.Count;
-        if (oldParts is null || _layout is null || _layout == ProbeLayout || _figureParts.Count > 0 || parts.Count == 0 || parts.Count >= oldCount
+        if (oldParts is null || _layout is null || _layout == ProbeLayout || _layout == DestroyedLayout || _figureParts.Count > 0 || parts.Count == 0 || parts.Count >= oldCount
             || oldParts.Count != oldCount || _partIds.Count != oldCount || _lights.Count != oldCount || _plumes.Count != oldCount || _flagPaints.Count != oldCount
             || _definitions.Count != oldCount || _deploys.Count != oldCount || _chutes.Count != oldCount || _linked.Count != oldCount || _heat.Count != oldCount
             || _glows.Count != oldCount || _fairings.Count != oldCount || _partPoses.Count != oldCount || _clamps.Count != oldCount)
@@ -314,7 +317,7 @@ public sealed class VesselNodes
 
     private void StashOutgoing()
     {
-        if (_layout is null || _layout == ProbeLayout || _partNodes.Count == 0)
+        if (_layout is null || _layout == ProbeLayout || _layout == DestroyedLayout || _partNodes.Count == 0)
             return;
         if (_handover.Items.Remove(_layout, out var older))
             FreeStash(older);
@@ -1017,8 +1020,17 @@ public sealed class VesselNodes
         SwapCrewFigure();
         if (vessel.Parts is not { Count: > 0 } parts)
         {
+            // Plan 1551: a craft that had parts and has none now is destroyed; the stand-in column would stay on the ground as a coloured square after the crash report's Continue.
+            if (_layout is not null && _layout != ProbeLayout && _layout != DestroyedLayout)
+            {
+                ClearChildren();
+                _layout = DestroyedLayout;
+                _layoutKey = null;
+                _layoutParts = null;
+                LowestPointMetres = 0.0;
+            }
             // Probe fallback (no assembly): a stand-in column along the nose axis, as the Unity head draws it.
-            if (_layout != ProbeLayout)
+            if (_layout != ProbeLayout && _layout != DestroyedLayout)
             {
                 ClearChildren();
                 var column = new MeshInstance3D

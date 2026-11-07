@@ -96,6 +96,7 @@ public static class GameSettingsStore
                 Ui = ToModel(dto.Ui),
                 Sound = ToModel(dto.Sound),
                 Physics = ToModel(dto.Physics),
+                Landing = ToModel(dto.Landing),
                 Heads = ToModel(dto.Heads),
                 UnknownKeys = ToUnknownKeys(dto.Unknown),
             };
@@ -143,6 +144,7 @@ public static class GameSettingsStore
             Ui = ToDto(settings.Ui),
             Sound = ToDto(settings.Sound),
             Physics = ToDto(settings.Physics),
+            Landing = ToDto(settings.Landing),
             Heads = ToDto(settings.Heads),
             Unknown = ToUnknownDto(settings.UnknownKeys),
         };
@@ -295,6 +297,24 @@ public static class GameSettingsStore
         };
     }
 
+    private static LandingAidSettings? ToModel(LandingDto? dto)
+    {
+        if (dto is null)
+            return null;
+        return LandingAidSettings.Of(dto.StopMarginMetres ?? LandingAidSettings.DefaultStopMarginMetres, dto.ReactionSeconds ?? LandingAidSettings.DefaultReactionSeconds);
+    }
+
+    private static LandingDto? ToDto(LandingAidSettings? model)
+    {
+        if (model is null)
+            return null;
+        return new LandingDto
+        {
+            StopMarginMetres = Math.Abs(model.StopMarginMetres - LandingAidSettings.DefaultStopMarginMetres) < 1e-9 ? null : model.StopMarginMetres,
+            ReactionSeconds = Math.Abs(model.ReactionSeconds - LandingAidSettings.DefaultReactionSeconds) < 1e-9 ? null : model.ReactionSeconds,
+        };
+    }
+
     private static SoundSettings? ToModel(SoundDto? dto)
     {
         if (dto is null)
@@ -405,6 +425,7 @@ public static class GameSettingsStore
         public UiDto? Ui { get; set; }
         public SoundDto? Sound { get; set; }
         public PhysicsDto? Physics { get; set; }
+        public LandingDto? Landing { get; set; }
         public Dictionary<string, Dictionary<string, string>?>? Heads { get; set; }
 
         /// <summary>Every top-level key this build has no property for (plan 273): carried across a save as it was read.</summary>
@@ -448,6 +469,15 @@ public static class GameSettingsStore
 
         /// <summary>Null when the file has no key (the default rate).</summary>
         public double? TickLowHz { get; set; }
+    }
+
+    private sealed class LandingDto
+    {
+        /// <summary>Null when the file has no key (the default margin).</summary>
+        public double? StopMarginMetres { get; set; }
+
+        /// <summary>Null when the file has no key (the default reaction time).</summary>
+        public double? ReactionSeconds { get; set; }
     }
 
     private sealed class SoundDto

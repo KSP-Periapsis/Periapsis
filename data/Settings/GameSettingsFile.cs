@@ -41,6 +41,9 @@ public sealed class GameSettingsFile
     /// <summary>Physics preferences (plan 1485: the tick rate), or null when the player has never chosen one.</summary>
     public PhysicsSettings? Physics { get; init; }
 
+    /// <summary>Landing-aid margins (plan 1551: the suicide-burn cue's stop height and reaction time), or null when the player has never chosen any.</summary>
+    public LandingAidSettings? Landing { get; init; }
+
     /// <summary>
     /// The settings each presentation head keeps for itself, by head name (<see cref="GodotGraphicsSettings.HeadName"/>), or null when no head has stored any.
     /// </summary>
@@ -64,31 +67,34 @@ public sealed class GameSettingsFile
     /// own category would silently erase whatever the other categories had stored — a player changing
     /// their resolution would lose every keybinding. Always go through these.
     /// </remarks>
-    public GameSettingsFile WithGraphics(GraphicsSettings? graphics) => Copy(graphics, Controls, Ui, Sound, Physics, Heads);
+    public GameSettingsFile WithGraphics(GraphicsSettings? graphics) => Copy(graphics, Controls, Ui, Sound, Physics, Heads, Landing);
 
     /// <summary>
     /// A copy of this file with the controls category replaced, carrying every other category across.
     /// See <see cref="WithGraphics"/> for why the carry-across matters.
     /// </summary>
-    public GameSettingsFile WithControls(ControlsSettings? controls) => Copy(Graphics, controls, Ui, Sound, Physics, Heads);
+    public GameSettingsFile WithControls(ControlsSettings? controls) => Copy(Graphics, controls, Ui, Sound, Physics, Heads, Landing);
 
     /// <summary>
     /// A copy of this file with the UI category replaced, carrying every other category across.
     /// See <see cref="WithGraphics"/> for why the carry-across matters.
     /// </summary>
-    public GameSettingsFile WithUi(UiSettings? ui) => Copy(Graphics, Controls, ui, Sound, Physics, Heads);
+    public GameSettingsFile WithUi(UiSettings? ui) => Copy(Graphics, Controls, ui, Sound, Physics, Heads, Landing);
 
     /// <summary>
     /// A copy of this file with the sound category replaced, carrying every other category across.
     /// See <see cref="WithGraphics"/> for why the carry-across matters.
     /// </summary>
-    public GameSettingsFile WithSound(SoundSettings? sound) => Copy(Graphics, Controls, Ui, sound, Physics, Heads);
+    public GameSettingsFile WithSound(SoundSettings? sound) => Copy(Graphics, Controls, Ui, sound, Physics, Heads, Landing);
 
     /// <summary>
     /// A copy of this file with the physics category replaced (plan 1485), carrying every other category across.
     /// See <see cref="WithGraphics"/> for why the carry-across matters.
     /// </summary>
-    public GameSettingsFile WithPhysics(PhysicsSettings? physics) => Copy(Graphics, Controls, Ui, Sound, physics, Heads);
+    public GameSettingsFile WithPhysics(PhysicsSettings? physics) => Copy(Graphics, Controls, Ui, Sound, physics, Heads, Landing);
+
+    /// <summary>A copy of this file with the landing-aid category replaced (plan 1551), carrying every other category across.</summary>
+    public GameSettingsFile WithLanding(LandingAidSettings? landing) => Copy(Graphics, Controls, Ui, Sound, Physics, Heads, landing);
 
     /// <summary>
     /// A copy of this file with one head's section replaced (null or empty removes it), carrying every other category and every other head's section across.
@@ -101,7 +107,7 @@ public sealed class GameSettingsFile
             heads.Remove(headName.Trim());
         else
             heads[headName.Trim()] = settings;
-        return Copy(Graphics, Controls, Ui, Sound, Physics, heads.Count == 0 ? null : heads);
+        return Copy(Graphics, Controls, Ui, Sound, Physics, heads.Count == 0 ? null : heads, Landing);
     }
 
     /// <summary>One head's section, or null when it has none.</summary>
@@ -109,8 +115,9 @@ public sealed class GameSettingsFile
         Heads is not null && Heads.TryGetValue(headName, out var section) ? section : null;
 
     private GameSettingsFile Copy(
-        GraphicsSettings? graphics, ControlsSettings? controls, UiSettings? ui, SoundSettings? sound, PhysicsSettings? physics, IReadOnlyDictionary<string, HeadSettings>? heads) => new()
+        GraphicsSettings? graphics, ControlsSettings? controls, UiSettings? ui, SoundSettings? sound, PhysicsSettings? physics, IReadOnlyDictionary<string, HeadSettings>? heads, LandingAidSettings? landing) => new()
     {
+        Landing = landing,
         SchemaVersion = SchemaVersion,
         Graphics = graphics,
         Controls = controls,

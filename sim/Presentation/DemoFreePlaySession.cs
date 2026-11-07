@@ -2739,7 +2739,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             LatitudeDegrees = coordLat,
             LongitudeDegrees = coordLon,
             AboveTerrainMetres = aboveTerrain,
-            SuicideBurn = landingAids.Burn,
+            SuicideBurn = AgedBurn(landingAids.Burn, landingAids.UniversalTime, UniversalTime), // plan 1551: the countdown runs with the clock between recomputations
             LandingSeconds = landingAids.Burn is not null && landingAids.Current is { } landingSpot ? landingSpot.UniversalTime - UniversalTime : null,
             SeaLevelAltitudeMetres = aslM,
             SurfaceSpeedMetresPerSecond = surfaceSpeed,

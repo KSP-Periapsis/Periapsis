@@ -687,6 +687,8 @@ public partial class Boot : Node3D
                 // -physics-hz-low one each, for one run; else the settings file.
                 PhysicsTickHighHz = ReadHz(args, "-physics-hz-high") ?? ReadHz(args, "-physics-hz") ?? SettingsOrOpen().PhysicsTickHighHz,
                 PhysicsTickLowHz = ReadHz(args, "-physics-hz-low") ?? ReadHz(args, "-physics-hz") ?? SettingsOrOpen().PhysicsTickLowHz,
+                LandingStopMarginMetres = SettingsOrOpen().Landing.StopMarginMetres, // plan 1551: the suicide-burn cue's margins
+                LandingReactionSeconds = SettingsOrOpen().Landing.ReactionSeconds,
                 CraftPath = craft,
                 RequestRunway = site == "runway" && !spaceCentre,
                 RunwayMarkers = site == "runway" && !spaceCentre ? EarlyRunwayMarkers(roots.InstallRoot) : null,
