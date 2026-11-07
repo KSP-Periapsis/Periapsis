@@ -133,6 +133,36 @@ public class NavballTextureGeneratorTests
     }
 }
 
+/// <summary>Plan 1527: the glyph distance field the ball's shader reads for its numbers.</summary>
+public class NavballGlyphFieldTests
+{
+    [Fact]
+    public void Field_has_one_cell_per_character_and_is_deterministic()
+    {
+        var (a, w, h) = NavballTextureGenerator.GenerateGlyphField();
+        var (b, _, _) = NavballTextureGenerator.GenerateGlyphField();
+        Assert.Equal(NavballTextureGenerator.GlyphChars.Length * NavballTextureGenerator.GlyphCellWidth, w);
+        Assert.Equal(NavballTextureGenerator.GlyphCellHeight, h);
+        Assert.Equal(w * h, a.Length);
+        Assert.Equal(a, b);
+    }
+
+    [Fact]
+    public void Stroke_is_inside_the_edge_value_and_the_margin_is_outside()
+    {
+        var (data, w, _) = NavballTextureGenerator.GenerateGlyphField();
+        // Glyph unit to texel: 40 per unit, the margin 0.4 unit. '1' has a vertical stroke at x = 0.6 from y 0 to 2: its middle is inside (above 0.5), the cell's corner is outside (0).
+        var one = NavballTextureGenerator.GlyphChars.IndexOf('1');
+        var x = one * NavballTextureGenerator.GlyphCellWidth + (int)((0.6 + 0.4) * 40.0);
+        var y = (int)((1.0 + 0.4) * 40.0);
+        Assert.True(data[y * w + x] > 160, $"stroke centre value {data[y * w + x]}");
+        Assert.Equal(0, data[0 * w + one * NavballTextureGenerator.GlyphCellWidth]);
+        // The edge of the stroke (0.6 + the half width) reads the edge value, about half.
+        var edgeX = one * NavballTextureGenerator.GlyphCellWidth + (int)((0.6 + NavballTextureGenerator.GlyphStrokeHalfUnits + 0.4) * 40.0);
+        Assert.InRange((int)data[y * w + edgeX], 100, 156);
+    }
+}
+
 public class NavballNorthLineTests
 {
     [Fact]

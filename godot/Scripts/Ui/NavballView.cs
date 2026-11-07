@@ -34,7 +34,7 @@ public sealed partial class NavballView : Control
     private float _pixelScale = 1f;
     private bool _sharp;
     private readonly Camera3D _camera;
-    private readonly Node3D _ball;
+    private readonly MeshInstance3D _ball;
     private readonly Dictionary<NavballSymbols.Symbol, Sprite3D> _markers = new();
     private readonly Control _overlay;
     private readonly Label _headingLabel;
@@ -90,14 +90,13 @@ public sealed partial class NavballView : Control
         _camera = new Camera3D { Projection = Camera3D.ProjectionType.Orthogonal, Size = CameraSize, Position = new Vector3(0, 0, 5), Near = 0.1f, Far = 20f };
         _viewport.AddChild(_camera);
         _material = BallMaterial(assets.Albedo);
-        _ball = new MeshInstance3D { Mesh = assets.BallMesh, MaterialOverride = _material, Name = "NavSphere" };
-        _viewport.AddChild(_ball);
+        _ball = new MeshInstance3D { Mesh = assets.BallMesh, MaterialOverride = _material, Name = "NavSphere" };        _viewport.AddChild(_ball);
         foreach (var symbol in Enum.GetValues<NavballSymbols.Symbol>())
         {
             var sprite = new Sprite3D
             {
                 Texture = NavballSymbols.Get(symbol), Shaded = false, DoubleSided = true,
-                PixelSize = UiTheme.MarkerSize * BallRadius / 48f, TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps,
+                PixelSize = UiTheme.MarkerSize * BallRadius / (NavballSymbols.TextureSize * 0.5f), TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
                 Name = symbol.ToString(), Visible = false,
             };
             _markers[symbol] = sprite;
@@ -286,7 +285,9 @@ public sealed partial class NavballView : Control
     public Vector3 BallLocalUnderReticle() => (_ball.Basis.Inverse() * Vector3.Back).Normalized();
 
     /// <summary>True when the ball currently shows the generated map (the harness asks).</summary>
-    public bool ShowsSharpMap => _assets.Sharp.TryGetTexture() is { } sharp && ReferenceEquals(_material.AlbedoTexture, sharp);
+    public bool ShowsSharpMap => _sharpMaterial is not null && ReferenceEquals(_ball.MaterialOverride, _sharpMaterial);
+
+    private ShaderMaterial? _sharpMaterial;
 
     private void PollSharpMap()
     {
@@ -294,13 +295,20 @@ public sealed partial class NavballView : Control
             ApplyMap();
     }
 
+    /// <summary>Plan 1527: the sharp ball is the procedural shader (once the glyph field is ready), the original is the install's map on the plain material.</summary>
     private void ApplyMap()
     {
-        Texture2D? wanted = _sharp ? _assets.Sharp.TryGetTexture() : null;
-        wanted ??= _assets.Albedo;
-        if (wanted is not null && !ReferenceEquals(_material.AlbedoTexture, wanted))
+        Material wanted = _material;
+        if (_sharp)
         {
-            _material.AlbedoTexture = wanted;
+            if (_sharpMaterial is null && _assets.Sharp.TryGetTexture() is { } glyphs)
+                _sharpMaterial = NavballShader.CreateMaterial(glyphs, _assets.Sharp.Palette);
+            if (_sharpMaterial is not null)
+                wanted = _sharpMaterial;
+        }
+        if (!ReferenceEquals(_ball.MaterialOverride, wanted))
+        {
+            _ball.MaterialOverride = wanted;
             _ballForce = true;
         }
     }

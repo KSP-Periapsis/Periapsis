@@ -19,9 +19,15 @@ public static class NavballSymbols
         Prograde, Retrograde, Normal, AntiNormal, RadialOut, RadialIn, Target, AntiTarget, Manoeuvre,
     }
 
-    private const int TexSize = 96;
-    private const float Radius = 34f;
-    private const float Stroke = 11f;
+    // Plan 1527: drawn at twice the old 96 px (the shapes keep their proportions), so a symbol shown at any ball size or UI scale is made from the mip level
+    // nearest its size and edges stay crisp instead of being averaged from the 96 px picture.
+    private const int Scale = 2;
+    private const int TexSize = 96 * Scale;
+    private const float Radius = 34f * Scale;
+    private const float Stroke = 11f * Scale;
+
+    /// <summary>The symbol textures' side in pixels (the ball's sprites size themselves from it).</summary>
+    public const int TextureSize = TexSize;
     private static readonly ImageTexture?[] Cache = new ImageTexture?[9];
 
     /// <summary>The glyph, built once and cached.</summary>

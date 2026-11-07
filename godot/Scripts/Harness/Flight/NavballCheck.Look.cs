@@ -143,7 +143,7 @@ public sealed partial class NavballCheck
         {
             ["style"] = navball.Sharp ? "sharp" : "original",
             ["showsSharpMap"] = navball.ShowsSharpMap,
-            ["mapWidth"] = navball.Sharp ? NavballTextureGenerator.DefaultWidth : null,
+            ["shader"] = navball.Sharp && navball.ShowsSharpMap ? "procedural" : "install map",
             ["mapGenerateMilliseconds"] = Math.Round(navball.SharpGenerateMilliseconds, 1),
             ["ballViewportPixels"] = new[] { screenPixels.X, screenPixels.Y },
             ["ballDiameterOnScreenPixels"] = Math.Round(onScreenDiameter, 1),

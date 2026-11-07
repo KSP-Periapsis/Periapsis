@@ -71,6 +71,70 @@ public static class NavballTextureGenerator
         return canvas.Pixels;
     }
 
+    // ---------------------------------------------------------------- plan 1527: glyph distance field for the ball's shader
+
+    /// <summary>The characters of the glyph field, in cell order (the ball shader's character indices are positions in this string).</summary>
+    public const string GlyphChars = "0123456789NESW";
+
+    /// <summary>One glyph cell in the field, texels. A glyph unit (the stroke font's x 0..1, y 0..2) is 40 texels; the cell holds 0.4 unit of margin on every side.</summary>
+    public const int GlyphCellWidth = 72, GlyphCellHeight = 112;
+
+    /// <summary>Margin around a glyph in a cell, glyph units.</summary>
+    public const double GlyphMarginUnits = 0.4;
+
+    /// <summary>The field stores the signed distance to the stroke's edge over +-this many glyph units (0.5 at the edge, 1 inside, 0 outside).</summary>
+    public const double GlyphFieldRangeUnits = 0.35;
+
+    /// <summary>The stroke's half width in glyph units (the map text's half width in degrees over the degrees one unit spans).</summary>
+    public const double GlyphStrokeHalfUnits = TextStrokeHalfDegrees / (TextHeightDegrees * 0.5);
+
+    /// <summary>
+    /// Plan 1527: the stroke font as a signed distance field, one cell per <see cref="GlyphChars"/> entry laid left to right, 8 bits a texel (row 0 is the top of
+    /// the glyphs). The ball's shader reads it at any size and draws the numbers sharp by the field's value and the screen derivatives; nothing of a picture
+    /// at one fixed size is sampled. Pure arithmetic, a few milliseconds.
+    /// </summary>
+    public static (byte[] Data, int Width, int Height) GenerateGlyphField()
+    {
+        var width = GlyphChars.Length * GlyphCellWidth;
+        var height = GlyphCellHeight;
+        var data = new byte[width * height];
+        var perUnitX = GlyphCellWidth / (2.0 * GlyphMarginUnits + 1.0);
+        var perUnitY = GlyphCellHeight / (2.0 * GlyphMarginUnits + 2.0);
+        for (var c = 0; c < GlyphChars.Length; c++)
+        {
+            var strokes = Glyphs[GlyphChars[c]];
+            for (var y = 0; y < GlyphCellHeight; y++)
+            {
+                var gy = (y + 0.5) / perUnitY - GlyphMarginUnits;
+                for (var x = 0; x < GlyphCellWidth; x++)
+                {
+                    var gx = (x + 0.5) / perUnitX - GlyphMarginUnits;
+                    var best = double.MaxValue;
+                    foreach (var stroke in strokes)
+                    {
+                        for (var k = 0; k + 1 < stroke.Length; k++)
+                            best = Math.Min(best, SegmentDistance(gx, gy, stroke[k], stroke[k + 1]));
+                    }
+                    var d = best - GlyphStrokeHalfUnits;
+                    var v = Math.Clamp(0.5 - d / (2.0 * GlyphFieldRangeUnits), 0.0, 1.0);
+                    data[y * width + c * GlyphCellWidth + x] = (byte)(v * 255.0 + 0.5);
+                }
+            }
+        }
+        return (data, width, height);
+    }
+
+    private static double SegmentDistance(double px, double py, (double X, double Y) a, (double X, double Y) b)
+    {
+        var dx = b.X - a.X;
+        var dy = b.Y - a.Y;
+        var len2 = dx * dx + dy * dy;
+        var t = len2 < 1e-12 ? 0.0 : Math.Clamp(((px - a.X) * dx + (py - a.Y) * dy) / len2, 0.0, 1.0);
+        var ex = px - a.X - t * dx;
+        var ey = py - a.Y - t * dy;
+        return Math.Sqrt(ex * ex + ey * ey);
+    }
+
     // Geometry in degrees; one degree is Width/360 texels along u and Height/180 along v (equal for a 2:1 map).
     private const double HorizonHalfWidthDegrees = 0.55;
     private const double PitchLineHalfWidthDegrees = 0.3;
