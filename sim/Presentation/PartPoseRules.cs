@@ -101,7 +101,7 @@ public static class PartPoseRules
         var travel = SysMath.Clamp(compressionMetres, 0.0, SysMath.Max(0.0, wheel.SuspensionDistanceMetres));
         return new WheelPoseDelta(
             NullIfEmpty(wheel.SteeringTransformName), Quat.FromAxisAngle(Vec3.UnitY, steeringRadians),
-            // Plan 1484: a Firespitter wheel's mesh turns about its own Z, by a share of the true roll (its rotationAdjustment).
+            // Plan 1484: a mapped wheel's mesh can turn about its own Z, by a share of the true roll (WheelModelKeys).
             NullIfEmpty(wheel.WheelName), Quat.FromAxisAngle(wheel.SpinAboutZ ? Vec3.UnitZ : Vec3.UnitX, spinRadians * wheel.SpinScale),
             NullIfEmpty(wheel.SuspensionTransformName), travel);
     }

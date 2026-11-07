@@ -293,11 +293,11 @@ public static class DemoEngineModule
                 !(child.GetValues("allowShutdown") is { Count: > 0 } allowVals
                     && string.Equals(allowVals[0].Trim(), "false", StringComparison.OrdinalIgnoreCase)),
                 TryGetDouble(child, Periapsis.Data.Parts.Modules.ModuleEngineTuning.EcRateKey, out var ecFull) && ecFull > 0 ? ecFull : null,
-                // Plan 1484: a Firespitter engine's rotor model (the keys its adapted node carries).
-                TryGetDouble(child, Periapsis.Data.Parts.Modules.FsRpm.KeyRise, out var fsRise)
-                    ? new RpmSpoolSpec(fsRise, TryGetDouble(child, Periapsis.Data.Parts.Modules.FsRpm.KeyBrake, out var fsBrake) ? fsBrake : 0.0,
-                        TryGetDouble(child, Periapsis.Data.Parts.Modules.FsRpm.KeyDrain, out var fsDrain) ? fsDrain : 0.0,
-                        ModuleCurves.TryRead(child, Periapsis.Data.Parts.Modules.FsRpm.ThrottleCurveNode))
+                // Plans 1484 and 1531: an engine's rotor model (the keys a mod's adapted node carries).
+                TryGetDouble(child, Periapsis.Data.Parts.Modules.EngineRotor.KeyRise, out var fsRise)
+                    ? new RpmSpoolSpec(fsRise, TryGetDouble(child, Periapsis.Data.Parts.Modules.EngineRotor.KeyBrake, out var fsBrake) ? fsBrake : 0.0,
+                        TryGetDouble(child, Periapsis.Data.Parts.Modules.EngineRotor.KeyDrain, out var fsDrain) ? fsDrain : 0.0,
+                        ModuleCurves.TryRead(child, Periapsis.Data.Parts.Modules.EngineRotor.ThrottleCurveNode))
                     : null));
             if (firstOnly)
                 break;

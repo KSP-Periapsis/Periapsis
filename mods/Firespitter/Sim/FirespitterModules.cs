@@ -2,9 +2,11 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Config;
+using Periapsis.Data.Parts;
+using Periapsis.Data.Parts.Modules;
 using Periapsis.Sim.Curves;
 
-namespace Periapsis.Data.Parts.Modules;
+namespace Periapsis.Mod.Firespitter;
 
 /// <summary>
 /// Plan 1484: the plugin modules of Firespitter (the aircraft, wheel and engine pack). Provenance <b>[P]</b>: the keys are the shipped configs' (the modded test copy); the rules are read as text from the mod's published
@@ -92,7 +94,7 @@ public static class FsCurve
 /// only scales what the wound-up rotor gives (published source, <b>[P]</b>). Mapped to a stock <c>ModuleEngines</c> node: <c>maxThrust</c>, the thrust vector transform, the <c>PROPELLANT</c> rows (<c>IntakeAir</c> flagged
 /// <c>ignoreForIsp</c> as on the stock jets), a <c>velCurve</c> (the key speeds m/s divided by 340 into Mach) and an <c>atmCurve</c> (the key densities kg/m3 divided by 1.225 into the density ratio the jets use) for the
 /// two curves, an Isp that makes the first non-air propellant flow at the published rate (<c>1 / (fuelRate * ratio * density * g0)</c>), and three <c>periapsisFs*</c> rates (rise, brake, drain, as shares of <c>maxRPM</c> a
-/// second) with a <c>throttleCurve</c> that the session reads for the rotor model (<see cref="FsRpm"/>). <b>[H] gaps:</b> the tweakable <c>maxThrottle</c> slider, the idle fuel burn at zero throttle (0.0001 of the
+/// second) with a <c>throttleCurve</c> that the session reads for the rotor model (<see cref="EngineRotor"/>). <b>[H] gaps:</b> the tweakable <c>maxThrottle</c> slider, the idle fuel burn at zero throttle (0.0001 of the
 /// full rate, not drawn), the speed of sound being 340 m/s everywhere (the jets' Mach is the real one), and electric variants (<c>resources = ElectricCharge</c>): the engine is mapped with the charge as its propellant
 /// and the draw at the published rate.
 /// </summary>
@@ -135,9 +137,9 @@ public sealed class FsEngineDefinition : ModuleBehaviourDefinition
         // The stock path's spool keys also say "this engine has a spool", whatever the rotor model reads.
         stock.Add(new ConfigPair("engineAccelerationSpeed", FirespitterModules.Number(powerProduction / maxRpm)));
         stock.Add(new ConfigPair("engineDecelerationSpeed", FirespitterModules.Number(brake / maxRpm)));
-        stock.Add(new ConfigPair(FsRpm.KeyRise, FirespitterModules.Number(powerProduction / maxRpm)));
-        stock.Add(new ConfigPair(FsRpm.KeyBrake, FirespitterModules.Number(brake / maxRpm)));
-        stock.Add(new ConfigPair(FsRpm.KeyDrain, FirespitterModules.Number(drain / maxRpm)));
+        stock.Add(new ConfigPair(EngineRotor.KeyRise, FirespitterModules.Number(powerProduction / maxRpm)));
+        stock.Add(new ConfigPair(EngineRotor.KeyBrake, FirespitterModules.Number(brake / maxRpm)));
+        stock.Add(new ConfigPair(EngineRotor.KeyDrain, FirespitterModules.Number(drain / maxRpm)));
 
         var atmosphere = new ConfigNode("atmosphereCurve");
         atmosphere.Add(new ConfigPair("key", "0 " + FirespitterModules.Number(isp)));
@@ -157,7 +159,7 @@ public sealed class FsEngineDefinition : ModuleBehaviourDefinition
 
         stock.Add(FsCurve.ToNode("velCurve", FsCurve.Parse(ModuleBehaviourRegistry.Text(module, "velocityLimit"), "0,1;200,1;500,0"), 1.0 / FirespitterModules.SpeedOfSound));
         stock.Add(FsCurve.ToNode("atmCurve", FsCurve.Parse(ModuleBehaviourRegistry.Text(module, "atmosphericThrust"), "0,0;1,1"), 1.0 / 1.225));
-        stock.Add(FsCurve.ToNode(FsRpm.ThrottleCurveNode, FsCurve.Parse(ModuleBehaviourRegistry.Text(module, "throttleThrust"), "0,0;1,1")));
+        stock.Add(FsCurve.ToNode(EngineRotor.ThrottleCurveNode, FsCurve.Parse(ModuleBehaviourRegistry.Text(module, "throttleThrust"), "0,0;1,1")));
         if (main.Name == "ElectricCharge")
             stock.Add(new ConfigPair(ModuleEngineTuning.EcRateKey, FirespitterModules.Number(rate * maxThrust * main.Ratio)));
         return new[] { stock };
@@ -184,39 +186,6 @@ public sealed class FsEngineDefinition : ModuleBehaviourDefinition
                 rows.Add((f[0], ratio));
         }
         return rows;
-    }
-}
-
-/// <summary>Plan 1484: the keys of the rotor model a <see cref="FsEngineDefinition"/> writes into its stock engine node (and <c>DemoEngineModule</c> reads into <c>StockEngineSpec.Rpm</c>).</summary>
-public static class FsRpm
-{
-    /// <summary>RPM rise per second as a share of <c>maxRPM</c> (<c>powerProduction / maxRPM</c>).</summary>
-    public const string KeyRise = "periapsisFsRiseRate";
-
-    /// <summary>RPM fall per second with the engine off (<c>engineBrake / maxRPM</c>).</summary>
-    public const string KeyBrake = "periapsisFsBrakeRate";
-
-    /// <summary>Extra RPM fall per second at full throttle with the engine off (<c>powerDrain / maxRPM</c>).</summary>
-    public const string KeyDrain = "periapsisFsDrainRate";
-
-    /// <summary>The curve node (time = throttle, value) the thrust is multiplied by besides the throttle itself (<c>throttleThrust</c>).</summary>
-    public const string ThrottleCurveNode = "periapsisFsThrottleCurve";
-
-    /// <summary>
-    /// The RPM share (0..1) after <paramref name="deltaSeconds"/>: it rises at <paramref name="rise"/> a second while the engine runs (<paramref name="fed"/>, 0..1, the share of fuel it received; 1 when fed), falls at
-    /// <paramref name="brake"/> + <paramref name="throttle"/> * <paramref name="drain"/> a second otherwise. Linear, clamped to 0..1, as the published module's per-step arithmetic.
-    /// </summary>
-    public static double NextRpm(double rpm, bool running, double fed, double throttle, double rise, double brake, double drain, double deltaSeconds)
-    {
-        var next = running ? rpm + rise * Math.Clamp(fed, 0.0, 1.0) * deltaSeconds : rpm - (brake + Math.Abs(throttle) * drain) * deltaSeconds;
-        return Math.Clamp(next, 0.0, 1.0);
-    }
-
-    /// <summary>The share of full thrust the engine gives (before the air and speed curves): <c>throttle * throttleCurve(throttle) * rpm</c>.</summary>
-    public static double ThrustShare(double rpm, double throttle, HermiteCurve? throttleCurve)
-    {
-        var t = Math.Clamp(throttle, 0.0, 1.0);
-        return rpm * t * (throttleCurve is null ? 1.0 : Math.Max(0.0, throttleCurve.Evaluate(t)));
     }
 }
 
@@ -253,7 +222,7 @@ public sealed class FsPropellerSpinnerDefinition : ModuleBehaviourDefinition
         var spin = Math.Max(0.1, ModuleBehaviourRegistry.Number(module, "spinUpTime", 10.0));
         // PropSpinRules turns rpm * 60 degrees a second; the module turns speed * 6, so a tenth of its RPM is the rule's.
         return new PropSpinSpec(rotor, blades, disc, 0.0, 0.0, 1.0, speed / 10.0, ModuleBehaviourRegistry.Number(module, "rotorDiscSpeed", -30.0) / 10.0, 1.0, spin,
-            ModuleBehaviourRegistry.Number(module, "rotorDiscFadeInStart", 0.5), Firespitter: true, DuplicatedBlades: ModuleBehaviourRegistry.Bool(module, "duplicatedBlades", false));
+            ModuleBehaviourRegistry.Number(module, "rotorDiscFadeInStart", 0.5), FollowsEngineRotor: true, DuplicatedBlades: ModuleBehaviourRegistry.Bool(module, "duplicatedBlades", false));
     }
 
 }
@@ -315,18 +284,6 @@ public sealed class FsWheelDefinition : ModuleBehaviourDefinition
     /// <summary>The module name.</summary>
     public const string ModuleName = "FSwheel";
 
-    /// <summary>The key of the wheel module node naming the model's wheel collider object (read by <see cref="FirespitterWheelGeometry"/>).</summary>
-    public const string KeyColliderName = "periapsisFsWheelCollider";
-
-    /// <summary>Set on the stock wheel node: the radius and travel are the model's (<see cref="FirespitterWheelGeometry"/>); the config values are placeholders until the model is read.</summary>
-    public const string KeyModelGeometry = "periapsisFsModelGeometry";
-
-    /// <summary>The roll is about the mesh's Z, not its X.</summary>
-    public const string KeySpinAxisZ = "periapsisFsSpinAxisZ";
-
-    /// <summary>The factor of the physical roll the mesh turns by (<c>rotationAdjustment / 6</c>).</summary>
-    public const string KeySpinScale = "periapsisFsSpinScale";
-
     /// <inheritdoc />
     public override string Name => ModuleName;
 
@@ -341,10 +298,10 @@ public sealed class FsWheelDefinition : ModuleBehaviourDefinition
         baseNode.Add(new ConfigPair("wheelType", hasMotor ? "MOTORIZED" : "FREE"));
         baseNode.Add(new ConfigPair("wheelTransformName", ModuleBehaviourRegistry.Text(module, "wheelMeshName") ?? "Wheel"));
         baseNode.Add(new ConfigPair("radius", "0.25")); // placeholder until the model's collider is read
-        baseNode.Add(new ConfigPair(KeyColliderName, ModuleBehaviourRegistry.Text(module, "wheelColliderName") ?? "wheelCollider"));
-        baseNode.Add(new ConfigPair(KeyModelGeometry, "True"));
-        baseNode.Add(new ConfigPair(KeySpinAxisZ, "True"));
-        baseNode.Add(new ConfigPair(KeySpinScale, FirespitterModules.Number(ModuleBehaviourRegistry.Number(module, "rotationAdjustment", 1.0) / 6.0)));
+        baseNode.Add(new ConfigPair(WheelModelKeys.ColliderName, ModuleBehaviourRegistry.Text(module, "wheelColliderName") ?? "wheelCollider"));
+        baseNode.Add(new ConfigPair(WheelModelKeys.ModelGeometry, "True"));
+        baseNode.Add(new ConfigPair(WheelModelKeys.SpinAxisZ, "True"));
+        baseNode.Add(new ConfigPair(WheelModelKeys.SpinScale, FirespitterModules.Number(ModuleBehaviourRegistry.Number(module, "rotationAdjustment", 1.0) / 6.0)));
         nodes.Add(baseNode);
 
         var suspension = Module("ModuleWheelSuspension", module);

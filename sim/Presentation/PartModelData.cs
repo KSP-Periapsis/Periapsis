@@ -147,12 +147,12 @@ public sealed record PartModelData(
             }
 
             Phase("dynamic nodes");
-            // Plan 1484: the wheel collider numbers of the Firespitter wheels (radius, travel), read from their models and handed to the definitions.
+            // Plans 1484 and 1531: the numbers an installed mod's modules take from the models (a wheel's radius and travel), read and handed to the definitions.
             if (!string.IsNullOrEmpty(installRoot))
             {
                 try
                 {
-                    FirespitterWheelGeometry.Resolve(parts, installRoot);
+                    Periapsis.Data.Mods.ModPlugins.ResolvePartModels(parts, installRoot);
                 }
                 catch (Exception)
                 {

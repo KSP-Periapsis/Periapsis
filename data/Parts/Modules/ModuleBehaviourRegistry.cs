@@ -40,9 +40,6 @@ public static class ModuleBehaviourRegistry
         // Plan 1403: the state-driven animation and colour modules.
         foreach (var definition in StateDriverModules.All)
             map[definition.Name] = definition;
-        // Plan 1484: Firespitter's engine, propeller, alternator and wheel modules.
-        foreach (var definition in FirespitterModules.All)
-            map[definition.Name] = definition;
         // Plan 1522: the modules of the installed mod support (mods/<ModName>/Sim, found by ModPlugins).
         foreach (var mod in Periapsis.Data.Mods.ModPlugins.Installed)
             foreach (var definition in mod.Modules)

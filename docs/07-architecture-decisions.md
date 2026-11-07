@@ -352,7 +352,7 @@ itself had no place to go.
   (`ModuleBehaviourRegistry.BuiltInNames`) includes every installed mod's definitions, so the generated modding reference and the unsupported-module report behave as before.
 
 **Consequences.** No behaviour changes. Moving the existing mod code is incremental, mod by mod, and what is left is listed in `docs/plans/backlog/mods-folder-restructure.md`. A mod whose code is entangled with
-the core (Firespitter's rotor model reaches the session and the wheel reader) first needs those hooks made generic.
+the core first needs those hooks made generic (plan 1531 did so for Firespitter: the engine rotor model `EngineRotor`, the wheel model keys `WheelModelKeys`, `IPeriapsisMod.ResolvePartModels`).
 
 ---
 

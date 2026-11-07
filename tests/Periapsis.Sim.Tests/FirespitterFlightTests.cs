@@ -5,6 +5,7 @@ using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Parts.Modules;
 using Periapsis.Data.Tests;
+using Periapsis.Mod.Firespitter;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
@@ -192,7 +193,7 @@ public class FirespitterFlightTests
             Assert.DoesNotContain(name, names);
         var engines = catalogue.Parts.Count(p => ModuleSupport.ModuleNamesOf(p).Contains("FSengine"));
         var wheels = catalogue.Parts.Count(p => ModuleSupport.ModuleNamesOf(p).Contains("FSwheel"));
-        var spinners = catalogue.Parts.Count(p => ModuleBehaviourRegistry.PropSpinsOf(p).Any(s => s.Firespitter));
+        var spinners = catalogue.Parts.Count(p => ModuleBehaviourRegistry.PropSpinsOf(p).Any(s => s.FollowsEngineRotor));
         _out.WriteLine($"Firespitter parts with an engine {engines}, a wheel {wheels}, a propeller spinner {spinners}; unsupported module names left in the whole copy: {names.Count}");
         Assert.True(engines >= 5 && wheels >= 8 && spinners >= 10);
         // Every engine of the pack is a stock engine to the sim now (so it stages), and every wheel a wheel.

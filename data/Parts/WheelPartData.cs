@@ -222,10 +222,10 @@ public static class WheelPartData
                     }
                 }
 
-                // Plan 1484: a Firespitter wheel takes its radius and travel from the wheel collider chunk of its model (FirespitterWheelGeometry), which the session read before it parsed the wheel.
-                var modelCollider = FirstOrNull(node, Periapsis.Data.Parts.Modules.FsWheelDefinition.KeyColliderName)?.Trim();
+                // Plans 1484 and 1531: a wheel a mod maps to this stock node can take its radius and travel from the wheel collider chunk of its model (the mod's reader, IPeriapsisMod.ResolvePartModels), which the session read before it parsed the wheel.
+                var modelCollider = FirstOrNull(node, WheelModelKeys.ColliderName)?.Trim();
                 (double X, double Y, double Z)? suspensionAxis = null;
-                if (FirstOrNull(node, Periapsis.Data.Parts.Modules.FsWheelDefinition.KeyModelGeometry) is not null && definition.WheelModelGeometry is { } geometry)
+                if (FirstOrNull(node, WheelModelKeys.ModelGeometry) is not null && definition.WheelModelGeometry is { } geometry)
                 {
                     radiusMetres = geometry.Radius;
                     suspensionDistance = geometry.SuspensionDistance;
@@ -258,8 +258,8 @@ public static class WheelPartData
                     impactTolerance,
                     damagedTransformName,
                     undamagedTransformName,
-                    string.Equals(FirstOrNull(node, Periapsis.Data.Parts.Modules.FsWheelDefinition.KeySpinAxisZ)?.Trim(), "True", StringComparison.OrdinalIgnoreCase),
-                    TryGetDouble(node, Periapsis.Data.Parts.Modules.FsWheelDefinition.KeySpinScale, 1.0),
+                    string.Equals(FirstOrNull(node, WheelModelKeys.SpinAxisZ)?.Trim(), "True", StringComparison.OrdinalIgnoreCase),
+                    TryGetDouble(node, WheelModelKeys.SpinScale, 1.0),
                     modelCollider,
                     suspensionAxis);
                 return true;

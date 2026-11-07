@@ -9,5 +9,6 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)WBI\Sim\Periapsis.Mod.WBI.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)AnimatedIntakes\Sim\Periapsis.Mod.AnimatedIntakes.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)SCANsat\Sim\Periapsis.Mod.SCANsat.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Firespitter\Sim\Periapsis.Mod.Firespitter.csproj" />
   </ItemGroup>
 </Project>

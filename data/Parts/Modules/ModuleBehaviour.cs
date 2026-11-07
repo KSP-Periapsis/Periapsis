@@ -155,7 +155,7 @@ public abstract class ModuleBehaviourDefinition
     /// <summary>Plan 1464: the propeller or fan rotors this module spins (rotor transform, blurred swap, rates); empty by default. The sim works out each part's spool and the heads spin the transforms.</summary>
     public virtual IReadOnlyList<PropSpinSpec> PropSpins(ConfigNode module) => Array.Empty<PropSpinSpec>();
 
-    /// <summary>Plan 1484: like <see cref="PropSpins(ConfigNode)"/> for a spinner that reads a sibling module of its part (a Firespitter spinner takes its rotor speed from the part's own engine); <paramref name="part"/> is the whole part node.</summary>
+    /// <summary>Plan 1484: like <see cref="PropSpins(ConfigNode)"/> for a spinner that reads a sibling module of its part (a spinner that takes its rotor speed from the part's own engine); <paramref name="part"/> is the whole part node.</summary>
     public virtual IReadOnlyList<PropSpinSpec> PropSpins(ConfigNode module, ConfigNode part) => PropSpins(module);
 
     /// <summary>

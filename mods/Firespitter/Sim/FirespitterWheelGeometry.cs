@@ -1,15 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Data.Model;
-using Periapsis.Data.Parts.Modules;
+using Periapsis.Data.Parts;
 
-namespace Periapsis.Data.Parts;
-
-/// <summary>
-/// Plan 1484: the numbers of a model's wheel collider that the wheel physics needs, in metres and the part's own frame: the radius, the suspension travel and the direction the suspension acts (<c>Down</c>, a unit
-/// vector: the collider's own <c>-Y</c>, Unity's suspension direction, carried to the part frame).
-/// </summary>
-public sealed record WheelModelGeometry(double Radius, double SuspensionDistance, double DownX = 0.0, double DownY = -1.0, double DownZ = 0.0);
+namespace Periapsis.Mod.Firespitter;
 
 /// <summary>
 /// Plan 1484: where a Firespitter wheel's radius, suspension travel and down direction come from. The wheel module finds a Unity wheel collider by name in the model (<c>wheelColliderName</c>) and uses what the model's
@@ -33,7 +27,7 @@ public static class FirespitterWheelGeometry
     /// </summary>
     public static int Resolve(IReadOnlyList<PartDefinition> parts, string installRoot)
     {
-        Guard.ThrowIfNull(parts);
+        ArgumentNullException.ThrowIfNull(parts);
         if (string.IsNullOrEmpty(installRoot))
             return 0;
         var resolved = 0;
@@ -55,7 +49,7 @@ public static class FirespitterWheelGeometry
     private static string? ColliderNameOf(PartDefinition part)
     {
         foreach (var module in part.SourceNode.Nodes)
-            if (string.Equals(module.Name, "MODULE", StringComparison.Ordinal) && module.GetValues(FsWheelDefinition.KeyColliderName) is { Count: > 0 } v && v[0].Trim() is { Length: > 0 } name)
+            if (string.Equals(module.Name, "MODULE", StringComparison.Ordinal) && module.GetValues(WheelModelKeys.ColliderName) is { Count: > 0 } v && v[0].Trim() is { Length: > 0 } name)
                 return name;
         return null;
     }

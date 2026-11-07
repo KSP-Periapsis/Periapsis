@@ -30,6 +30,15 @@ public static class ModPlugins
         return names ?? (IReadOnlyList<string>)Array.Empty<string>();
     }
 
+    /// <summary>Plan 1531: lets every installed mod read the models of <paramref name="parts"/> (see <see cref="IPeriapsisMod.ResolvePartModels"/>); returns the number of parts that got numbers, summed.</summary>
+    public static int ResolvePartModels(IReadOnlyList<Periapsis.Data.Parts.PartDefinition> parts, string installRoot)
+    {
+        var resolved = 0;
+        foreach (var mod in Installed)
+            resolved += mod.ResolvePartModels(parts, installRoot);
+        return resolved;
+    }
+
     private static IReadOnlyList<IPeriapsisMod> Discover()
     {
         var assemblies = new SortedDictionary<string, Assembly>(StringComparer.Ordinal);

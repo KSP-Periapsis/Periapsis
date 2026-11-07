@@ -7251,8 +7251,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     }
 
     /// <summary>
-    /// The direction a wheel's suspension acts in the part's own frame: its <c>-Y</c> ([H]), unless the wheel's model says otherwise (a Firespitter wheel's collider has its own down, plan 1484:
-    /// the biplane gear hangs down the part's <c>-Z</c>).
+    /// The direction a wheel's suspension acts in the part's own frame: its <c>-Y</c> ([H]), unless the wheel's model says otherwise (a mod's wheel whose collider has its own down, plans 1484 and 1531:
+    /// a biplane gear that hangs down the part's <c>-Z</c>).
     /// </summary>
     private static Vec3 WheelLocalDown(CraftAssemblyPart part, IReadOnlyDictionary<string, Data.Parts.WheelSpec>? specs) =>
         part.PartName is { } name && specs is not null && specs.TryGetValue(name, out var spec) && spec.SuspensionAxisLocal is { } axis ? new Vec3(axis.X, axis.Y, axis.Z) : -Vec3.UnitY;
@@ -9653,10 +9653,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// <summary>Output fraction (of the engine's unlimited maximum) of each spooling engine, by part instance id.</summary>
     private readonly Dictionary<string, double> _engineSpool = new(StringComparer.Ordinal);
 
-    /// <summary>Plan 1484: the rotor speed share (0..1) of each Firespitter engine (<see cref="Periapsis.Data.Parts.Modules.FsRpm"/>), by part instance id; its output fraction is in <see cref="_engineSpool"/>.</summary>
+    /// <summary>Plan 1484: the rotor speed share (0..1) of each engine with a rotor model (<see cref="Periapsis.Data.Parts.Modules.EngineRotor"/>), by part instance id; its output fraction is in <see cref="_engineSpool"/>.</summary>
     private readonly Dictionary<string, double> _engineRpm = new(StringComparer.Ordinal);
 
-    /// <summary>Plan 1484: the rotor speed share of a Firespitter engine part (0..1), or null for any other part (harness and tests).</summary>
+    /// <summary>Plan 1484: the rotor speed share of an engine part with a rotor model (0..1), or null for any other part (harness and tests).</summary>
     public double? EngineRpm(string partInstanceId) => _engineRpm.TryGetValue(partInstanceId, out var rpm) ? rpm : null;
     private bool _engineSpoolSeeded;
     private double _engineSpoolSeedThrottle;
@@ -9702,7 +9702,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         {
             if (part.PartName is null || !activated.Contains(part.PartInstanceId)
                 || !_partCatalogueByName.TryGetValue(part.PartName, out var def)
-                || !DemoEngineModule.TryParseStockEngine(def, out var spec) || spec is null || !(spec.ThrottleLocked || spec.Rpm is not null)) // plan 1484: a Firespitter engine winds up at zero throttle too
+                || !DemoEngineModule.TryParseStockEngine(def, out var spec) || spec is null || !(spec.ThrottleLocked || spec.Rpm is not null)) // plan 1484: an engine with a rotor model winds up at zero throttle too
                 continue;
             found = true;
             break;
@@ -9759,7 +9759,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
                 var limit = entry.ThrustLimits is { } limits && limits.TryGetValue(part.PartInstanceId, out var l)
                     ? System.Math.Clamp(l, 0.0, 1.0) : 1.0;
-                // Plan 1484: a Firespitter engine winds its own rotor up and down; the thrust is the throttle times the rotor share, the fuel follows the throttle alone.
+                // Plan 1484: an engine with a rotor model winds its own rotor up and down; the thrust is the throttle times the rotor share, the fuel follows the throttle alone.
                 if (spec.Rpm is { } rotor)
                 {
                     double rpm;
@@ -9767,16 +9767,16 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                         rpm = knownRpm;
                     else
                         rpm = seeding && live && _engineSpoolSeedThrottle > 0.0 ? 1.0 : 0.0; // resumed flight under throttle: already wound up (a fresh launch's first activation starts cold)
-                    rpm = Periapsis.Data.Parts.Modules.FsRpm.NextRpm(rpm, live, 1.0, throttle, rotor.RisePerSecond, rotor.BrakePerSecond, rotor.DrainPerSecond, deltaTime);
+                    rpm = Periapsis.Data.Parts.Modules.EngineRotor.NextRpm(rpm, live, 1.0, throttle, rotor.RisePerSecond, rotor.BrakePerSecond, rotor.DrainPerSecond, deltaTime);
                     _engineRpm[part.PartInstanceId] = rpm;
-                    var share = Periapsis.Data.Parts.Modules.FsRpm.ThrustShare(rpm, throttle, rotor.ThrottleCurve) * limit;
+                    var share = Periapsis.Data.Parts.Modules.EngineRotor.ThrustShare(rpm, throttle, rotor.ThrottleCurve) * limit;
                     _engineSpool[part.PartInstanceId] = share;
                     (seen ??= new HashSet<string>(StringComparer.Ordinal)).Add(part.PartInstanceId);
                     anySpool = true;
                     var rotorWeight = spec.MaxThrustNewtons * limit;
                     weightSum += rotorWeight;
                     weighted += rotorWeight * (limit > 0 ? share / limit : 0.0);
-                    fuelWeighted += rotorWeight * (live ? Periapsis.Data.Parts.Modules.FsRpm.ThrustShare(1.0, throttle, rotor.ThrottleCurve) : 0.0);
+                    fuelWeighted += rotorWeight * (live ? Periapsis.Data.Parts.Modules.EngineRotor.ThrustShare(1.0, throttle, rotor.ThrottleCurve) : 0.0);
                     continue;
                 }
                 // Plan 411: a throttle-locked engine (a solid booster) ignores the throttle; its thrust limiter is the only dial.
@@ -10014,7 +10014,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // plan 458: a running rotor engine's alternator makes its charge while the rotor spins (the rotor engines carry no ModuleEngines, so they are not in the burning set).
         foreach (var rotorEngine in _rotorEngineFractions)
             _engineThrustFractions[rotorEngine.Key] = rotorEngine.Value;
-        // Plan 1484: a Firespitter engine's alternator follows the rotor's speed (the published module asks for charge by the normalised RPM), idling or not.
+        // Plan 1484: the alternator of an engine with a rotor model follows the rotor's speed (the published module asks for charge by the normalised RPM), idling or not.
         foreach (var rotor in _engineRpm)
             _engineThrustFractions[rotor.Key] = rotor.Value;
         if (_burningEnginePartIds.Count == 0)

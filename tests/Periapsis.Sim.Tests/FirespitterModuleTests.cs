@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Data.Parts;
 using Periapsis.Data.Parts.Modules;
+using Periapsis.Mod.Firespitter;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Resources;
 using Xunit.Abstractions;
@@ -148,19 +149,19 @@ public class FirespitterModuleTests
         var r = spec!.Rpm!;
         var rpm = 0.0;
         for (var i = 0; i < 100; i++)
-            rpm = FsRpm.NextRpm(rpm, true, 1.0, 0.0, r.RisePerSecond, r.BrakePerSecond, r.DrainPerSecond, 0.1);
+            rpm = EngineRotor.NextRpm(rpm, true, 1.0, 0.0, r.RisePerSecond, r.BrakePerSecond, r.DrainPerSecond, 0.1);
         Assert.Equal(40.0 / 600.0 * 10.0, rpm, 9); // 10 s: two thirds
         for (var i = 0; i < 100; i++)
-            rpm = FsRpm.NextRpm(rpm, true, 1.0, 0.0, r.RisePerSecond, r.BrakePerSecond, r.DrainPerSecond, 0.1);
+            rpm = EngineRotor.NextRpm(rpm, true, 1.0, 0.0, r.RisePerSecond, r.BrakePerSecond, r.DrainPerSecond, 0.1);
         Assert.Equal(1.0, rpm, 9); // clamped at full after 15 s
 
         // Switched off at full throttle: (15 + 10) / 600 a second, 24 s from full to stopped.
-        var afterTen = FsRpm.NextRpm(1.0, false, 0.0, 1.0, r.RisePerSecond, r.BrakePerSecond, r.DrainPerSecond, 10.0);
+        var afterTen = EngineRotor.NextRpm(1.0, false, 0.0, 1.0, r.RisePerSecond, r.BrakePerSecond, r.DrainPerSecond, 10.0);
         Assert.Equal(1.0 - 25.0 / 600.0 * 10.0, afterTen, 9);
-        Assert.Equal(0.0, FsRpm.NextRpm(0.1, false, 0.0, 0.0, r.RisePerSecond, r.BrakePerSecond, r.DrainPerSecond, 60.0), 9);
+        Assert.Equal(0.0, EngineRotor.NextRpm(0.1, false, 0.0, 0.0, r.RisePerSecond, r.BrakePerSecond, r.DrainPerSecond, 60.0), 9);
 
         // Starved of half its fuel the rotor rises half as fast.
-        Assert.Equal(0.5 * r.RisePerSecond * 6.0, FsRpm.NextRpm(0.0, true, 0.5, 0.0, r.RisePerSecond, r.BrakePerSecond, r.DrainPerSecond, 6.0), 9);
+        Assert.Equal(0.5 * r.RisePerSecond * 6.0, EngineRotor.NextRpm(0.0, true, 0.5, 0.0, r.RisePerSecond, r.BrakePerSecond, r.DrainPerSecond, 6.0), 9);
     }
 
     [Fact]
@@ -168,11 +169,11 @@ public class FirespitterModuleTests
     {
         Assert.True(DemoEngineModule.TryParseStockEngine(Part(BiplaneEnginePart, "test_biplane_engine"), out var spec));
         var curve = spec!.Rpm!.ThrottleCurve;
-        Assert.Equal(0.0, FsRpm.ThrustShare(1.0, 0.0, curve), 9);
-        Assert.Equal(1.0, FsRpm.ThrustShare(1.0, 1.0, curve), 9);
-        Assert.Equal(0.5 * 0.5 * 0.4, FsRpm.ThrustShare(0.4, 0.5, curve), 9);
-        Assert.Equal(0.0, FsRpm.ThrustShare(0.0, 1.0, curve), 9); // throttle up with a cold rotor gives nothing
-        Assert.Equal(0.7, FsRpm.ThrustShare(1.0, 0.7, null), 9);  // no curve: the throttle itself
+        Assert.Equal(0.0, EngineRotor.ThrustShare(1.0, 0.0, curve), 9);
+        Assert.Equal(1.0, EngineRotor.ThrustShare(1.0, 1.0, curve), 9);
+        Assert.Equal(0.5 * 0.5 * 0.4, EngineRotor.ThrustShare(0.4, 0.5, curve), 9);
+        Assert.Equal(0.0, EngineRotor.ThrustShare(0.0, 1.0, curve), 9); // throttle up with a cold rotor gives nothing
+        Assert.Equal(0.7, EngineRotor.ThrustShare(1.0, 0.7, null), 9);  // no curve: the throttle itself
     }
 
     [Fact]
@@ -203,7 +204,7 @@ public class FirespitterModuleTests
     {
         var def = Part(BiplaneEnginePart, "test_biplane_engine");
         var spec = Assert.Single(ModuleBehaviourRegistry.PropSpinsOf(def));
-        Assert.True(spec.Firespitter);
+        Assert.True(spec.FollowsEngineRotor);
         Assert.True(spec.DuplicatedBlades);
         Assert.Equal("PropTurner", spec.Rotor);
         Assert.Equal("blur", spec.Blurred);

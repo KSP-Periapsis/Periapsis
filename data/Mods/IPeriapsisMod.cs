@@ -25,6 +25,12 @@ public interface IPeriapsisMod
 
     /// <summary>Plan 1525: the names of the model objects of <paramref name="part"/> the mod says are never drawn (a placeholder the mod's own plugin turns into something invisible). Empty by default.</summary>
     IReadOnlyList<string> HiddenObjects(PartDefinition part) => Array.Empty<string>();
+
+    /// <summary>
+    /// Plan 1531: reads the model files of the parts of <paramref name="parts"/> the mod's modules need numbers from (a wheel's collider chunk) and hands them to the definitions
+    /// (<see cref="PartDefinition.SetWheelModelGeometry"/>), for the install at <paramref name="installRoot"/>. Returns how many parts got numbers; 0 by default. Called once when the part definitions are built, before any session parses a part.
+    /// </summary>
+    int ResolvePartModels(IReadOnlyList<PartDefinition> parts, string installRoot) => 0;
 }
 
 /// <summary>Plan 1525: the hand-written columns of one module's row in the modding-surface table.</summary>

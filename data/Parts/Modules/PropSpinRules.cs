@@ -14,15 +14,15 @@ public static class PropSpinRules
     public readonly record struct State(double Spool, bool IsBlurred, double Angle, double BlurredAngle);
 
     /// <summary>The rotor's state after <paramref name="deltaSeconds"/> with the engine <paramref name="running"/> at a thrust share <paramref name="thrust"/> (0..1).</summary>
-    /// <param name="rpm">Plan 1484: the engine's own rotor speed share (a Firespitter engine's), or null when it has none (the rotor then spools toward <paramref name="running"/> itself).</param>
+    /// <param name="rpm">Plan 1484: the engine's own rotor speed share (an engine with a rotor model, <see cref="EngineRotor"/>), or null when it has none (the rotor then spools toward <paramref name="running"/> itself).</param>
     public static State Next(PropSpinSpec spec, State state, bool running, double thrust, double deltaSeconds, double? rpm = null)
     {
         var ease = deltaSeconds / (spec.SpoolSeconds > 0.0 ? spec.SpoolSeconds : 3.0);
         var spool = state.Spool;
         var angle = state.Angle;
         var blurredAngle = state.BlurredAngle;
-        if (spec.Firespitter)
-            return NextFirespitter(spec, state, running, rpm, deltaSeconds, ease);
+        if (spec.FollowsEngineRotor)
+            return NextFollowingRotor(spec, state, running, rpm, deltaSeconds, ease);
         if (!running)
         {
             spool = Lerp(spool, 0.0, ease);
@@ -45,11 +45,11 @@ public static class PropSpinRules
     }
 
     /// <summary>
-    /// Plan 1484 (the published <c>FSplanePropellerSpinner</c>, <b>[P]</b>): the rotor follows the engine's RPM share <c>level</c> (the engine's own, else a spool toward running over <c>spinUpTime</c>). Below the
+    /// Plan 1484 (the published rule of a propeller spinner that follows its engine's rotor, <b>[P]</b>): the rotor follows the engine's RPM share <c>level</c> (the engine's own, else a spool toward running over <c>spinUpTime</c>). Below the
     /// fade-in share it turns <c>RotorRpm * 60 * level</c> degrees a second with the blades shown; above it (with a disc to swap to) the blades are hidden and the disc shows: a separate disc turns at <c>BlurredRpm * 60</c>
     /// (the rotor stands still), blur copies beside the blades turn the rotor itself at <c>BlurredRpm * 10 * (1 + 5 * level)</c> (the module's <c>rotorDiscSpeed * (1 + 5 * RPM)</c>).
     /// </summary>
-    private static State NextFirespitter(PropSpinSpec spec, State state, bool running, double? rpm, double deltaSeconds, double ease)
+    private static State NextFollowingRotor(PropSpinSpec spec, State state, bool running, double? rpm, double deltaSeconds, double ease)
     {
         var level = rpm is { } own ? System.Math.Clamp(own, 0.0, 1.0) : Lerp(state.Spool, running ? 1.0 : 0.0, ease);
         if (level < 0.002)

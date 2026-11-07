@@ -16,7 +16,7 @@ namespace Periapsis.Sim.Craft;
 public readonly record struct PropellantEntry(string Name, double Ratio, bool IgnoreForIsp = false);
 
 /// <summary>
-/// Plan 1484: the rotor model of a Firespitter engine (<see cref="Periapsis.Data.Parts.Modules.FsRpm"/>): the rotor speed share winds up by <paramref name="RisePerSecond"/> while the engine runs and down by
+/// Plan 1484: the rotor model of an engine whose rotor speed is its own state (<see cref="Periapsis.Data.Parts.Modules.EngineRotor"/>): the rotor speed share winds up by <paramref name="RisePerSecond"/> while the engine runs and down by
 /// <paramref name="BrakePerSecond"/> + throttle * <paramref name="DrainPerSecond"/> otherwise, and the thrust is the throttle (times <paramref name="ThrottleCurve"/>) times that share. Null on a stock engine.
 /// </summary>
 public sealed record RpmSpoolSpec(double RisePerSecond, double BrakePerSecond, double DrainPerSecond, HermiteCurve? ThrottleCurve);

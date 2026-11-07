@@ -24,7 +24,7 @@ public sealed partial class PartSpinNodes : Node3D
         public Vector3 Origin;
         public List<Node3D> Blades = new();
         public Node3D? Blurred;
-        /// <summary>Plan 1484: every transform of the blurred name (a Firespitter propeller with duplicated blades has one blur copy beside each blade); <see cref="Blurred"/> is the first.</summary>
+        /// <summary>Plan 1484: every transform of the blurred name (a propeller with duplicated blades has one blur copy beside each blade); <see cref="Blurred"/> is the first.</summary>
         public List<Node3D> BlurredAll = new();
         public Basis BlurredRestRotation;
         public Vector3 BlurredRestScale;
