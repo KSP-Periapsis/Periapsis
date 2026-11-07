@@ -1058,6 +1058,10 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         }
         _report["actionsByRow"] = table;
         Check(errors == 0, $"{errors} rows have buttons that differ from the shared rules");
+        // Plan 1544: no standing refusal text under the buttons; the tooltip alone carries it.
+        var standing = T.View.FindChild("Reasons", true, false) is not null;
+        _report["standingReasonsNode"] = standing;
+        Check(!standing, "the info panel must not show a standing refusal text (plan 1544)");
         var offered = T.VisibleRows.Where(r => TrackingStationRules.Recover(r, S.PadBodyId) is null).Select(r => r.Name).ToArray();
         _report["recoverOffered"] = offered;
         Check(offered.Length == 1 && offered[0] == PadCraft, $"Recover must be offered only for the pad craft, the one thing landed on the home body: {string.Join(", ", offered)}");

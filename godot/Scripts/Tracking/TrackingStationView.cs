@@ -68,7 +68,6 @@ public sealed partial class TrackingStationView : CanvasLayer
     private bool _editing;
     private bool _canEdit;
     private readonly VBoxContainer _infoLines;
-    private readonly Label _infoReasons;
     private readonly Button _fly;
     private readonly Button _recover;
     private readonly Button _terminate;
@@ -308,11 +307,6 @@ public sealed partial class TrackingStationView : CanvasLayer
         _infoBody.AddChild(_target);
         _infoBody.AddChild(_recover);
         _infoBody.AddChild(_terminate);
-        _infoReasons = UiKit.Text("", UiTheme.FontCaption, UiTheme.Warning);
-        _infoReasons.Name = "Reasons";
-        _infoReasons.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _infoReasons.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StationInfoWidth - 2f * UiTheme.PanelPadding), 0);
-        _infoBody.AddChild(_infoReasons);
         _infoHint = UiKit.Text(Txt.Get("#PERI_ts_select_a_vessel_in_the_list_or_on_th"), UiTheme.FontBody, UiTheme.TextDim);
         _infoHint.Name = "InfoHint";
         _infoHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -624,9 +618,6 @@ public sealed partial class TrackingStationView : CanvasLayer
 
     /// <summary>The info panel's header, or null while no vessel is selected.</summary>
     public string? InfoTitleShown => _infoBody.Visible ? _infoTitle.Text : null;
-
-    /// <summary>The text under the actions (the refusals), or empty.</summary>
-    public string ReasonsShown => _infoReasons.Text;
 
     private static string[] FilterLabels(int[] counts)
     {
@@ -968,18 +959,6 @@ public sealed partial class TrackingStationView : CanvasLayer
         SetAction(_fly, Txt.Get("#PERI_ts_take_control_of_this_vessel_and_go_t"), info.FlyRefusal);
         SetAction(_recover, Txt.Get("#PERI_ts_take_the_vessel_home_its_crew_return"), info.RecoverRefusal);
         SetAction(_terminate, Txt.Get("#PERI_ts_remove_the_vessel_from_the_game"), info.TerminateRefusal);
-        var reasons = new List<string>();
-        if (info.RecoverRefusal is { } r)
-            reasons.Add(Txt.Get("#PERI_ts_recover_x", r));
-        if (info.FlyRefusal is { } f)
-            reasons.Add(Txt.Get("#PERI_ts_fly_x", f));
-        var text = string.Join("\n", reasons);
-        if (_infoReasons.Text != text)
-        {
-            _infoReasons.Text = text;
-            CallDeferred(nameof(Place));
-        }
-        _infoReasons.Visible = text.Length > 0;
     }
 
     private static void SetAction(Button button, string tooltip, string? refusal)
