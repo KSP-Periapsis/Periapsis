@@ -16,6 +16,12 @@ public sealed class DMagicMod : IPeriapsisMod
     /// <inheritdoc />
     public IReadOnlyList<ModuleBehaviourDefinition> Modules => DMagicScienceModules.All;
 
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, ModNote> CompatibilityNotes { get; } = new Dictionary<string, ModNote>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["DMagicOrbitalScience"] = new(ModStatus.WorksWithGaps, "31 of 36 parts work. Not built: anomaly scanner, asteroid scanner, seismic hammer and sensor (5 parts). Gaps `[H]`: animation timing, several stored samples, asteroid reports, bathymetry depth always Shallow, DMagic's own contract types.", "1476"),
+    };
+
     private const string Pack = "DMagic Orbital Science";
     private const string SameKeys = "the DMModuleScienceAnimate keys";
 
@@ -132,6 +138,12 @@ public static class DMagicScienceModules
     /// <summary>The stock animation module the stock equivalent writes (a byte-matched data literal).</summary>
     public const string AnimateGenericName = "ModuleAnimateGeneric";
 
+    /// <summary>The bodies the bio drill's published code names besides any body with an atmosphere. Data literals: the rule matches the body's own name.</summary>
+    public static readonly string[] BioDrillBodies = { "Eve", "Kerbin", "Duna", "Laythe", "Bop", "Vall", "Slate" };
+
+    /// <summary>The bio drill's situation rule (an atmosphere or one of <see cref="BioDrillBodies"/>).</summary>
+    public static readonly string BioDrillRule = ScienceModuleRules.AtmosphereOrBodies(BioDrillBodies);
+
     /// <summary>Every definition of the mod's supported modules.</summary>
     public static IReadOnlyList<ModuleBehaviourDefinition> All { get; } = new ModuleBehaviourDefinition[]
     {
@@ -143,7 +155,7 @@ public static class DMagicScienceModules
         new DMagicScienceModuleDefinition("DMUniversalStorageSolarCollector"),
         new DMagicScienceModuleDefinition("DMRoverGooMat"),
         new DMagicScienceModuleDefinition("DMXRayDiffract"),
-        new DMagicScienceModuleDefinition("DMBioDrill", ScienceModuleRules.AtmosphereOrListedBody),
+        new DMagicScienceModuleDefinition("DMBioDrill", BioDrillRule),
         new DMagicScienceModuleDefinition("DMBathymetry", ScienceModuleRules.Bathymetry),
         new DMagicScienceModuleDefinition("DMReconScope", ScienceModuleRules.SpaceScalePrefix + "5"),
         new DMagicScienceModuleDefinition("DMSIGINT", ScienceModuleRules.SpaceScalePrefix + "10"),

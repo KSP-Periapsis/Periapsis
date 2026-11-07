@@ -19,6 +19,12 @@ public sealed class FirespitterMod : IPeriapsisMod
     public int ResolvePartModels(IReadOnlyList<PartDefinition> parts, string installRoot) => FirespitterWheelGeometry.Resolve(parts, installRoot);
 
     /// <inheritdoc />
+    public IReadOnlyDictionary<string, ModNote> CompatibilityNotes { get; } = new Dictionary<string, ModNote>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Firespitter"] = new(ModStatus.WorksWithGaps, "Built (plan 1484): engines (`FSengine`: stage, activate, rotor wind-up, throttle, fuel, air), propeller spin and blur (`FSplanePropellerSpinner`), alternator, wheels (`FSwheel`: radius, travel, brakes, motor, roll of the mesh) and the editor-only aids. Not built: wings (`FSwing`, `FSliftSurface`), engine sounds, texture, mesh and fuel switches, thrust-transform switch, propeller tweaks and atmospheric nerf, hand crank, floats, part turners and the rest (see plan 1484 section 4).", "1387, 1471, 1484"),
+    };
+
+    /// <inheritdoc />
     public IReadOnlyDictionary<string, ModuleDocNote> ModuleNotes { get; } = new Dictionary<string, ModuleDocNote>(StringComparer.Ordinal)
     {
         ["FSengine"] = new("Firespitter", "Stock equivalent: a stock engine (thrust, thrust transform, propellant rows with the intake air flagged as on the jets, an Isp that gives the published fuel flow, speed and density curves in Mach and density ratio) plus the rotor model: the rotor winds up by powerProduction a second while fed, down by engineBrake plus throttle times powerDrain, and the thrust is throttle times throttleThrust times the rotor share", "maxThrust, maxRPM, thrustTransformName, powerProduction, engineBrake, powerDrain, velocityLimit, fuelConsumption, atmosphericThrust, throttleThrust, resources"),

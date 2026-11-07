@@ -2,49 +2,21 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Config;
+using Periapsis.Data.Parts.Modules;
 
-namespace Periapsis.Data.Parts.Modules;
+namespace Periapsis.Mod.SCANsat;
 
-/// <summary>
-/// The scan-type bits (plan 1402). Names and values of the mod's scan types as the published source lists them, <b>[P]</b>: https://raw.githubusercontent.com/S-C-A-N/SCANsat/dev/SCANsat/SCAN_Data/SCANtype.cs
-/// (read as text 2026-11-02; no binary opened). The part files write the same integers as <c>sensorType</c>, so a part's value is a set of these bits. The sim's coverage layer treats a bit as an opaque
-/// kind of map; only this table and the experiment/contract names give a bit a meaning.
-/// </summary>
-public static class ScanTypes
+/// <summary>Plan 1532: the SCANsat experiment ids and the scan-type bit each one reads its coverage from (the published <c>SCANexperiment</c> mapping, <b>[P]</b>).</summary>
+public static class ScanExperimentTypes
 {
-    /// <summary>The single bits.</summary>
-    public const int AltimetryLoRes = 1, AltimetryHiRes = 2, VisualLoRes = 4, Biome = 8, Anomaly = 16, AnomalyDetail = 32, VisualHiRes = 64, ResourceLoRes = 128, ResourceHiRes = 256;
-
-    /// <summary>Every bit of the nine.</summary>
-    public const int All = 511;
-
-    /// <summary>The nine single bits in order.</summary>
-    public static readonly int[] Bits = { AltimetryLoRes, AltimetryHiRes, VisualLoRes, Biome, Anomaly, AnomalyDetail, VisualHiRes, ResourceLoRes, ResourceHiRes };
-
-    /// <summary>The bit set a name stands for (the names of the experiments' and contracts' <c>scanType</c>), or 0 for an unknown name. Matched ignoring case.</summary>
-    public static int Parse(string? name) => (name ?? "").Trim().ToLowerInvariant() switch
+    /// <summary>The bit an experiment id reads its coverage from: the biome experiment reads <see cref="ScanTypes.Biome"/>, the resource one <see cref="ScanTypes.ResourceHiRes"/>, the visual one <see cref="ScanTypes.VisualHiRes"/>; 0 for another id.</summary>
+    public static int Bits(string? experimentType) => (experimentType ?? "").Trim() switch
     {
-        "altimetrylores" => AltimetryLoRes,
-        "altimetryhires" => AltimetryHiRes,
-        "altimetry" => AltimetryLoRes | AltimetryHiRes,
-        "visuallores" => VisualLoRes,
-        "biome" => Biome,
-        "anomaly" => Anomaly,
-        "anomalydetail" => AnomalyDetail,
-        "visualhires" => VisualHiRes,
-        "resourcelores" => ResourceLoRes,
-        "resourcehires" => ResourceHiRes,
-        _ => 0,
-    };
-
-    /// <summary>The bit an experiment id reads its coverage from (the published <c>SCANexperiment</c> mapping, <b>[P]</b>): the biome experiment reads <see cref="Biome"/>, the resource one <see cref="ResourceHiRes"/>, the visual one <see cref="VisualHiRes"/>; 0 for another id.</summary>
-    public static int OfExperimentType(string? experimentType) => (experimentType ?? "").Trim() switch
-    {
-        "SCANsatAltimetryLoRes" => AltimetryLoRes,
-        "SCANsatAltimetryHiRes" => AltimetryHiRes,
-        "SCANsatBiomeAnomaly" => Biome,
-        "SCANsatResources" => ResourceHiRes,
-        "SCANsatVisual" => VisualHiRes,
+        "SCANsatAltimetryLoRes" => ScanTypes.AltimetryLoRes,
+        "SCANsatAltimetryHiRes" => ScanTypes.AltimetryHiRes,
+        "SCANsatBiomeAnomaly" => ScanTypes.Biome,
+        "SCANsatResources" => ScanTypes.ResourceHiRes,
+        "SCANsatVisual" => ScanTypes.VisualHiRes,
         _ => 0,
     };
 }
@@ -77,6 +49,9 @@ public sealed class ScanSatModuleDefinition : ScannerModuleDefinition
 
     /// <inheritdoc />
     public override string Name => _name;
+
+    /// <inheritdoc />
+    public override string? StoppedFlag => FlagStopped;
 
     /// <inheritdoc />
     public override ScannerSpec? ReadSpec(ConfigNode module)
@@ -160,7 +135,7 @@ public sealed class ScanSatModuleDefinition : ScannerModuleDefinition
 /// above 97.5 counts as 100, below 30 as 0, between as is; the fraction times the experiment's science cap, minus what the subject already earned, is the data. The action collects it into the part's store.
 /// The session does the collecting (<c>DemoFreePlaySession.Scan</c>); this class names the module, its action and its readout.
 /// </summary>
-public sealed class ScanExperimentModuleDefinition : ModuleBehaviourDefinition
+public sealed class ScanExperimentModuleDefinition : ScanScienceModuleDefinition
 {
     /// <summary>The module name.</summary>
     public const string ModuleName = "SCANexperiment";
@@ -175,8 +150,15 @@ public sealed class ScanExperimentModuleDefinition : ModuleBehaviourDefinition
     public override string Name => ModuleName;
 
     /// <inheritdoc />
+    public override string CollectActionId => ActionCollect;
+
+    /// <inheritdoc />
+    public override ScanExperimentSpec? ReadExperiment(ConfigNode module) =>
+        ExperimentIdOf(module) is { } id && ScanExperimentTypes.Bits(id) != 0 ? new ScanExperimentSpec(id, ScanExperimentTypes.Bits(id)) : null;
+
+    /// <inheritdoc />
     public override IModuleBehaviour? Create(ConfigNode module) =>
-        ExperimentIdOf(module) is { } id && ScanTypes.OfExperimentType(id) != 0 ? new Instance(id, ScanTypes.OfExperimentType(id)) : null;
+        ReadExperiment(module) is { } spec ? new Instance(spec.ExperimentId, spec.TypeBits) : null;
 
     private sealed class Instance : IModuleBehaviour
     {
@@ -202,7 +184,7 @@ public sealed class ScanExperimentModuleDefinition : ModuleBehaviourDefinition
             {
                 var percent = scan.CoveragePercent(_bits);
                 fields.Add(new ModuleField("Coverage", "Coverage of " + scan.BodyName, percent.ToString("0.0", CultureInfo.InvariantCulture) + "%"));
-                fields.Add(new ModuleField("Science", "Counts", ScienceFraction(percent).ToString("0.##", CultureInfo.InvariantCulture) + " of the cap"));
+                fields.Add(new ModuleField("Science", "Counts", FractionOf(percent).ToString("0.##", CultureInfo.InvariantCulture) + " of the cap"));
             }
             return fields;
         }
@@ -211,5 +193,8 @@ public sealed class ScanExperimentModuleDefinition : ModuleBehaviourDefinition
     }
 
     /// <summary>The share of the experiment's science cap a coverage percent is worth: 0 below 30, 1 above 97.5, else the percent as a fraction (the published rule, [P]).</summary>
-    public static double ScienceFraction(double coveragePercent) => coveragePercent > 97.5 ? 1.0 : coveragePercent < 30.0 ? 0.0 : coveragePercent / 100.0;
+    public static double FractionOf(double coveragePercent) => coveragePercent > 97.5 ? 1.0 : coveragePercent < 30.0 ? 0.0 : coveragePercent / 100.0;
+
+    /// <inheritdoc />
+    public override double ScienceFraction(double coveragePercent) => FractionOf(coveragePercent);
 }

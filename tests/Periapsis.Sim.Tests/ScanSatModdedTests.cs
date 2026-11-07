@@ -4,6 +4,7 @@ using Periapsis.Data.Content;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Parts.Modules;
 using Periapsis.Data.Tests;
+using Periapsis.Mod.SCANsat;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;

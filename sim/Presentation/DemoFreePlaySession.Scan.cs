@@ -86,7 +86,7 @@ public sealed partial class DemoFreePlaySession
         foreach (var carrier in carriers)
             foreach (var (module, spec) in carrier.Specs)
             {
-                if (entry.ConverterStates is { } flags && flags.TryGetValue(ConverterKey.ModuleFlag(carrier.PartInstanceId, module, ScanSatModuleDefinition.FlagStopped), out var stopped) && stopped)
+                if (ScannerSpecs.StoppedFlagOf(module) is { } stopFlag && entry.ConverterStates is { } flags && flags.TryGetValue(ConverterKey.ModuleFlag(carrier.PartInstanceId, module, stopFlag), out var stopped) && stopped)
                     continue;
                 if (spec.EcRate > 0.0 && pool <= 0.0)
                     continue;
@@ -209,7 +209,7 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
-    /// Plan 1402: collects the science of a <c>SCANexperiment</c> module into the part's store (the published rule, <see cref="ScanExperimentModuleDefinition"/>): the experiment's science cap times the
+    /// Plan 1402: collects the science of a <c>SCANexperiment</c> module into the part's store (the rule of the registered <see cref="ScanScienceModuleDefinition"/>): the experiment's science cap times the
     /// share the coverage is worth, as data. Returns null when it ran, else why not. Each body is its own subject; the ledger counts what the subject already earned.
     /// </summary>
     public string? CollectScanScience(int vesselIndex, string partInstanceId)
@@ -220,20 +220,27 @@ public sealed partial class DemoFreePlaySession
         if (entry.AssemblyParts is null || !TryFindPart(entry, partInstanceId, out var part) || part.PartName is not { } name || _partCatalogueByName is null || !_partCatalogueByName.TryGetValue(name, out var def))
             return "no such part";
         string? experimentId = null;
+        var bits = 0;
+        ScanScienceModuleDefinition? scanScience = null;
         foreach (var node in part.BoundDefinition(def).SourceNode.Nodes)
         {
             var names = node.GetValues("name");
-            if (string.Equals(node.Name, "MODULE", StringComparison.Ordinal) && names.Count > 0 && string.Equals(names[0].Trim(), ScanExperimentModuleDefinition.ModuleName, StringComparison.Ordinal))
-                experimentId = ScanExperimentModuleDefinition.ExperimentIdOf(node);
+            if (string.Equals(node.Name, "MODULE", StringComparison.Ordinal) && names.Count > 0 && ModuleBehaviourRegistry.TryGet(names[0].Trim(), out var registered) && registered is ScanScienceModuleDefinition found)
+            {
+                // The last scan experiment module of the part wins (as before); one that names no known experiment leaves none.
+                var spec = found.ReadExperiment(node);
+                experimentId = spec?.ExperimentId;
+                bits = spec?.TypeBits ?? 0;
+                scanScience = found;
+            }
         }
-        var bits = ScanTypes.OfExperimentType(experimentId);
-        if (experimentId is null || bits == 0)
+        if (experimentId is null || bits == 0 || scanScience is null)
             return "no scan experiment";
         if (ScienceExperiments?.Find(experimentId) is not { } experiment)
             return "unknown experiment";
         if (!TryScanBody(vesselIndex, entry, out var body, out _, out _) || body.Name is not { Length: > 0 } bodyName)
             return "no body";
-        var fraction = ScanExperimentModuleDefinition.ScienceFraction(ScanMaps.Percent(bodyName, bits));
+        var fraction = scanScience.ScienceFraction(ScanMaps.Percent(bodyName, bits));
         if (fraction <= 0.0)
             return "coverage of " + bodyName + " is below 30%";
         var situation = vesselIndex == PrimaryVesselIndex && CurrentScienceSituation() is { } s ? s : ScienceSituation.InSpaceHigh;

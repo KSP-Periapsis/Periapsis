@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    Plan 1532 (ADR-019): the one list of mod head projects (mods/<ModName>/Head, assembly Periapsis.Mod.<ModName>.Head: what a mod draws and checks, engine-neutral). Only the presentation head imports it, so the
+    assemblies are copied beside the program and ModHeads finds them; the tools and test projects need only Mods.props. Adding a mod head is one line here.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)DMagic\Head\Periapsis.Mod.DMagic.Head.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Firespitter\Head\Periapsis.Mod.Firespitter.Head.csproj" />
+  </ItemGroup>
+</Project>

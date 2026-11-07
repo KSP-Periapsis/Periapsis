@@ -2,9 +2,12 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Config;
+using Periapsis.Data.Parts;
+using Periapsis.Data.Parts.Modules;
+using Periapsis.Data.Parts.Modules.SystemHeat;
 using Periapsis.Sim.Curves;
 
-namespace Periapsis.Data.Parts.Modules.SystemHeat;
+namespace Periapsis.Mod.SystemHeat;
 
 /// <summary>
 /// The fission modules of the SystemHeat family (plan 1440, F9 of plan 1387, <b>[P]</b>): <c>ModuleSystemHeatFissionReactor</c>, <c>ModuleSystemHeatFissionFuelContainer</c> and

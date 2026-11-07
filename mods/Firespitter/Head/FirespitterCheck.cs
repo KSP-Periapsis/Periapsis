@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using Godot;
+using Periapsis.Sim.Math;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Presentation.Mods;
 
-namespace Periapsis.GodotHead;
+namespace Periapsis.Mod.Firespitter.Head;
 
 /// <summary>
-/// The <c>firespitter</c> scenario (plan 1484): a biplane built of Firespitter parts (<c>tools/bench/firespitter-biplane.craft</c>: cockpit, tail fuselage, engine, a pair of gear) on the runway
+/// The <c>firespitter</c> scenario (plan 1484; plan 1532 moved it here from the head): a biplane built of Firespitter parts (<c>tools/bench/firespitter-biplane.craft</c>: cockpit, tail fuselage, engine, a pair of gear) on the runway
 /// (<c>-site runway -craft tools/bench/firespitter-biplane.craft -install &lt;modded copy&gt;</c>). The engine is staged at 1 s with the throttle at zero, so its rotor winds up on its own (the module's rise is
 /// <c>powerProduction / maxRPM</c> a second: 15 s to full), the throttle goes to 0.5 at 18 s and the aircraft rolls on its gear.
 /// <para>
@@ -20,7 +18,7 @@ namespace Periapsis.GodotHead;
 /// (<c>firespitter-gear-rest.png</c>, <c>firespitter-gear-roll.png</c>), the propeller blurred (<c>firespitter-prop.png</c>), the whole aircraft (<c>firespitter-craft.png</c>).
 /// </para>
 /// </summary>
-public sealed class FirespitterCheck
+public sealed class FirespitterCheck : IModHarnessCheck
 {
     public const string Scenario = "firespitter";
     public const double StageAtSeconds = 1.0;
@@ -28,22 +26,18 @@ public sealed class FirespitterCheck
     public const double ThrottleValue = 0.5;
     public const double ScenarioSeconds = 32.0;
 
-    public static bool IsScenario(string? scenario) => string.Equals(scenario, Scenario, StringComparison.OrdinalIgnoreCase);
-
+    private readonly IModHarnessHost _host;
     private readonly DemoFreePlaySession _session;
-    private readonly VesselNodes _vessel;
-    private readonly OrbitCamera? _camera;
-    private readonly Action<string> _saveShot;
+    private readonly IModVesselView _vessel;
     private readonly string _outDir;
     private bool _stageRequested;
     private string _view = "";
     private readonly HashSet<string> _taken = new();
-    private readonly Dictionary<string, object> _reads = new();
     private readonly List<object> _trace = new();
     private double _lastTrace = -10;
 
     // Per-wheel accumulated turn (degrees) of the mesh node and the distance the craft rolled while the throttle was on.
-    private readonly Dictionary<int, Basis> _lastWheelBasis = new();
+    private readonly Dictionary<int, Quat> _lastWheelRotation = new();
     private readonly Dictionary<int, double> _wheelTurnDegrees = new();
     private double _rolledMetres, _lastSpeed;
     private double _maxRpm, _rpmAt8 = -1, _rpmAt17 = -1, _thrustBeforeThrottle, _maxSpeed, _fuelStart = -1, _fuelEnd = -1;
@@ -57,13 +51,12 @@ public sealed class FirespitterCheck
     /// <summary>True when a measurement failed (the exit code is then 1).</summary>
     public bool Failed { get; private set; }
 
-    public FirespitterCheck(DemoFreePlaySession session, VesselNodes vessel, OrbitCamera? camera, Action<string> saveShot, string outDir)
+    public FirespitterCheck(IModHarnessHost host)
     {
-        _session = session;
-        _vessel = vessel;
-        _camera = camera;
-        _saveShot = saveShot;
-        _outDir = outDir;
+        _host = host;
+        _session = host.Session;
+        _vessel = host.Vessel;
+        _outDir = host.OutDirectory;
     }
 
     public void DriveBeforeStep(double t)
@@ -74,17 +67,6 @@ public sealed class FirespitterCheck
         var throttle = t >= ThrottleAtSeconds ? ThrottleValue : 0.0;
         var held = _session.CurrentControls;
         _session.SetControls(new FlightControls(throttle, held.Attitude, 0.0, 0.0, 0.0, StageRequested: stageNow));
-    }
-
-    private static IEnumerable<PartSpinNodes> SpinsUnder(Node node)
-    {
-        foreach (var child in node.GetChildren())
-        {
-            if (child is PartSpinNodes spin)
-                yield return spin;
-            foreach (var inner in SpinsUnder(child))
-                yield return inner;
-        }
     }
 
     public void Sample(double t, RenderFrameSnapshot frame)
@@ -123,41 +105,42 @@ public sealed class FirespitterCheck
             _thrustBeforeThrottle = Math.Max(_thrustBeforeThrottle, output);
 
         // The propeller: the turn of every rotor and the blur copies shown.
-        var spins = SpinsUnder(_vessel.Root).ToList();
-        var angles = spins.SelectMany(s => s.Angles).ToArray();
+        var angles = _vessel.SpinAngles();
+        var blurredNow = _vessel.BlurredCopies();
         // The rotors' angles are wrapped to a turn: add up the change of the first.
-        var turned = angles.Length == 0 ? 0.0 : angles[0];
+        var turned = angles.Count == 0 ? 0.0 : angles[0];
         if (_havePropAngle)
         {
             var step = Math.Abs(turned - _lastPropAngle);
             _propTurnDegrees += step > 180.0 ? 360.0 - step : step; // the shorter way round (a step is far under half a turn)
         }
         _lastPropAngle = turned;
-        _havePropAngle = angles.Length > 0;
+        _havePropAngle = angles.Count > 0;
         if (t < StageAtSeconds)
             _propTurnAtRest = _propTurnDegrees;
-        _blurredMax = Math.Max(_blurredMax, spins.Sum(s => s.BlurredCount));
+        _blurredMax = Math.Max(_blurredMax, blurredNow);
 
-        // The wheels: the accumulated turn of each wheel mesh node (the angle between its basis this frame and last).
+        // The wheels: the accumulated turn of each wheel mesh node (the angle between its orientation this frame and last).
         foreach (var g in gears)
         {
-            if (_vessel.PartPoses.Count <= g || _vessel.PartPoses[g] is not { Spin: { } spin } poses)
+            if (_vessel.WheelSpin(g) is not { } wheelSpin)
                 continue;
-            if (poses.Wheel is { } wheel)
+            if (wheelSpin.RadiusMetres is { } radius && wheelSpin.SpinScale is { } spinScale)
             {
-                _wheelRadius = wheel.RadiusMetres;
-                _wheelScale = wheel.SpinScale;
+                _wheelRadius = radius;
+                _wheelScale = spinScale;
             }
-            var basis = spin.Node.Transform.Basis.Orthonormalized();
-            if (_lastWheelBasis.TryGetValue(g, out var last))
+            var rotation = wheelSpin.Rotation;
+            if (_lastWheelRotation.TryGetValue(g, out var last))
             {
-                var delta = (last.Inverse() * basis).GetRotationQuaternion();
-                _wheelTurnDegrees[g] = _wheelTurnDegrees.GetValueOrDefault(g) + Mathf.RadToDeg(delta.GetAngle());
+                var delta = (last.Inverse * rotation).Normalized;
+                var angle = 2.0 * Math.Acos(Math.Clamp(Math.Abs(delta.W), 0.0, 1.0));
+                _wheelTurnDegrees[g] = _wheelTurnDegrees.GetValueOrDefault(g) + angle * 180.0 / Math.PI;
             }
-            _lastWheelBasis[g] = basis;
+            _lastWheelRotation[g] = rotation;
         }
         if (t >= ThrottleAtSeconds + 2.0)
-            _rolledMetres += 0.5 * (speed + _lastSpeed) * Harness.FixedStepSeconds;
+            _rolledMetres += 0.5 * (speed + _lastSpeed) * _host.FixedStepSeconds;
         _lastSpeed = speed;
 
         // Fuel: the first tank's liquid fuel, summed over the vessel.
@@ -166,58 +149,57 @@ public sealed class FirespitterCheck
             _fuelStart = fuel;
         _fuelEnd = fuel;
 
-        PlaceCamera(parts, engine, gears);
+        PlaceCamera(engine, gears);
         if (t - _lastTrace >= 2.0 - 1e-9)
         {
             _lastTrace = t;
-            _trace.Add(new { t = Math.Round(t, 2), rpm = rpm is null ? (double?)null : Math.Round(rpm.Value, 4), thrustFraction = Math.Round(output, 4), speed = Math.Round(speed, 2), propTurn = Math.Round(turned, 1), blurred = spins.Sum(s => s.BlurredCount), wheelTurn = _wheelTurnDegrees.Values.DefaultIfEmpty(0).Max() });
+            _trace.Add(new { t = Math.Round(t, 2), rpm = rpm is null ? (double?)null : Math.Round(rpm.Value, 4), thrustFraction = Math.Round(output, 4), speed = Math.Round(speed, 2), propTurn = Math.Round(turned, 1), blurred = blurredNow, wheelTurn = _wheelTurnDegrees.Values.DefaultIfEmpty(0).Max() });
         }
         Shot(t, 2.5, "gear-rest", "gear");
         Shot(t, 12.0, "prop", "prop");
         Shot(t, ThrottleAtSeconds + 9.0, "gear-roll", "gear");
         Shot(t, ThrottleAtSeconds + 11.0, "craft", "craft");
-        _ = parts;
     }
 
     private void Shot(double t, double at, string name, string view)
     {
         _view = t >= at - 0.5 && t <= at + 0.5 ? view : _view;
         if (t >= at - 1e-9 && _taken.Add(name))
-            _saveShot(System.IO.Path.Combine(_outDir, $"firespitter-{name}.png"));
+            _host.SaveShot(Path.Combine(_outDir, $"firespitter-{name}.png"));
     }
 
     /// <summary>The camera of the current view, fresh each frame (the aircraft rolls): from the side (the craft's lateral axis) at the gear, in front of the propeller, or far from the whole craft.</summary>
-    private void PlaceCamera(IReadOnlyList<RenderPartSnapshot> parts, int engine, List<int> gears)
+    private void PlaceCamera(int engine, List<int> gears)
     {
-        if (_camera is null || string.IsNullOrEmpty(_view))
+        if (!_host.HasCamera || string.IsNullOrEmpty(_view))
             return;
-        var up = (_vessel.RadialUpProvider?.Invoke() ?? Vector3.Up).Normalized();
-        if (up.LengthSquared() < 0.5)
+        var up = _vessel.Up.Normalized;
+        if (up.SqrMagnitude < 0.5)
             return;
-        var lateral = _vessel.Root.GlobalBasis * GodotFrames.Direction(Periapsis.Sim.Math.Vec3.UnitX);
-        lateral = (lateral - up * lateral.Dot(up)).Normalized();
-        if (lateral.LengthSquared() < 0.5)
-            lateral = up.Cross(Vector3.Forward).Normalized();
-        var forward = lateral.Cross(up).Normalized();
+        var lateral = _vessel.VesselDirection(Vec3.UnitX);
+        lateral = (lateral - up * Vec3.Dot(lateral, up)).Normalized;
+        if (lateral.SqrMagnitude < 0.5)
+            lateral = Vec3.Cross(up, new Vec3(0.0, 0.0, -1.0)).Normalized;
+        var forward = Vec3.Cross(lateral, up).Normalized;
         switch (_view)
         {
             case "gear" when gears.Count > 0:
             {
                 // The wheel mesh itself when the part has one (its hub is a metre from the part's origin), seen from the side.
-                var target = _vessel.PartPoses.Count > gears[0] && _vessel.PartPoses[gears[0]] is { Spin: { } wheel } ? wheel.Node.GlobalPosition : _vessel.PartNodes[gears[0]].GlobalPosition - up * 0.9f;
-                _camera.SetFreeView(target + lateral * 4.5f + up * 0.2f, target, up);
+                var target = _vessel.WheelSpin(gears[0]) is { } wheel ? wheel.Position : _vessel.PartPosition(gears[0]) - up * 0.9;
+                _host.SetFreeView(target + lateral * 4.5 + up * 0.2, target, up);
                 break;
             }
             case "prop":
             {
-                var target = _vessel.PartNodes[engine].GlobalPosition;
-                _camera.SetFreeView(target + forward * 3.0f + lateral * 1.5f + up * 0.4f, target, up);
+                var target = _vessel.PartPosition(engine);
+                _host.SetFreeView(target + forward * 3.0 + lateral * 1.5 + up * 0.4, target, up);
                 break;
             }
             default:
             {
-                var target = _vessel.PartNodes[engine].GlobalPosition - forward * 1.0f - up * 0.5f;
-                _camera.SetFreeView(target + lateral * 7.0f + forward * 3.0f + up * 1.2f, target, up);
+                var target = _vessel.PartPosition(engine) - forward * 1.0 - up * 0.5;
+                _host.SetFreeView(target + lateral * 7.0 + forward * 3.0 + up * 1.2, target, up);
                 break;
             }
         }

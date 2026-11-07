@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Plan 1532 (ADR-019): what Firespitter's support draws and checks: the `firespitter` harness scenario. Engine-neutral: it references the sim's mod head API (Periapsis.Sim.Presentation.Mods), no engine. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.Mod.Firespitter.Head</RootNamespace>
+    <AssemblyName>Periapsis.Mod.Firespitter.Head</AssemblyName>
+    <Optimize>true</Optimize>
+    <Description>The harness check of the Firespitter support.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\sim\Periapsis.Sim.csproj" />
+    <ProjectReference Include="..\..\..\data\Periapsis.Data.csproj" />
+  </ItemGroup>
+
+</Project>

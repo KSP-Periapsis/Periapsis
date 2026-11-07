@@ -32,5 +32,7 @@
 
   <!-- Plan 1522 (ADR-019): the mod support projects, copied beside the game and found by ModPlugins. -->
   <Import Project="..\mods\Mods.props" />
+  <!-- Plan 1532: the mod head projects (what a mod draws and checks), found by ModHeads. -->
+  <Import Project="..\mods\Heads.props" />
 
 </Project>

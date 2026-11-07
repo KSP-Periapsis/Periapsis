@@ -340,7 +340,9 @@ itself had no place to go.
 
 **Decision.**
 - **One folder per mod:** `mods/<ModName>/Sim/` is a project (`Periapsis.Mod.<ModName>.csproj`, assembly `Periapsis.Mod.<ModName>`) that references `data/` (and `sim/` when it needs it) and no engine (ADR-002).
-  `mods/<ModName>/Head/` (same naming, referencing the presentation head, engine-neutral name) exists only when the mod draws something.
+  `mods/<ModName>/Head/` (assembly `Periapsis.Mod.<ModName>.Head`) exists only when the mod draws or checks something. It references the engine-neutral head API (`sim/Presentation/ModHeads`: `IPeriapsisModHead`, the host
+  interfaces `IModHarnessHost`, `IModVesselView`, `IModScienceHost`), never an engine; `ModHeads` finds the implementations in the same `Periapsis.Mod.*` assemblies (plan 1532), `mods/Heads.props` is the one list
+  of head projects (only the presentation head imports it) and each head implements the host (Godot: `ModHarnessHost`, `ScienceCheck.ModScripts`). The core names no mod there either: a scenario or script is looked up by name.
 - **One registry, in the core.** `Periapsis.Data.Mods.IPeriapsisMod` is what a mod implements: its module behaviour definitions (`Modules`) and its alias table (`Aliases`: the mod's module name to the
   stock module whose job it does). The core never names a mod. `ModPlugins.Installed` finds every class implementing it in the assemblies named `Periapsis.Mod.*` that are loaded or sit beside the
   running program, sorted by assembly name, so a third-party mod built separately and dropped beside the game registers the same way. A broken mod assembly throws; it is not skipped.

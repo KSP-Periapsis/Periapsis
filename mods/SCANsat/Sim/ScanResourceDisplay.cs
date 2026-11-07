@@ -7,18 +7,30 @@ using Periapsis.Data.Parts.Modules;
 
 namespace Periapsis.Mod.SCANsat;
 
-/// <summary>Plan 1525 (ADR-019): SCANsat's registration (the resource display; the scanner, coverage and experiment modules are the core's).</summary>
+/// <summary>Plan 1525 (ADR-019): SCANsat's registration (the scanner, the stock-scanner patch module, the scan experiment and the resource display; the coverage layer is the core's, driven through <see cref="ScannerModuleDefinition"/> and <see cref="ScanScienceModuleDefinition"/>).</summary>
 public sealed class ScanSatMod : IPeriapsisMod
 {
     /// <inheritdoc />
     public string Name => "SCANsat";
 
     /// <inheritdoc />
-    public IReadOnlyList<ModuleBehaviourDefinition> Modules { get; } = new ModuleBehaviourDefinition[] { new ScanResourceDisplayDefinition() };
+    public IReadOnlyList<ModuleBehaviourDefinition> Modules { get; } = new ModuleBehaviourDefinition[]
+    {
+        new ScanSatModuleDefinition(), new ScanSatModuleDefinition(ScanSatModuleDefinition.ResourceScannerModuleName), new ScanExperimentModuleDefinition(), new ScanResourceDisplayDefinition(),
+    };
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, ModNote> CompatibilityNotes { get; } = new Dictionary<string, ModNote>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["SCANsat"] = new(ModStatus.Works, "Scanners, coverage, maps, palettes, export and the three contracts. The resource display's own settings (hide zero, biome lock) are not read.", "1400 to 1406, 1414, 1443, 1464"),
+    };
 
     /// <inheritdoc />
     public IReadOnlyDictionary<string, ModuleDocNote> ModuleNotes { get; } = new Dictionary<string, ModuleDocNote>(StringComparer.Ordinal)
     {
+        [ScanSatModuleDefinition.ModuleName] = new("SCANsat", "Scanner: scans the body below whenever on and charged; coverage, part window, start and stop", "sensorType, fov, min_alt, max_alt, best_alt, requireLight, scanName; RESOURCE node (ElectricCharge rate)"),
+        [ScanSatModuleDefinition.ResourceScannerModuleName] = new("SCANsat", "Scanner (the same rule as SCANsat) of the mod's patch on the stock survey and orbital scanners; part window, start and stop", "sensorType, fov, min_alt, max_alt, best_alt, requireLight, scanName; RESOURCE node (ElectricCharge rate)"),
+        [ScanExperimentModuleDefinition.ModuleName] = new("SCANsat", "Science from the coverage of the body below; collect action", "experimentType"),
         [ScanResourceDisplayDefinition.ModuleName] = new("SCANsat", "Part window row: the resource's abundance under the vessel (percent with the high-resolution resource scan, a five-point band with the low one, no data without, too high above the scanner's limit)", "ResourceName"),
     };
 }

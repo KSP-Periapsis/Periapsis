@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Mods;
+
 namespace Periapsis.Sim.Docs;
 
-/// <summary>The hand-written columns of one mod's row in <c>docs/43-mod-compatibility.md</c>.</summary>
-public sealed record ModNote(string Status, string Open, string Plans);
-
-/// <summary>Plan 1477: status, open bugs and plans per mod folder (hand-written; the counts beside them are measured by <see cref="ModCompatibilityDoc.Census"/>).</summary>
+/// <summary>
+/// Plan 1477: status, open bugs and plans per mod folder (hand-written; the counts beside them are measured by <see cref="ModCompatibilityDoc.Census"/>). Plan 1532: the rows of a mod that has a support project
+/// (<see cref="IPeriapsisMod.CompatibilityNotes"/>) live in that project; this table holds the rest (mods with no support project of their own, which the core cannot name through a registry).
+/// </summary>
 public static class ModCompatibilityNotes
 {
-    public const string Works = "Works";
-    public const string WorksWithGaps = "Works with gaps";
-    public const string Broken = "Broken";
-    public const string NotLoaded = "Not loaded";
+    public const string Works = ModStatus.Works;
+    public const string WorksWithGaps = ModStatus.WorksWithGaps;
+    public const string Broken = ModStatus.Broken;
+    public const string NotLoaded = ModStatus.NotLoaded;
 
     /// <summary>The status words, in the order the totals line lists them.</summary>
     public static IReadOnlyList<string> Statuses { get; } = new[] { Works, WorksWithGaps, Broken, NotLoaded };
@@ -26,10 +28,7 @@ public static class ModCompatibilityNotes
         ["CommunityResourcePack"] = new(Works, "Resource definitions and harvest definitions are read; nothing open.", "22, 25, 1387"),
         ["CommunityTechTree"] = new(Works, "Tech tree 63 nodes without it, 145 with it (82 added); no code gap found.", "1392"),
         ["ContractConfigurator"] = new(WorksWithGaps, "105 of 105 contracts of the copy ready and playable. Expression functions and methods with no body (tech tree, launch sites, agencies, vessel mass and size, orbit period, part engine numbers; the tables in 42 section 5.4 and 5.5) make a contract using them unavailable; the mod's other packs' own contract types (DMagic's) are not built.", "1405, 1441, 1442"),
-        ["DeployableEngines"] = new(Works, "Engine hold on the deploy animation and the engine-mode clip work; look-at constraints of the Near Future mount links work.", "1403, 1447"),
-        ["DMagicOrbitalScience"] = new(WorksWithGaps, "31 of 36 parts work. Not built: anomaly scanner, asteroid scanner, seismic hammer and sensor (5 parts). Gaps `[H]`: animation timing, several stored samples, asteroid reports, bathymetry depth always Shallow, DMagic's own contract types.", "1476"),
         ["DynamicBatteryStorage"] = new(NotLoaded, "Code (a DLL) with a settings file and localisation; no part of the copy carries a module of it, so there is nothing to load.", "1387"),
-        ["Firespitter"] = new(WorksWithGaps, "Built (plan 1484): engines (`FSengine`: stage, activate, rotor wind-up, throttle, fuel, air), propeller spin and blur (`FSplanePropellerSpinner`), alternator, wheels (`FSwheel`: radius, travel, brakes, motor, roll of the mesh) and the editor-only aids. Not built: wings (`FSwing`, `FSliftSurface`), engine sounds, texture, mesh and fuel switches, thrust-transform switch, propeller tweaks and atmospheric nerf, hand crank, floats, part turners and the rest (see plan 1484 section 4).", "1387, 1471, 1484"),
         ["FuelTanksPlus"] = new(WorksWithGaps, "3 parts carry `FSfuelSwitch` or `FStextureSwitch2` (fuel mix and texture switch inert); the other 45 work. Titles were raw names before plan 1471 (48 of 591), 0 after.", "1471"),
         ["JSI"] = new(NotLoaded, "RasterPropMonitor: the IVA monitor props and the computer are not read, so the 2 external-camera parts load with `JSIExternalCameraSelector` inert. Used by other packs only for IVA, so left out by the dependency rule.", "1387"),
         ["Mk2Expansion"] = new(WorksWithGaps, "2 parts with `ModuleSystemHeatFissionEngine` (the Mk2 fission engines) have no behaviour; RPM computer and `SCANRPMStorage` are IVA-only. Lift fans and turboprop list under Engine since plan 1471.", "1471, 1472"),
@@ -41,16 +40,24 @@ public static class ModCompatibilityNotes
         ["NearFuturePropulsion"] = new(Works, "Variable engines, RCS glow per nozzle, model emitters and all engine settings work; the RCS glow curve is one value per part `[H]`.", "1389, 1444, 1447, 1452, 1478, 1480"),
         ["NearFutureSolar"] = new(Works, "Curved panels written as stock panels; nothing open.", "1387, 1395"),
         ["NearFutureSpacecraft"] = new(Works, "`SCANRPMStorage` on 10 pods is RasterPropMonitor's data store and does nothing without it. Cabin light colour changer works; the mirrored RCS nozzles of the pods fire the right way since plan 1480 (`command-ppd-1` and 9 other modded parts).", "1452, 1478, 1480"),
-        ["ReStock"] = new(WorksWithGaps, "Replacement models and textures of stock parts (patches, no parts of its own): visual bugs of modded part models are open under plan 1472. Its plugin modules are inert (see ReStockPlus).", "660, 1471, 1472"),
-        ["ReStockPlus"] = new(WorksWithGaps, "Cosmetic modules inert on 25 parts: depth mask, fairing materials, RCS glow, enhanced light, constraints. Visual bugs of modded part models are open under plan 1472.", "1471, 1472"),
-        ["SCANsat"] = new(Works, "Scanners, coverage, maps, palettes, export and the three contracts. The resource display's own settings (hide zero, biome lock) are not read.", "1400 to 1406, 1414, 1443, 1464"),
         ["SmokeScreen"] = new(NotLoaded, "Particle plugin (a DLL); the effect models' own emitters are drawn instead (plans 1389, 1444).", "1389, 1444"),
-        ["SystemHeat"] = new(Works, "Loops, radiators, exchangers, sinks, converters, reactors, fuel containers and animators: 68 of 68 module instances have a behaviour.", "1431, 1440"),
-        ["WildBlueIndustries"] = new(WorksWithGaps, "Kerbal Actuators: the hover controller and rotor spinner work (used by Near Future Aeronautics). The sample arm and crane (2 parts, 5 modules) are left out by decision (dependency rule).", "1464"),
         ["XenonHallThrusters"] = new(Works, "Patches only: Near Future Propulsion's Hall thrusters switch to xenon; the Waterfall file is gated and not run.", "660, 1387"),
     };
 
-    /// <summary>The note of a folder; a folder with none throws, so a newly installed mod must be written up here.</summary>
-    public static ModNote For(string folder) =>
-        Notes.TryGetValue(folder, out var n) ? n : throw new InvalidOperationException($"no compatibility note for mod folder '{folder}' (add it to ModCompatibilityNotes)");
+    /// <summary>The note of a folder: the one an installed mod's support project gives, else this table's; a folder with none throws, so a newly installed mod must be written up (in its support project, or here).</summary>
+    public static ModNote For(string folder)
+    {
+        foreach (var mod in ModPlugins.Installed)
+            if (FindIgnoringCase(mod.CompatibilityNotes, folder) is { } fromMod)
+                return fromMod;
+        return Notes.TryGetValue(folder, out var n) ? n : throw new InvalidOperationException($"no compatibility note for mod folder '{folder}' (add it to its mod project's CompatibilityNotes, or to ModCompatibilityNotes when the mod has none)");
+    }
+
+    private static ModNote? FindIgnoringCase(IReadOnlyDictionary<string, ModNote> notes, string folder)
+    {
+        foreach (var pair in notes)
+            if (string.Equals(pair.Key, folder, StringComparison.OrdinalIgnoreCase))
+                return pair.Value;
+        return null;
+    }
 }

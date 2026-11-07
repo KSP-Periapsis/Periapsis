@@ -18,6 +18,12 @@ public sealed class WbiMod : IPeriapsisMod
     public IReadOnlyList<ModuleBehaviourDefinition> Modules { get; } = new ModuleBehaviourDefinition[] { new HoverControllerDefinition(), new PropSpinnerDefinition() };
 
     /// <inheritdoc />
+    public IReadOnlyDictionary<string, ModNote> CompatibilityNotes { get; } = new Dictionary<string, ModNote>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["WildBlueIndustries"] = new(ModStatus.WorksWithGaps, "Kerbal Actuators: the hover controller and rotor spinner work (used by Near Future Aeronautics). The sample arm and crane (2 parts, 5 modules) are left out by decision (dependency rule).", "1464"),
+    };
+
+    /// <inheritdoc />
     public IReadOnlyDictionary<string, ModuleDocNote> ModuleNotes { get; } = new Dictionary<string, ModuleDocNote>(StringComparer.Ordinal)
     {
         [HoverControllerDefinition.ModuleName] = new("Near Future Aeronautics", "Stepped: vertical-speed hold for the part's own engine (full thrust below the target climb rate, none at or above it, the engine ignores the main throttle); part window actions toggle, target up and down, kill", "verticalSpeedIncrements"),

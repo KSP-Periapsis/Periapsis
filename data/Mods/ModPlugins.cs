@@ -39,7 +39,22 @@ public static class ModPlugins
         return resolved;
     }
 
+    private static readonly Lazy<IReadOnlyList<Assembly>> FoundAssemblies = new(LoadAssemblies, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    /// <summary>Plan 1532: every mod assembly (<c>Periapsis.Mod.*</c>, loaded or beside the program), in name order: the Sim projects and the Head projects. A head-side registry (<c>ModHeads</c>) scans these for its own interface.</summary>
+    public static IReadOnlyList<Assembly> Assemblies => FoundAssemblies.Value;
+
     private static IReadOnlyList<IPeriapsisMod> Discover()
+    {
+        var mods = new List<IPeriapsisMod>();
+        foreach (var assembly in Assemblies)
+            foreach (var type in assembly.GetTypes().OrderBy(t => t.FullName, StringComparer.Ordinal))
+                if (!type.IsAbstract && !type.IsInterface && typeof(IPeriapsisMod).IsAssignableFrom(type))
+                    mods.Add((IPeriapsisMod)(Activator.CreateInstance(type) ?? throw new InvalidOperationException("Mod " + type.FullName + " could not be created.")));
+        return mods;
+    }
+
+    private static IReadOnlyList<Assembly> LoadAssemblies()
     {
         var assemblies = new SortedDictionary<string, Assembly>(StringComparer.Ordinal);
         foreach (var loaded in AppDomain.CurrentDomain.GetAssemblies())
@@ -56,11 +71,6 @@ public static class ModPlugins
                     assemblies[name] = context.LoadFromAssemblyPath(path);
             }
 
-        var mods = new List<IPeriapsisMod>();
-        foreach (var assembly in assemblies.Values)
-            foreach (var type in assembly.GetTypes().OrderBy(t => t.FullName, StringComparer.Ordinal))
-                if (!type.IsAbstract && !type.IsInterface && typeof(IPeriapsisMod).IsAssignableFrom(type))
-                    mods.Add((IPeriapsisMod)(Activator.CreateInstance(type) ?? throw new InvalidOperationException("Mod " + type.FullName + " could not be created.")));
-        return mods;
+        return assemblies.Values.ToList();
     }
 }

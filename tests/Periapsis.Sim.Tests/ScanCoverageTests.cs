@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Data.Parts;
 using Periapsis.Data.Parts.Modules;
+using Periapsis.Mod.SCANsat;
 using Periapsis.Sim.Config;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;

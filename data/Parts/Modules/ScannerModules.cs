@@ -43,6 +43,34 @@ public abstract class ScannerModuleDefinition : ModuleBehaviourDefinition
 {
     /// <summary>The scanner's numbers from its module node, or null when the node senses nothing.</summary>
     public abstract ScannerSpec? ReadSpec(Periapsis.Data.Config.ConfigNode module);
+
+    /// <summary>Plan 1532: the module flag the player's switch sets to stop the scanner (the session leaves a stopped scanner out), or null when the scanner has no switch.</summary>
+    public virtual string? StoppedFlag => null;
+
+    /// <inheritdoc />
+    public override bool ReadsScanInFlight => true;
+}
+
+/// <summary>What one scan experiment module of a part is (plan 1532, from the SCANsat mod's rule of plan 1402): its experiment id and the scan-type bits its coverage is read from.</summary>
+public sealed record ScanExperimentSpec(string ExperimentId, int TypeBits);
+
+/// <summary>
+/// Plan 1532: a module definition for a scan experiment (science from the coverage of the body below). Registered like any module; the session's collect action finds it through <see cref="ReadExperiment"/>, so the
+/// core names no mod. <see cref="CollectActionId"/> is the part-window action that files the result; <see cref="ScienceFraction"/> is the share of the experiment's cap a coverage percent is worth.
+/// </summary>
+public abstract class ScanScienceModuleDefinition : ModuleBehaviourDefinition
+{
+    /// <summary>The experiment of a module node, or null when it names none that is known.</summary>
+    public abstract ScanExperimentSpec? ReadExperiment(Periapsis.Data.Config.ConfigNode module);
+
+    /// <summary>The action id that collects a result into the part's store.</summary>
+    public abstract string CollectActionId { get; }
+
+    /// <summary>The share of the experiment's science cap a coverage percent is worth.</summary>
+    public abstract double ScienceFraction(double coveragePercent);
+
+    /// <inheritdoc />
+    public override bool ReadsScanInFlight => true;
 }
 
 /// <summary>The scanner modules of a part (plan 1402): the specs of its registered scanner modules, in module order.</summary>
@@ -51,6 +79,10 @@ public static class ScannerSpecs
     private static readonly ConditionalWeakTable<PartDefinition, IReadOnlyList<(string Module, ScannerSpec Spec)>> Cache = new();
 
     private static readonly IReadOnlyList<(string Module, ScannerSpec Spec)> None = Array.Empty<(string, ScannerSpec)>();
+
+    /// <summary>The stop-switch flag of the registered scanner module <paramref name="moduleName"/> (<see cref="ScannerModuleDefinition.StoppedFlag"/>), or null.</summary>
+    public static string? StoppedFlagOf(string moduleName) =>
+        ModuleBehaviourRegistry.TryGet(moduleName, out var definition) && definition is ScannerModuleDefinition scanner ? scanner.StoppedFlag : null;
 
     /// <summary>The scanner specs of a part definition (read once per definition; the list is shared and empty when the part has none).</summary>
     public static IReadOnlyList<(string Module, ScannerSpec Spec)> Of(PartDefinition part) => Cache.GetValue(part, Read);

@@ -119,9 +119,9 @@ public class DMagicScienceTests
         Assert.Equal(1.0, ScienceModuleRules.SpaceScale("space-scale:oops"), 9);
         Assert.True(ScienceModuleRules.IsBathymetry("bathymetry"));
         Assert.Null(ScienceModuleRules.BodyRefusal(null, "Anywhere", false));
-        Assert.Null(ScienceModuleRules.BodyRefusal(ScienceModuleRules.AtmosphereOrListedBody, "Anywhere", true));
-        Assert.Null(ScienceModuleRules.BodyRefusal(ScienceModuleRules.AtmosphereOrListedBody, "Bop", false));
-        Assert.NotNull(ScienceModuleRules.BodyRefusal(ScienceModuleRules.AtmosphereOrListedBody, "Mun", false));
+        Assert.Null(ScienceModuleRules.BodyRefusal(Periapsis.Mod.DMagic.DMagicScienceModules.BioDrillRule, "Anywhere", true));
+        Assert.Null(ScienceModuleRules.BodyRefusal(Periapsis.Mod.DMagic.DMagicScienceModules.BioDrillRule, "Bop", false));
+        Assert.NotNull(ScienceModuleRules.BodyRefusal(Periapsis.Mod.DMagic.DMagicScienceModules.BioDrillRule, "Mun", false));
     }
 
     // ---- the modded copy ------------------------------------------------------------------------------------------------------------

@@ -1,0 +1,7 @@
+# Task 1532
+1. Build the `mods/<ModName>/Head/` mechanism: `IPeriapsisModHead` and the engine-neutral host API in `sim/Presentation/ModHeads`, `ModHeads` (finds `Periapsis.Mod.*` assemblies through `ModPlugins.Assemblies`), `mods/Heads.props` (imported by the Godot head only), `godot/Scripts/Harness/Common/ModHarnessHost.cs` (the Godot implementation).
+2. Move the `firespitter` scenario to `mods/Firespitter/Head` and the `dmagic` science script to `mods/DMagic/Head`; the harness runs a mod scenario by name (`Boot`, `Harness`), the science scenario takes a mod's script (`ScienceCheck.ModScripts.cs`).
+3. SCANsat scanner, `ModuleSCANresourceScanner` and experiment modules to `mods/SCANsat/Sim` with generic hooks (`ReadsScanInFlight`, `ScannerModuleDefinition.StoppedFlag`, `ScanScienceModuleDefinition`); SystemHeat heat and reactor modules to `mods/SystemHeat/Sim`; the state drivers to `mods/NearFuture/Sim`.
+4. `IPeriapsisMod.CompatibilityNotes` (and `ModNote` in `data`): the rows of mods with a project leave `ModCompatibilityNotes`; the DMagic science rules leave `ScienceModuleRules` (`atmosphere-or-bodies:` is generic, the body list is in the DMagic project).
+5. Quick tier plus the mod tests with `PERIAPSIS_KSP_INSTALL` and `PERIAPSIS_MOD_CORPUS` (none skipped); `-harness firespitter` and `-harness editor-catalogue` against an `origin/main` run; 0 warnings.
+6. Update the stub, `AGENTS.md`, ADR-019 and the project plan.

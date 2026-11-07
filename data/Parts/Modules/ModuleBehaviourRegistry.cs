@@ -26,19 +26,10 @@ public static class ModuleBehaviourRegistry
     private static Dictionary<string, ModuleBehaviourDefinition> BuiltIn()
     {
         var map = new Dictionary<string, ModuleBehaviourDefinition>(StringComparer.Ordinal);
-        foreach (var definition in new ModuleBehaviourDefinition[] { new CurvedSolarPanelBehaviour(), new DischargeCapacitorBehaviour(), new VariableIspEngineBehaviour(), new VariablePowerEngineBehaviour(), new ScanSatModuleDefinition(), new ScanSatModuleDefinition(ScanSatModuleDefinition.ResourceScannerModuleName), new ScanExperimentModuleDefinition(), new AdvancedColorChangerBehaviour() })
-            map[definition.Name] = definition;
-        // Plan 1431: the heat-loop modules (SystemHeat family).
-        foreach (var definition in SystemHeat.SystemHeatModules.All)
-            map[definition.Name] = definition;
-        // Plan 1440: the fission modules (reactor, fuel container, resource animator).
-        foreach (var definition in SystemHeat.ReactorModules.All)
+        foreach (var definition in new ModuleBehaviourDefinition[] { new CurvedSolarPanelBehaviour(), new DischargeCapacitorBehaviour(), new VariableIspEngineBehaviour(), new VariablePowerEngineBehaviour(), new AdvancedColorChangerBehaviour() })
             map[definition.Name] = definition;
         // Plan 1445: the antenna feed family (feed, feedable transmitter, deployable reflector).
         foreach (var definition in AntennaFeedModules.All)
-            map[definition.Name] = definition;
-        // Plan 1403: the state-driven animation and colour modules.
-        foreach (var definition in StateDriverModules.All)
             map[definition.Name] = definition;
         // Plan 1522: the modules of the installed mod support (mods/<ModName>/Sim, found by ModPlugins).
         foreach (var mod in Periapsis.Data.Mods.ModPlugins.Installed)
@@ -98,6 +89,10 @@ public static class ModuleBehaviourRegistry
     /// <summary>Plan 1525: true when the registered module <paramref name="moduleName"/> reads the scan coverage even when landed (see <see cref="ModuleBehaviourDefinition.ReadsScanWhenLanded"/>).</summary>
     public static bool ReadsScanWhenLanded(string moduleName) =>
         _byName.TryGetValue(moduleName, out var definition) && definition.ReadsScanWhenLanded;
+
+    /// <summary>Plan 1532: true when the registered module <paramref name="moduleName"/> reads the scan coverage while the vessel is not landed (see <see cref="ModuleBehaviourDefinition.ReadsScanInFlight"/>).</summary>
+    public static bool ReadsScanInFlight(string moduleName) =>
+        _byName.TryGetValue(moduleName, out var definition) && definition.ReadsScanInFlight;
 
     /// <summary>Plan 1403: the animation position the part's engines wait for after activation, or null when no registered module holds them. The largest of the modules'.</summary>
     public static double? EngineHoldOf(PartDefinition part) => EngineHolds.GetValue(part, p =>

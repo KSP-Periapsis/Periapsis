@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Plan 1532 (ADR-019): what DMagic Orbital Science's support checks in the head: the `dmagic` script of the science harness scenario. Engine-neutral: it references the sim's mod head API, no engine. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.Mod.DMagic.Head</RootNamespace>
+    <AssemblyName>Periapsis.Mod.DMagic.Head</AssemblyName>
+    <Optimize>true</Optimize>
+    <Description>The harness script of the DMagic Orbital Science support.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\sim\Periapsis.Sim.csproj" />
+    <ProjectReference Include="..\..\..\data\Periapsis.Data.csproj" />
+  </ItemGroup>
+
+</Project>

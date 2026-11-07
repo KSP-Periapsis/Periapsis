@@ -23,6 +23,9 @@ public interface IPeriapsisMod
     /// <summary>Plan 1525: the mod's rows of the modding-surface table (<c>docs/42</c>), one per module in <see cref="Modules"/>: its pack, what it does and the config keys it reads.</summary>
     IReadOnlyDictionary<string, ModuleDocNote> ModuleNotes => EmptyNotes.Value;
 
+    /// <summary>Plan 1532: the mod's rows of the mod compatibility table (<c>docs/43</c>), keyed by the mod's install folder name (case ignored): status, open bugs and plans. Empty by default; a folder of a mod with no support project keeps its row in the core table.</summary>
+    IReadOnlyDictionary<string, ModNote> CompatibilityNotes => EmptyCompatibility.Value;
+
     /// <summary>Plan 1525: the names of the model objects of <paramref name="part"/> the mod says are never drawn (a placeholder the mod's own plugin turns into something invisible). Empty by default.</summary>
     IReadOnlyList<string> HiddenObjects(PartDefinition part) => Array.Empty<string>();
 
@@ -35,6 +38,23 @@ public interface IPeriapsisMod
 
 /// <summary>Plan 1525: the hand-written columns of one module's row in the modding-surface table.</summary>
 public sealed record ModuleDocNote(string Pack, string Behaviour, string Keys);
+
+/// <summary>Plan 1532: the hand-written columns of one mod's row in <c>docs/43-mod-compatibility.md</c> (moved from the sim's doc generator so a mod project can hold its own).</summary>
+public sealed record ModNote(string Status, string Open, string Plans);
+
+/// <summary>Plan 1532: the status words of <see cref="ModNote.Status"/>.</summary>
+public static class ModStatus
+{
+    public const string Works = "Works";
+    public const string WorksWithGaps = "Works with gaps";
+    public const string Broken = "Broken";
+    public const string NotLoaded = "Not loaded";
+}
+
+internal static class EmptyCompatibility
+{
+    internal static readonly IReadOnlyDictionary<string, ModNote> Value = new Dictionary<string, ModNote>(0);
+}
 
 internal static class EmptyNotes
 {

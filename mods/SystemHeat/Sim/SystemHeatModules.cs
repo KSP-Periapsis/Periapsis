@@ -2,9 +2,12 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Config;
+using Periapsis.Data.Parts;
+using Periapsis.Data.Parts.Modules;
+using Periapsis.Data.Parts.Modules.SystemHeat;
 using Periapsis.Sim.Curves;
 
-namespace Periapsis.Data.Parts.Modules.SystemHeat;
+namespace Periapsis.Mod.SystemHeat;
 
 /// <summary>
 /// The plugin modules of the SystemHeat family that have a behaviour through the registry (plan 1431, F8 of plan 1387, <b>[P]</b>): <c>ModuleSystemHeat</c> (a coolant volume in a loop),

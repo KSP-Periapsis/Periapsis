@@ -450,7 +450,7 @@ public sealed partial class DemoFreePlaySession
                     break;
                 }
         var context = new ModuleContext(inventory, entry.ConverterStates, partInstanceId, moduleName, 0.0, PoolChargeOf(inventory), kept,
-            moduleName is ScanSatModuleDefinition.ModuleName or ScanSatModuleDefinition.ResourceScannerModuleName or ScanExperimentModuleDefinition.ModuleName && !IsVesselLanded(vesselIndex)
+            ModuleBehaviourRegistry.ReadsScanInFlight(moduleName) && !IsVesselLanded(vesselIndex) // plan 1532: a scanner or a scan experiment, asked of the definition
                 || ModuleBehaviourRegistry.ReadsScanWhenLanded(moduleName) // plan 1464: a resource display reads the ground under the vessel, landed too
                 ? ScanReadoutOf(vesselIndex, entry, IsVesselLanded(vesselIndex)) : null)
         {
@@ -544,7 +544,7 @@ public sealed partial class DemoFreePlaySession
         var entry = World.Vessels[vesselIndex];
         if (FindBehaviour(entry, partInstanceId, moduleName) is not { } behaviour || ContextFor(vesselIndex, partInstanceId, moduleName) is not { } context)
             return "no such module";
-        if (string.Equals(moduleName, ScanExperimentModuleDefinition.ModuleName, StringComparison.Ordinal) && actionId == ScanExperimentModuleDefinition.ActionCollect)
+        if (ModuleBehaviourRegistry.TryGet(moduleName, out var registered) && registered is ScanScienceModuleDefinition scanScience && actionId == scanScience.CollectActionId)
             return CollectScanScience(vesselIndex, partInstanceId); // plan 1402: the science goes into the part's store
         foreach (var setting in behaviour.InvokeSetting(actionId, context))
             if (ApplyModuleSetting(vesselIndex, partInstanceId, moduleName, setting) is { } why)

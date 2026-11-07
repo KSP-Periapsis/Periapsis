@@ -6,6 +6,7 @@ using System.Linq;
 using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Presentation.Mods;
 using Periapsis.Sim.Science;
 using Periapsis.Sim.World;
 
@@ -62,9 +63,15 @@ public sealed partial class ScienceCheck
         _scriptName = string.Equals(script, "eva", StringComparison.OrdinalIgnoreCase) ? "eva" : string.Equals(script, "kits", StringComparison.OrdinalIgnoreCase) ? "kits"
             : string.Equals(script, "archive", StringComparison.OrdinalIgnoreCase) ? "archive" : string.Equals(script, "transmit", StringComparison.OrdinalIgnoreCase) ? "transmit"
             : string.Equals(script, "transmitall", StringComparison.OrdinalIgnoreCase) ? "transmitall" : string.Equals(script, "lab", StringComparison.OrdinalIgnoreCase) ? "lab"
-            : string.Equals(script, "construction", StringComparison.OrdinalIgnoreCase) ? "construction" : string.Equals(script, "dmagic", StringComparison.OrdinalIgnoreCase) ? "dmagic" : "pad";
-        if (_scriptName == "dmagic")
-            BuildDMagicScript();
+            : string.Equals(script, "construction", StringComparison.OrdinalIgnoreCase) ? "construction" : "pad";
+        // Plan 1532: a script a mod head adds (mods/<ModName>/Head) takes its name; the built-in names above win.
+        var modScript = _scriptName == "pad" && !string.Equals(script, "pad", StringComparison.OrdinalIgnoreCase) ? ModHeads.FindScienceScript(script) : null;
+        if (modScript is not null)
+        {
+            _scriptName = modScript.Name;
+            foreach (var step in modScript.Build(new ModScienceHost(this)))
+                _script.Add((step.Name, step.Run));
+        }
         else if (_scriptName == "construction")
             BuildConstructionScript();
         else if (_scriptName == "eva")

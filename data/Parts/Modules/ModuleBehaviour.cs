@@ -191,6 +191,9 @@ public abstract class ModuleBehaviourDefinition
     /// <summary>Plan 1525: true when the module's part window reads the scan coverage under the vessel even when it is landed (a resource display reads the ground); false by default.</summary>
     public virtual bool ReadsScanWhenLanded => false;
 
+    /// <summary>Plan 1532: true when the module's part window reads the scan coverage under the vessel while it is not landed (a scanner, a scan experiment); false by default. Scanners and scan experiments (<see cref="ScannerModuleDefinition"/>, <see cref="ScanScienceModuleDefinition"/>) say true.</summary>
+    public virtual bool ReadsScanInFlight => false;
+
     /// <summary>The tunings of the part's engine modules at <paramref name="setting"/>; empty when the module does not change an engine.</summary>
     public virtual IReadOnlyList<EngineTuning> EngineTunings(ConfigNode module, double setting) => Array.Empty<EngineTuning>();
 }

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Plan 1532 (ADR-019): the state-driver modules of Near Future and Deployable Engines (a colour or animation that follows throttle, engine state or mode, look-at constraints, the engine deploy hold). Data layer only, no engine (ADR-002). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.Mod.NearFuture</RootNamespace>
+    <AssemblyName>Periapsis.Mod.NearFuture</AssemblyName>
+    <Optimize>true</Optimize>
+    <Description>Support for the Near Future and Deployable Engines state-driver modules.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\data\Periapsis.Data.csproj" />
+  </ItemGroup>
+
+</Project>

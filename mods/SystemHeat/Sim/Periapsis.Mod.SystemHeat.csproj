@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Plan 1532 (ADR-019): SystemHeat support: the heat-loop, radiator, exchanger, sink, converter, reactor, fuel container and animator modules (plans 1431, 1440). The loop model they feed (HeatSimulation) stays in the data layer. Data layer only, no engine (ADR-002). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.Mod.SystemHeat</RootNamespace>
+    <AssemblyName>Periapsis.Mod.SystemHeat</AssemblyName>
+    <Optimize>true</Optimize>
+    <Description>Support for the SystemHeat heat-loop and reactor modules.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\data\Periapsis.Data.csproj" />
+  </ItemGroup>
+
+</Project>

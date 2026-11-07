@@ -2,12 +2,14 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Config;
-using Periapsis.Sim.Curves;
+using Periapsis.Data.Parts;
+using Periapsis.Data.Parts.Modules;
+using static Periapsis.Data.Parts.Modules.ColourDriverReading;
 
-namespace Periapsis.Data.Parts.Modules;
+namespace Periapsis.Mod.NearFuture;
 
 /// <summary>
-/// Plan 1403 (F5 of plan 1387): the plugin modules that only make a part's animation or colour follow part state. Each is one <see cref="ModuleBehaviourDefinition"/> that returns
+/// Plan 1403 (F5 of plan 1387; moved to this project by plan 1532): the plugin modules that only make a part's animation or colour follow part state. Each is one <see cref="ModuleBehaviourDefinition"/> that returns
 /// <see cref="GlowDriverSpec"/>s (<see cref="ModuleBehaviourDefinition.GlowDrivers"/>); the presentation layer plays them (<c>PartGlow</c>) and the heads write the result into the part's
 /// materials and nodes. Provenance <b>[P]</b>: the keys are the shipped configs'; the rules are read as text from the mods' published source
 /// (<c>ModuleDeployableEngine</c>: https://github.com/post-kerbin-mining-corporation/DeployableEngines/blob/master/Source/DeployableEngines/ModuleDeployableEngine.cs). The source of
@@ -19,46 +21,13 @@ public static class StateDriverModules
     /// <summary>The definitions registered by <see cref="ModuleBehaviourRegistry"/>.</summary>
     public static IReadOnlyList<ModuleBehaviourDefinition> All { get; } = new ModuleBehaviourDefinition[]
     {
-        new ThrottleEffectsDefinition(), new DeployableEngineDefinition(), new MultiStateEngineDefinition(), new HeatColorAnimatorDefinition(),
+        new ThrottleEffectsDefinition(), new DeployableEngineDefinition(), new MultiStateEngineDefinition(),
         new RcsEmissiveDefinition(), new LookAtConstraintDefinition(),
     };
 
     private const string ColorChanger = "ModuleColorChanger";
 
     private static string? Text(ConfigNode node, string key) => ModuleBehaviourRegistry.Text(node, key);
-
-    private static HermiteCurve? Curve(ConfigNode module, string name)
-    {
-        foreach (var child in module.Nodes)
-        {
-            if (!string.Equals(child.Name, name, StringComparison.Ordinal))
-                continue;
-            var keys = CurveNode.Parse(child);
-            return keys.Count == 0 ? null : new HermiteCurve(keys);
-        }
-        return null;
-    }
-
-    /// <summary>The colour a colour-changer module node sets (its shader property, curves and renderer filters).</summary>
-    internal static ColourDriver ColourOf(ConfigNode module) =>
-        new(Text(module, "shaderProperty") ?? "_EmissiveColor", Curve(module, "redCurve"), Curve(module, "greenCurve"), Curve(module, "blueCurve"),
-            Renderers(module, "includedRenderer"), Renderers(module, "excludedRenderer"));
-
-    /// <summary>
-    /// Plan 1472: the renderer names a colour changer lists, under the singular key (<c>includedRenderer</c>) or the plural one (<c>includedRenderers</c>: 22 of the modded copy's files, the
-    /// ReStock+ Pug among them), a comma-separated list; trimmed and joined with commas, null when the module names none. Only the singular key was read, so the Pug's throttle glow
-    /// (<c>_TintColor</c> on <c>EngineCoreGlow</c> alone) coloured every surface, and its plain shroud became an additive black plane: invisible.
-    /// </summary>
-    internal static string? Renderers(ConfigNode module, string singularKey)
-    {
-        var raw = new List<string>();
-        // Plan 1530: SystemHeat's colour animator names the same filter `includedTransformList` / `excludedTransformList` (the Near Future nuclear fuel containers'
-        // `WasteLights,WasteLightsGlow`); with it unread, the colour filtered nothing and made the whole container, its hull too, an additive black surface: drawn black.
-        foreach (var key in new[] { singularKey, singularKey + "s", singularKey.Replace("Renderer", "TransformList", StringComparison.Ordinal) })
-            if (Text(module, key) is { } text)
-                raw.AddRange(text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-        return raw.Count == 0 ? null : string.Join(",", raw);
-    }
 
     private static bool IsTrue(string? value) => value is not null && value.Equals("true", StringComparison.OrdinalIgnoreCase);
 
@@ -89,23 +58,6 @@ public static class StateDriverModules
             return result;
         }
     }
-
-    /// <summary>
-    /// <c>ModuleSystemHeatColorAnimator</c> (plan 1440, <b>[P]</b>: published source, <c>ModuleSystemHeatColorAnimator.cs</c>): a colour whose position is a scalar that another module sets by this animator's
-    /// <c>moduleID</c> (a radiator: its loop's temperature over the radiator's range; a resource animator: a tank's fill). The sim works the scalar out (<c>IScalarModule</c>) and the heads read it as
-    /// <see cref="GlowDriverKind.Scalar"/>. The mod's own <c>animRate</c> smoothing (plan 1447) moves the colour linearly toward the scalar in <c>PartGlow</c>.
-    /// </summary>
-    private sealed class HeatColorAnimatorDefinition : ModuleBehaviourDefinition
-    {
-        public override string Name => "ModuleSystemHeatColorAnimator";
-
-        public override IReadOnlyList<GlowDriverSpec> GlowDrivers(ConfigNode module, ConfigNode part) =>
-            new[] { new GlowDriverSpec(GlowDriverKind.Scalar, string.Empty, 0.0, null, true, ColourOf(module), Text(module, "moduleID") ?? string.Empty, AnimRateOf(module)) };
-    }
-
-    /// <summary>Plan 1447: the colour animator's <c>animRate</c> (position units per second; the published colour changers step linearly at it), 0 when absent or not positive.</summary>
-    private static double AnimRateOf(ConfigNode module) =>
-        double.TryParse(Text(module, "animRate"), NumberStyles.Float, CultureInfo.InvariantCulture, out var r) && r > 0.0 && !double.IsInfinity(r) ? r : 0.0;
 
     /// <summary>
     /// <c>ModuleRCSEmissive</c> (plan 1447, <b>[P]</b>: published source, <c>NearFuturePropulsion/Source/RCSEmissive.cs</c>, read as text): for each thruster transform of the part's RCS module the first child
