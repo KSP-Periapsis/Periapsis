@@ -539,7 +539,10 @@ public sealed partial class DemoFreePlaySession
         var exitBoxes = PartBoxesOfControlled();
         var airlockExit = AirlockExit(entry, s.Key, attitude, phys.Position, exitBoxes);
         // Plan 420: a part with a ladder next to its hatch (every stock pod and cockpit has one) puts the person out holding that ladder, as the original does; a part without one keeps the exit below.
-        var ladderStart = EvaStartsOnLadder ? LadderAtHatch(entry, s.Key, attitude, phys.Position, up) : null;
+        // Plan 1547 (owner: the person who steps out is aligned with the camera): a ladder holds the person to the rungs, facing them and with their head along the ladder, which is not the camera's
+        // forward and up (a launched pod looked right by chance, a stranded cabin seen from anywhere did not). With a camera known the person takes the hatch exit below, aligned, and grabs the ladder
+        // with the grab key.
+        var ladderStart = EvaStartsOnLadder && !(EvaCameraForward is not null && EvaCameraBeforeLadder) ? LadderAtHatch(entry, s.Key, attitude, phys.Position, up) : null;
         Vec3 position;
         Vec3 faceAway;
         if (ladderStart is { } onLadder)

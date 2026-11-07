@@ -117,6 +117,44 @@ public class EvaLadderSituation520Tests
         }
     }
 
+    /// <summary>Plan 1547: with the head's camera known the person who steps out is aligned with it and not held to the rungs (which face another way); the ladder start still works for a script that asks.</summary>
+    [InstallTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_person_stepping_out_with_a_camera_is_aligned_with_it_and_not_put_on_the_ladder(bool cameraBeforeLadder)
+    {
+        var dir = TempDir();
+        try
+        {
+            if (Build(sea: false, dir) is not { } s)
+                return;
+            var name = s.PrimaryCrew.Values.SelectMany(n => n).First();
+            s.TryPrimaryPhys(out var pod, out _);
+            var up = pod.Position.Normalized;
+            var east = Vec3.Cross(Vec3.UnitZ, up).Normalized;
+            s.EvaStartsOnLadder = true;
+            s.EvaCameraBeforeLadder = cameraBeforeLadder;
+            s.EvaCameraForward = (east * 0.8 + up * 0.2).Normalized;
+            s.EvaCameraUp = up;
+            Assert.Null(s.GoEva(name));
+            for (var i = 0; i < 25; i++)
+                s.Step(0.02);
+            Assert.Equal(!cameraBeforeLadder, s.EvaHeld);
+            if (cameraBeforeLadder)
+            {
+                s.TryPrimaryPhys(out var person, out _);
+                var personUp = person.Position.Normalized;
+                var heading = (east - personUp * Vec3.Dot(east, personUp)).Normalized;
+                var att = s.EffectiveAttitude;
+                Assert.True(Vec3.Dot(att.Rotate(Vec3.UnitZ), heading) > System.Math.Cos(2 * System.Math.PI / 180.0));
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [InstallFact]
     public void A_person_on_the_ladder_of_a_landed_craft_is_landed_and_not_flying_low()
     {

@@ -90,6 +90,7 @@ public sealed partial class EvaCheck
         _site = site;
         // Plan 420: only the ladder script starts a person on the pod's ladder; the other scripts measure the plain hatch exit, the fall and the jetpack.
         _session.EvaStartsOnLadder = site == "ladder";
+        _session.EvaCameraBeforeLadder = site != "ladder"; // plan 1547: the ladder script measures the ladder start itself
         _finish = finish;
         _saveShot = saveShot;
         _outDir = outDir;
@@ -210,6 +211,11 @@ public sealed partial class EvaCheck
                     Go("p_cold");
                     break;
                 }
+                if (Rescue)
+                {
+                    BeginRescue(); // plan 1547
+                    break;
+                }
                 if (double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_EVA_CAM_YAW"), System.Globalization.CultureInfo.InvariantCulture, out var camYaw))
                 {
                     if (!_yawSet) { _camera.YawDegrees = camYaw; _yawSet = true; break; } // plan 741: go outside with the camera turned (it takes the turn a frame later)
@@ -229,6 +235,9 @@ public sealed partial class EvaCheck
                 break;
             case "roofTurn" or "roofWalk" or "roofDown" or "roofBoard" or "roofOut2":
                 RoofKeys(ref keys);
+                break;
+            case "rs_go" or "rs_letgo":
+                RescueKeys(ref keys);
                 break;
             case "chuteKey" when InStage < 0.01:
                 keys.EvaChute = true;
@@ -495,6 +504,9 @@ public sealed partial class EvaCheck
                 break;
             case "w_start" or "w_run":
                 WarpStages();
+                break;
+            case "rs_wait" or "rs_turned" or "rs_go" or "rs_ladder" or "rs_letgo":
+                RescueSample();
                 break;
             case "land":
                 if (_session.EvaOnGround)
