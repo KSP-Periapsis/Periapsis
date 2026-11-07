@@ -29,6 +29,15 @@ only what the orchestrator does; it doesn't repeat those.
 - **Parallel agents:** at most **3** at once; the laptop struggles with more. Fill every free slot while the budget
   allows.
 - Check `get_usage` before every new start.
+- **Reminder hooks (plan 1518, advisory only, never block).** `.claude/hooks/orchestrator-reminders.ps1` (`.sh` twin; tests
+  `orchestrator-reminders.tests.ps1`) does three things. After each `get_usage` it prints a verdict per figure (weekly vs the
+  day's cap: START or cap reached; 5-hour at 80 %: STOP; context at 50 %: HAND OVER). On a finished agent (`SubagentStop`) it says
+  a slot is free. On each owner message (`UserPromptSubmit`) it prints a 4-line reminder of the budget, hand-over, main-checkout
+  and plain-language rules. The last two run only in an orchestrator session, which is any session that has called `get_usage`
+  (the hook drops `orchestrator-<session id>.marker` in the state folder at the first call; so the first prompt of a day carries
+  no reminder). **Setting the day's cap:** when the owner gives one, write the bare number into `cap.txt` in the state folder,
+  `%TEMP%\periapsis-orchestrator\cap.txt` on Windows (`${TMPDIR:-/tmp}/periapsis-orchestrator/cap.txt` elsewhere; the Write tool
+  does it), e.g. `50`. Without the file the cap is 100 %. Write it again when the owner changes the cap.
 
 ## 3. When the owner reports something
 
