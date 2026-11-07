@@ -72,6 +72,36 @@ public class MultiJettisonTests
 
     [InstallFact]
     [Trait("Tier", "Install")]
+    public void Install_a_staged_jettison_only_part_gets_a_decoupler_like_stage_card_until_it_has_gone()
+    {
+        if (ModRoot() is not { } root)
+            return;
+        var catalogue = PartCatalogue.FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(root)).Catalogue;
+        var byName = catalogue.Parts.ToDictionary(p => p.Name, p => p, StringComparer.Ordinal);
+        const string name = "nfe-reactor-25-1";
+        var dir = Path.Combine(Path.GetTempPath(), "periapsis-mj-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var craft = Path.Combine(dir, "mj.craft");
+        File.WriteAllText(craft, CraftText(name));
+        var s = FlightSessionBootstrap.Create(new FlightSessionRequest { InstallRoot = root, CraftPath = craft, Data = ModData(root), SpawnOnPad = true }).Session!;
+        var part = s.World.Vessels[0].AssemblyParts!.Single() with { Stage = 3 };
+
+        var rows = Periapsis.Sim.Craft.StageStack.BuildStageStack(new[] { part }, null, null, byName, null, null, null, 3);
+        var row = Assert.Single(rows);
+        Assert.Equal(3, row.Stage);
+        var group = Assert.Single(row.IconGroups);
+        Assert.Equal(StageIconKind.DecouplerRadial, group.Kind);
+        Assert.Equal(1, group.Count);
+
+        // The released piece is not a stage card of its own, and the part that has let go has nothing left to fire.
+        var piece = part with { JettisonOnly = "AeroshellPanel" };
+        Assert.Empty(Periapsis.Sim.Craft.StageStack.BuildStageStack(new[] { piece }, null, null, byName, null, null, null, 3));
+        var gone = part with { JettisonedObjects = "AeroshellPanel" };
+        Assert.Empty(Periapsis.Sim.Craft.StageStack.BuildStageStack(new[] { gone }, null, null, byName, null, null, null, 3));
+    }
+
+    [InstallFact]
+    [Trait("Tier", "Install")]
     public void Install_every_reactor_of_the_modded_copy_has_the_spec_and_one_sheds_its_panels_as_debris_that_a_save_keeps()
     {
         if (ModRoot() is not { } root)

@@ -1014,6 +1014,10 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public int CurrentStage => PrimaryInventory?.CurrentStage ?? 0;
 
+    // Plan 1540: the most Δv each stage of the primary vessel was seen to have, what the stage card's bar is measured against.
+    private readonly Dictionary<int, double> _stageFullDv = new();
+    private string? _stageFullDvVessel;
+
     /// <summary>How many times the stage key has fired so far (plan 315: the sound of a staging is one event per rise).</summary>
     public int StagingSerial { get; private set; }
 
@@ -2555,12 +2559,27 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.stage-stack", ref lapH);
                 foreach (var row in analysis.Rows)
                     dvByStage[row.Stage] = row.DeltaVMetresPerSecond;
 
+                // Plan 1540: the bar is the Δv left over the most this stage was seen to have (kept per stage for this vessel), so it moves with the readout.
+                var dvVessel = World.Vessels[PrimaryVesselIndex].Pid;
+                if (!string.Equals(dvVessel, _stageFullDvVessel, StringComparison.Ordinal))
+                {
+                    _stageFullDv.Clear();
+                    _stageFullDvVessel = dvVessel;
+                }
                 var enriched = new List<StageStackRow>(stageStack.Count);
                 foreach (var row in stageStack)
                 {
+                    var rowDv = dvByStage.TryGetValue(row.Stage, out var dv) ? dv : 0;
+                    var full = _stageFullDv.TryGetValue(row.Stage, out var seen) ? seen : 0;
+                    if (rowDv > full)
+                    {
+                        full = rowDv;
+                        _stageFullDv[row.Stage] = rowDv;
+                    }
                     enriched.Add(row with
                     {
-                        DeltaVMetresPerSecond = dvByStage.TryGetValue(row.Stage, out var dv) ? dv : 0,
+                        DeltaVMetresPerSecond = rowDv,
+                        DeltaVFraction = full > 0 ? System.Math.Clamp(rowDv / full, 0.0, 1.0) : null,
                     });
                 }
                 stageStack = enriched;

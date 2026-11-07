@@ -99,6 +99,12 @@ public readonly record struct StageStackRow
     public double DeltaVMetresPerSecond { get; init; }
 
     /// <summary>
+    /// Plan 1540: what is left of this stage's Δv over the most it was seen to have (0 to 1), the number the card's bar draws so it tracks the Δv text. Null when the Δv is not known
+    /// (the bar then falls back to <see cref="FuelFraction"/>). Fuel is not linear in Δv (the rocket equation is a log), and the drop group is not the whole feed set, so the fuel share drifted from the readout.
+    /// </summary>
+    public double? DeltaVFraction { get; init; }
+
+    /// <summary>
     /// True when this stage will fire on the next Space press.
     /// Derived from <see cref="DemoFreePlaySession.CurrentStage"/>, ensuring the HUD and firing code
     /// point at exactly the same stage.
@@ -191,6 +197,12 @@ public static class StageStack
                 // Plan 1436: a deployable panel the player staged keeps its stage row (staging deploys it).
                 counts.DeployableCount++;
             }
+            else if (part.JettisonOnly is null && part.JettisonedObjects is null // the released piece and a part that has let go have nothing left to fire
+                && Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.ObjectJettisonOf(def) is not null)
+            {
+                // Plan 1540: a part whose only stage action is letting go of named objects (a reactor's aeroshell panels) gets a decoupler-like card.
+                counts.JettisonCount++;
+            }
         }
 
         if (partsByStage.Count == 0)
@@ -201,7 +213,7 @@ public static class StageStack
         foreach (var (stage, counts) in partsByStage.Reverse())
         {
             // Skip stages with no stageable parts
-            if (counts.EnginePartIds.Count == 0 && counts.DecouplerCount == 0 && counts.ParachuteCount == 0 && counts.DeployableCount == 0)
+            if (counts.EnginePartIds.Count == 0 && counts.DecouplerCount == 0 && counts.ParachuteCount == 0 && counts.DeployableCount == 0 && counts.JettisonCount == 0)
                 continue;
 
             var lapS = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
@@ -318,6 +330,14 @@ public static class StageStack
             var key = (StageIconKind.Parachute, EngineIconState.NotFired, chuteState, chuteSafety);
             groups.TryGetValue(key, out var c);
             groups[key] = c + 1;
+        }
+
+        if (counts.JettisonCount > 0)
+        {
+            // Plan 1540: the panels leave sideways, so the radial decoupler's icon.
+            var key = (StageIconKind.DecouplerRadial, EngineIconState.NotFired, ChuteIconState.Stowed, (ChuteSafety?)null);
+            groups.TryGetValue(key, out var c);
+            groups[key] = c + counts.JettisonCount;
         }
 
         if (counts.DeployableCount > 0)
@@ -451,6 +471,7 @@ public static class StageStack
         public StageIconKind DecouplerKind { get; set; } = StageIconKind.DecouplerStack;
         public int ParachuteCount { get; set; }
         public int DeployableCount { get; set; }
+        public int JettisonCount { get; set; }
         public HashSet<string> ParachutePartIds { get; } = new(StringComparer.Ordinal);
     }
 }

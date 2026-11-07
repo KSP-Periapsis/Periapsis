@@ -287,6 +287,9 @@ public sealed class StagingCheck
             var groups = row.IconGroups?.Count ?? 0;
             if (card.TileCount != groups)
                 return $"card {i} tiles {card.TileCount} vs groups {groups}";
+            // Plan 1540: the bar is the Δv left over the stage's Δv (to the bar's three decimals), not a fuel share.
+            if (card.FuelBarShown && Math.Abs(card.FuelFraction - (row.DeltaVFraction ?? row.FuelFraction)) > 0.002)
+                return $"card {i} (stage {row.Stage}) bar {card.FuelFraction:F3} vs Δv fraction {(row.DeltaVFraction ?? row.FuelFraction):F3}";
         }
         return null;
     }
@@ -302,11 +305,12 @@ public sealed class StagingCheck
             ["sessionCurrentStage"] = _session.CurrentStage,
             ["cards"] = cards.Select(c => new Dictionary<string, object?>
             {
-                ["stage"] = c.Stage, ["active"] = c.Active, ["deltaV"] = c.DeltaVText, ["tiles"] = c.TileCount, ["fuelBar"] = c.FuelBarShown,
+                ["stage"] = c.Stage, ["active"] = c.Active, ["deltaV"] = c.DeltaVText, ["tiles"] = c.TileCount, ["fuelBar"] = c.FuelBarShown, ["barValue"] = Math.Round(c.FuelFraction, 3),
             }).ToList(),
             ["simRows"] = rows.Select(r => new Dictionary<string, object?>
             {
                 ["stage"] = r.Stage, ["next"] = r.IsNextStageToFire, ["deltaVMetresPerSecond"] = Math.Round(r.DeltaVMetresPerSecond, 3),
+                ["deltaVFraction"] = r.DeltaVFraction is { } f ? Math.Round(f, 3) : null, ["fuelFraction"] = Math.Round(r.FuelFraction, 3),
                 ["iconGroups"] = r.IconGroups?.Count ?? 0, ["burning"] = r.BurningEngineCount,
             }).ToList(),
         };

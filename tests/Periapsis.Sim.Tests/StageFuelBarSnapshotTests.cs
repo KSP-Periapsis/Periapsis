@@ -166,4 +166,41 @@ public class StageFuelBarSnapshotTests
         Assert.Equal(0.5, row.FuelFraction, precision: 3);
         Assert.Equal(0.75, row.FeedFuelFraction, precision: 3);
     }
+
+    /// <summary>
+    /// Plan 1540: the bar follows the Δv readout. When the tank group that drops next is empty the fuel share reads 0 (the staging cue) while the engine still has the
+    /// other tank and the Δv text still shows a number; the bar (<c>DeltaVFraction</c>) must then be the Δv left over the Δv the stage started with, never 0.
+    /// </summary>
+    [Fact]
+    public void Bar_tracks_the_stage_delta_v_and_does_not_read_empty_while_delta_v_is_left()
+    {
+        var session = CreateSession();
+        session.SetControls(session.CurrentControls with { Throttle = 1, StageRequested = true });
+        session.Step(0.02);
+        session.SetControls(session.CurrentControls with { StageRequested = false });
+
+        var first = Assert.Single(session.BuildFlightHudSnapshot()!.Value.StageStack!, r => r.EngineCount > 0);
+        Assert.NotNull(first.DeltaVFraction);
+        Assert.True(first.DeltaVMetresPerSecond > 0);
+        Assert.Equal(1.0, first.DeltaVFraction!.Value, precision: 3);
+
+        var previous = 1.0;
+        var sawDropGroupEmpty = false;
+        for (var i = 0; i < 600; i++)
+        {
+            session.Step(0.05);
+            var row = Assert.Single(session.BuildFlightHudSnapshot()!.Value.StageStack!, r => r.EngineCount > 0);
+            var fraction = row.DeltaVFraction!.Value;
+            Assert.True(fraction <= previous + 1e-9, $"the bar rose from {previous} to {fraction}");
+            Assert.Equal(row.DeltaVMetresPerSecond / first.DeltaVMetresPerSecond, fraction, precision: 3);
+            previous = fraction;
+            if (row.FuelFraction < 1e-9 && row.DeltaVMetresPerSecond > 1.0)
+            {
+                sawDropGroupEmpty = true;
+                Assert.True(fraction > 0.01, $"bar {fraction} reads empty with {row.DeltaVMetresPerSecond:F1} m/s left");
+                break;
+            }
+        }
+        Assert.True(sawDropGroupEmpty, "the drop group never emptied while the stage still had Δv");
+    }
 }

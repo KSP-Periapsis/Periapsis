@@ -114,7 +114,7 @@ public sealed partial class StageStackView : VBoxContainer
                 card.Panel.AddThemeStyleboxOverride("panel", CardStyle(card.Active));
             }
             card.Fuel.Visible = i == fuelRow;
-            card.Fuel.Value = row.FuelFraction;
+            card.Fuel.Value = row.DeltaVFraction ?? row.FuelFraction; // plan 1540: the bar follows the Δv text
             SyncTiles(card, row);
         }
     }
