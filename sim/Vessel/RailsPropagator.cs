@@ -210,22 +210,29 @@ public static class RailsPropagator
                 nameof(node),
                 "Manoeuvre UT is in the past relative to vessel UniversalTime.");
 
-        var atBurn = Propagate(
+        if (maxStep <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxStep), "maxStep must be positive.");
+
+        // Plan 1562: the walk goes from one sphere change to the next, with the bodies where their ephemerides put them then (the 60 s step took 300 ms for a quarter of a star orbit, and
+        // took a node on an encounter patch or after an escape to the present's frozen places, where the encounter is not).
+        var atBurn = PatchedPropagation.Propagate(
             vessel,
             bodies,
             bodyPositionsInertial,
-            node.UniversalTime,
-            maxStep,
-            bodyVelocitiesInertial);
+            bodyVelocitiesInertial,
+            node.UniversalTime);
 
+        var positions = new Dictionary<int, Vec3>(bodies.Count);
+        var velocities = new Dictionary<int, Vec3>(bodies.Count);
+        Periapsis.Sim.Orbit.ForwardOrbitPath.PositionsAt(bodies, node.UniversalTime, bodyPositionsInertial, bodyVelocitiesInertial, positions, velocities);
         return ApplyImpulsiveDeltaVLocal(
             atBurn,
             bodies,
-            bodyPositionsInertial,
+            positions,
             node.DeltaVPrograde,
             node.DeltaVNormal,
             node.DeltaVRadial,
-            bodyVelocitiesInertial);
+            velocities);
     }
 
     private static RailsVessel RebindAtInertial(

@@ -181,18 +181,26 @@ public readonly record struct ManoeuvreNodeMarker(int Index, bool Selected, Vec3
 /// </summary>
 public sealed class PickPath
 {
-    internal PickPath(int index, IReadOnlyList<ForwardOrbitPath.Point> points, Vec3 centre, bool loop)
+    internal PickPath(int index, IReadOnlyList<ForwardOrbitPath.Point> points, Vec3 centre, bool loop, int attractorId = -1, bool later = false)
     {
         Index = index;
         Points = points;
         Centre = centre;
         Loop = loop;
+        AttractorId = attractorId;
+        Later = later;
     }
 
     public int Index { get; }
     public IReadOnlyList<ForwardOrbitPath.Point> Points { get; }
     public Vec3 Centre { get; }
     public bool Loop { get; }
+
+    /// <summary>Plan 1562: the body the points are relative to (-1 when not recorded).</summary>
+    public int AttractorId { get; }
+
+    /// <summary>Plan 1562: true for a patch after the path's own first segment (an encounter, what follows it, a transfer arc): a node on it starts from a body other than the vessel's.</summary>
+    public bool Later { get; }
 }
 
 /// <summary>Everything <see cref="OrbitLines.Sample"/> needs besides the world.</summary>
@@ -922,7 +930,7 @@ public sealed class OrbitLines
             // The chain is folded once and shared: the segments, the burn frames and the post-burn elements all start from it.
             _ghostStates = plan.GetChainedStates(vessel, world.Bodies, world.BodyPositions, world.BodyVelocities, pinned);
             _ghostSegments = _ghostStates is null ? null : plan.GetChainedSegments(_ghostStates, world.Bodies, world.BodyPositions, world.BodyVelocities, samples);
-            _ghostBases = _ghostStates is null ? null : plan.GetAllNodeBasesAtEpoch(_ghostStates, world.Bodies);
+            _ghostBases = _ghostStates is null ? null : plan.GetAllNodeBasesAtEpoch(_ghostStates, world.Bodies, world.BodyPositions, world.BodyVelocities);
         }
         catch (ArgumentException)
         {
@@ -979,12 +987,17 @@ public sealed class OrbitLines
                 continue;
             var attractor = segment.Current[0].AttractorId;
             var centre = Centre(world, attractor);
+            var node = plan.Nodes[i];
+            // Plan 1562: a node on a later patch of the path it starts from (the encounter, an orbit of the star after an escape) puts its planned orbit about that patch's body where the path
+            // got to it (the anchor the patch is drawn about), not where the body is now: the orbit starts at the node on the line.
+            if (!query.NoPatchedConics && !query.LegacyNodeMarker && LaterPatch(set, i, node.UniversalTime, attractor) is { } later)
+                centre = later.Centre + query.Origin + NodePosition(later.Points, node.UniversalTime) - segment.Current[0].Relative;
 
             var main = Line(OrbitLineKind.GhostCurrent, i);
             FillPath(main, segment.Current, attractor, centre, query.Origin, ut, segment.Loop);
             if (main.Count >= 2)
                 set.Lines.Add(main);
-            set.PickPaths.Add(new PickPath(i + 1, segment.Current, centre - query.Origin, segment.Loop));
+            set.PickPaths.Add(new PickPath(i + 1, segment.Current, centre - query.Origin, segment.Loop, attractor));
 
             if (!query.NoPatchedConics && segment.Next.Count >= 2 && segment.NextBodyId is int nextId)
             {
@@ -996,7 +1009,7 @@ public sealed class OrbitLines
                 FillPath(patch, segment.Next, nextId, nextCentre, query.Origin, ut, loop: false);
                 if (patch.Count >= 2)
                     set.Lines.Add(patch);
-                set.PickPaths.Add(new PickPath(i + 1, segment.Next, nextCentre - query.Origin, false));
+                set.PickPaths.Add(new PickPath(i + 1, segment.Next, nextCentre - query.Origin, false, nextId, later: true));
                 AddPatchChain(world, set, query.Origin, segment, attractor, centre, nextCentre, OrbitLineKind.GhostPatchLater, i, i, i + 1, ut, query.FocusBodyId);
             }
 
@@ -1007,11 +1020,10 @@ public sealed class OrbitLines
                 FillPath(transfer, segment.Transfer, transferId, transferCentre, query.Origin, ut, loop: false);
                 if (transfer.Count >= 2)
                     set.Lines.Add(transfer);
-                set.PickPaths.Add(new PickPath(i + 1, segment.Transfer, transferCentre - query.Origin, false));
+                set.PickPaths.Add(new PickPath(i + 1, segment.Transfer, transferCentre - query.Origin, false, transferId, later: true));
             }
 
             // The node: where the planned orbit starts, and the direction of its burn in the frame at its own epoch.
-            var node = plan.Nodes[i];
             var position = centre + NodePosition(segment.Current, node.UniversalTime) - query.Origin;
             // Plan 385: while the planned orbit lags the plan (a node being dragged), the node sits on the path it starts from, which the drag does not change, so the handle follows the pointer every frame.
             if (!query.LegacyNodeMarker && _ghostHash != planHash && PrePath(set, i, node.UniversalTime) is { } onPath)
@@ -1028,6 +1040,22 @@ public sealed class OrbitLines
             if (dvMagnitude >= UnchangedOrbitDeltaV)
                 AddPlannedApsides(world, query, i, centre - query.Origin, set);
         }
+    }
+
+    /// <summary>
+    /// Plan 1562: the later patch (an encounter, what follows it, a transfer arc) of the path node <paramref name="i"/> starts from that covers <paramref name="ut"/> and is about
+    /// <paramref name="attractorId"/>, or null (the node is on the path's own first segment).
+    /// </summary>
+    private static PickPath? LaterPatch(OrbitLineSet set, int i, double ut, int attractorId)
+    {
+        foreach (var path in set.PickPaths)
+        {
+            if (path.Index != i || !path.Later || path.AttractorId != attractorId || path.Points.Count < 2)
+                continue;
+            if (path.Points[0].Ut <= ut && ut <= path.Points[path.Points.Count - 1].Ut)
+                return path;
+        }
+        return null;
     }
 
     /// <summary>Plan 385: the picking path node <paramref name="i"/> starts from (index i) that covers <paramref name="ut"/>, or null.</summary>
@@ -1054,9 +1082,7 @@ public sealed class OrbitLines
         var after = states[i + 1];
         if (Find(world.Bodies, after.DominantBodyId) is not BodyRecord attractor || attractor.Mu <= 0)
             return;
-        // The planned orbit's line is anchored at the body the segment starts in; a burn that changes the dominant body (a state already in a new sphere) draws about its own.
-        if (world.BodyPositions.TryGetValue(after.DominantBodyId, out var attractorPosition))
-            shift = attractorPosition - set.Origin;
+        // The planned orbit's line is anchored at the body the segment starts in (plan 1562: where the path got to it, for a node on a later patch), which is the one the caller's shift is about.
         var elements = after.Elements;
         if (!double.IsFinite(elements.SemiMajorAxis) || !double.IsFinite(elements.Eccentricity))
             return;
@@ -1119,7 +1145,7 @@ public sealed class OrbitLines
                 FillPath(line, patch.Points, patch.BodyId, anchors[k], origin, ut, loop: false);
                 if (line.Count >= 2)
                     set.Lines.Add(line);
-                set.PickPaths.Add(new PickPath(pickIndex, patch.Points, anchors[k] - origin, false));
+                set.PickPaths.Add(new PickPath(pickIndex, patch.Points, anchors[k] - origin, false, patch.BodyId, later: true));
             }
 
             if (Find(world.Bodies, patch.BodyId) is not BodyRecord body || patch.Points.Count < 2)
@@ -1419,7 +1445,7 @@ public sealed class OrbitLines
         FillPath(current, path.Current, vessel.DominantBodyId, centre, query.Origin, ut, path.Loop);
         if (current.Count >= 2)
             set.Lines.Add(current);
-        set.PickPaths.Add(new PickPath(0, path.Current, centre - query.Origin, path.Loop));
+        set.PickPaths.Add(new PickPath(0, path.Current, centre - query.Origin, path.Loop, vessel.DominantBodyId));
 
         if (!query.NoPatchedConics && path.Next.Count >= 2 && path.NextBodyId is int nextId)
         {
@@ -1432,7 +1458,7 @@ public sealed class OrbitLines
             FillPath(patch, path.Next, nextId, nextCentre, query.Origin, ut, loop: false);
             if (patch.Count >= 2)
                 set.Lines.Add(patch);
-            set.PickPaths.Add(new PickPath(0, path.Next, nextCentre - query.Origin, false));
+            set.PickPaths.Add(new PickPath(0, path.Next, nextCentre - query.Origin, false, nextId, later: true));
             AddPatchChain(world, set, query.Origin, path, vessel.DominantBodyId, centre, nextCentre, OrbitLineKind.PatchLater, index, -1, 0, ut, query.FocusBodyId);
         }
 
@@ -1443,7 +1469,7 @@ public sealed class OrbitLines
             FillPath(escape, path.Transfer, transferId, transferCentre, query.Origin, ut, loop: false);
             if (escape.Count >= 2)
                 set.Lines.Add(escape);
-            set.PickPaths.Add(new PickPath(0, path.Transfer, transferCentre - query.Origin, false));
+            set.PickPaths.Add(new PickPath(0, path.Transfer, transferCentre - query.Origin, false, transferId, later: true));
         }
 
         if (Find(world.Bodies, vessel.DominantBodyId) is BodyRecord attractor && attractor.Mu > 0)

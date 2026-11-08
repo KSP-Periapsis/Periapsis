@@ -177,8 +177,59 @@ public sealed partial class DemoFreePlaySession
             return null;
         foreach (var body in World.Bodies)
         {
-            if (body.Id == rails.DominantBodyId)
-                return AlarmEvents.NextApsisUt(rails.Elements, body.Mu, World.UniversalTime, apoapsis);
+            if (body.Id != rails.DominantBodyId)
+                continue;
+            var now = World.UniversalTime;
+            var own = AlarmEvents.NextApsisUt(rails.Elements, body.Mu, now, apoapsis);
+            // Plan 1562: the apsis of the path ahead, not only of the conic the vessel is on now. One the path leaves the sphere before (an escape to the star, an encounter) is not reached:
+            // the next patch's is, and an open orbit that has passed its periapsis has the next patch's too.
+            if (own is double ownUt && !SphereChangesBefore(body, rails, now, ownUt))
+                return ownUt;
+            return PatchApsisUt(rails, body, apoapsis);
+        }
+        return null;
+    }
+
+    private bool SphereChangesBefore(Periapsis.Sim.Bodies.BodyRecord body, RailsVessel rails, double from, double until)
+    {
+        var pos = new Dictionary<int, Periapsis.Sim.Math.Vec3>(World.Bodies.Count);
+        var vel = new Dictionary<int, Periapsis.Sim.Math.Vec3>(World.Bodies.Count);
+        try
+        {
+            return PatchedPropagation.TryNextChange(World.Bodies, body, rails.Elements, from, until, World.BodyPositions, World.BodyVelocities, pos, vel, out _, out _);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Plan 1562: the first apsis (periapsis or apoapsis) on a patch after the vessel's own conic, in the order the path meets them, or null.</summary>
+    private double? PatchApsisUt(RailsVessel rails, Periapsis.Sim.Bodies.BodyRecord body, bool apoapsis)
+    {
+        try
+        {
+            var path = ForwardOrbitPath.Sample(rails, World.Bodies, World.BodyPositions, World.BodyVelocities, World.UniversalTime, 180, body.EquatorialRadius ?? 0.0);
+            foreach (var patch in path.Patches)
+            {
+                Periapsis.Sim.Bodies.BodyRecord? patchBody = null;
+                foreach (var b in World.Bodies)
+                {
+                    if (b.Id == patch.BodyId)
+                        patchBody = b;
+                }
+                if (patchBody is not { } pb)
+                    continue;
+                double ut;
+                var found = apoapsis
+                    ? PatchGeometry.TryApoapsis(pb.Mu, patch, out _, out ut, out _) && ut <= (patch.ExitUt ?? double.PositiveInfinity)
+                    : PatchGeometry.TryPeriapsis(pb.Mu, patch, out _, out ut, out _);
+                if (found)
+                    return ut;
+            }
+        }
+        catch (ArgumentException)
+        {
         }
         return null;
     }

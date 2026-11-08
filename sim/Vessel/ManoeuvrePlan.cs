@@ -459,20 +459,42 @@ public sealed class ManoeuvrePlan
         if (originatingState is null)
             return null;
 
-        var body = FindBody(bodies, originatingState.DominantBodyId);
+        return BasisAtBurn(originatingState, _nodes[nodeIndex].UniversalTime, bodies, bodyPositions, bodyVelocities);
+    }
 
-        // The originating state sits at the PRECEDING node's epoch (or the live vessel's, for
-        // node 0) — not at this node's. Propagate it forward to this node's burn epoch before
-        // building the basis, or the returned frame is the one the vessel had before the coast
-        // to the node, which is wrong by the true anomaly swept in between.
-        var nodeUt = _nodes[nodeIndex].UniversalTime;
+    /// <summary>
+    /// The orbital basis where <paramref name="originatingState"/>'s path is at <paramref name="nodeUt"/>. The state sits at the PRECEDING node's epoch (or the live vessel's, for node 0), not at
+    /// the node's: it is carried to the node's burn epoch before the basis is built, or the frame would be the one the vessel had before the coast to the node, wrong by the true anomaly swept
+    /// in between. Plan 1562: through the sphere changes on the way when the node is later (the basis is then about the body the node is in).
+    /// </summary>
+    private static OrbitalBasis? BasisAtBurn(
+        RailsVessel originatingState,
+        double nodeUt,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3> bodyPositions,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocities)
+    {
+        var at = originatingState;
+        if (nodeUt > originatingState.UniversalTime)
+        {
+            try
+            {
+                at = PatchedPropagation.Propagate(originatingState, bodies, bodyPositions, bodyVelocities, nodeUt);
+            }
+            catch (ArgumentException)
+            {
+                at = originatingState;
+            }
+        }
+
+        var body = FindBody(bodies, at.DominantBodyId);
         StateVector relative;
         try
         {
             // Always at the node's own epoch, forward or back: Kepler propagation runs either way,
             // and a passed node must keep its basis rather than borrow the vessel's current one
             // (playtest 2026-09-29 — the marker stays put until the node is deleted).
-            relative = TwoBody.StateFromElements(body.Mu, originatingState.Elements, nodeUt);
+            relative = TwoBody.StateFromElements(body.Mu, at.Elements, nodeUt);
         }
         catch (ArgumentOutOfRangeException)
         {
@@ -502,18 +524,31 @@ public sealed class ManoeuvrePlan
         IReadOnlyDictionary<int, Vec3>? bodyVelocities)
     {
         var states = ComputeChainedStates(liveVessel, bodies, bodyPositions, bodyVelocities);
-        return states is null ? null : GetAllNodeBasesAtEpoch(states, bodies);
+        return states is null ? null : GetAllNodeBasesAtEpoch(states, bodies, bodyPositions, bodyVelocities);
     }
 
-    /// <summary>The chained states (<see cref="GetChainedStates"/>) folded once, for the callers that need segments, bases and the post-burn elements together (plan 331).</summary>
-    public OrbitalBasis?[] GetAllNodeBasesAtEpoch(IReadOnlyList<RailsVessel> states, IReadOnlyList<BodyRecord> bodies)
+    /// <summary>
+    /// The chained states (<see cref="GetChainedStates"/>) folded once, for the callers that need segments, bases and the post-burn elements together (plan 331). Plan 1562: with the bodies'
+    /// places, a node later than a sphere change gets its basis about the body it is then in.
+    /// </summary>
+    public OrbitalBasis?[] GetAllNodeBasesAtEpoch(
+        IReadOnlyList<RailsVessel> states,
+        IReadOnlyList<BodyRecord> bodies,
+        IReadOnlyDictionary<int, Vec3>? bodyPositions = null,
+        IReadOnlyDictionary<int, Vec3>? bodyVelocities = null)
     {
         var results = new OrbitalBasis?[_nodes.Count];
         for (int i = 0; i < _nodes.Count; i++)
         {
             var originatingState = states[i];
-            var body = FindBody(bodies, originatingState.DominantBodyId);
             var nodeUt = _nodes[i].UniversalTime;
+            if (bodyPositions is not null)
+            {
+                results[i] = BasisAtBurn(originatingState, nodeUt, bodies, bodyPositions, bodyVelocities);
+                continue;
+            }
+
+            var body = FindBody(bodies, originatingState.DominantBodyId);
             StateVector relative;
             try
             {

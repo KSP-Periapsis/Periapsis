@@ -1851,10 +1851,11 @@ public sealed partial class DemoFreePlaySession
         var situation = OrbitSituationClassifier.Classify(vessel.Elements);
         if (situation == OrbitSituation.Escaping)
         {
-            // Plan 435: a hyperbolic path has one pass: a time in the past is refused, a time after the edge of the sphere of influence too, with the reason.
+            // Plan 435: a hyperbolic path has one pass: a time in the past is refused with the reason. Plan 1562: a time after the edge of the sphere of influence is not: the path goes on
+            // about the next body (an orbit of the star after an escape), and a node on that patch is carried to by the walk over the sphere changes.
             return ManoeuvrePlan.TryAddNode(
                 universalTime, deltaVPrograde: 0, deltaVNormal: 0, deltaVRadial: 0,
-                vessel.UniversalTime, vessel.Elements, out reason, PathExitUt(vessel));
+                vessel.UniversalTime, vessel.Elements, out reason);
         }
         if (situation != OrbitSituation.BoundEllipse)
         {

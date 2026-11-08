@@ -131,12 +131,12 @@ public class Plan435Tests
         Assert.NotNull(segments);
         Assert.True(segments![0].Current.Count >= 2);
 
-        // Not in the past, and not past the edge of the sphere of influence (with the reason said).
+        // Not in the past (with the reason said). Plan 1562: a time past the edge of the sphere of influence is on the next patch (an orbit of the star), so it is taken.
         Assert.False(session.TryAddManoeuvreNodeAtUt(now - 10.0, out var past));
         Assert.Contains("past", past);
-        Assert.False(session.TryAddManoeuvreNodeAtUt(now + 1.0e9, out var late));
-        Assert.Contains("sphere of influence", late);
         Assert.Single(session.ManoeuvrePlan.Nodes);
+        Assert.True(session.TryAddManoeuvreNodeAtUt(now + 1.0e9, out var late), late);
+        Assert.Equal(2, session.ManoeuvrePlan.Nodes.Count);
 
         // The default placement (no time given) works on the open path as well.
         var second = Session();

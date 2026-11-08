@@ -552,7 +552,7 @@ public static class ForwardOrbitPath
     }
 
     /// <summary>The fastest speed on a conic: at periapsis. Zero when it cannot be worked out.</summary>
-    private static double PeriapsisSpeed(double mu, OrbitalElements el)
+    internal static double PeriapsisSpeed(double mu, OrbitalElements el)
     {
         var a = el.SemiMajorAxis;
         var e = el.Eccentricity;
@@ -957,7 +957,7 @@ public static class ForwardOrbitPath
     }
 
     /// <summary>The same answer as the allocating overload, written into two dictionaries the walk reuses for every sample (cleared first).</summary>
-    private static void PositionsAt(
+    internal static void PositionsAt(
         IReadOnlyList<BodyRecord> bodies,
         double ut,
         IReadOnlyDictionary<int, Vec3> fallbackPos,
