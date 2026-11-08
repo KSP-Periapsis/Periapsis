@@ -37,6 +37,8 @@ public sealed class LaunchClampNodes
     private readonly List<Node3D> _copies = new();
     private int _sectionCount = 1;
     private double _meshLength = LaunchClampRule.TowerMeshLengthMetres;
+    // Plan 1580: the distance from one stacked section to the next (the lattice node spacing); the mesh length for a texture tube.
+    private double _pitch = LaunchClampRule.TowerMeshLengthMetres;
 
     /// <summary>Last head, ground and truss scale used by the unfold (for the harness readout). Godot world space.</summary>
     public Vector3 HeadWorld { get; private set; }
@@ -82,6 +84,7 @@ public sealed class LaunchClampNodes
                 clamp._sections.Add(section);
         }
         clamp._meshLength = clamp.MeasureMeshLength();
+        clamp._pitch = clamp.MeasureSectionPitch();
         return clamp;
     }
 
@@ -108,6 +111,35 @@ public sealed class LaunchClampNodes
         }
         return far > 0.5 ? far : LaunchClampRule.TowerMeshLengthMetres;
     }
+
+    /// <summary>
+    /// Plan 1580: the spacing of stacked sections, from the girder's own lattice (<see cref="LaunchClampRule.SectionPitch"/>): every vertex of the truss meshes as its distance below the
+    /// truss origin and its distance from the tower's axis (the origin), in the truss's own unscaled units. The ReStock girder is three 1 m bays whose last bay is a bare stub, so the
+    /// next section starts 2 m down, on the last bracket, and every bracket of the stack is 1 m from the next (stacked 3 m apart, the lattice broke at every join).
+    /// </summary>
+    private double MeasureSectionPitch()
+    {
+        var points = new List<(double Z, double Reach)>();
+        var toTruss = _truss.GlobalTransform.AffineInverse();
+        foreach (var mesh in Meshes(_truss))
+        {
+            var m = toTruss * mesh.GlobalTransform;
+            for (var s = 0; s < mesh.Mesh.GetSurfaceCount(); s++)
+            {
+                if (mesh.Mesh.SurfaceGetArrays(s)[(int)Mesh.ArrayType.Vertex].AsVector3Array() is not { Length: > 0 } vertices)
+                    continue;
+                foreach (var v in vertices)
+                {
+                    var p = m * v;
+                    points.Add((p.Z, Math.Max(Math.Abs(p.X), Math.Abs(p.Y))));
+                }
+            }
+        }
+        return LaunchClampRule.SectionPitch(points, _meshLength);
+    }
+
+    /// <summary>The spacing of stacked sections (plan 1580).</summary>
+    public double SectionPitch => _pitch;
 
     /// <summary>Reach of the truss mesh in its own unscaled units (plan 1568).</summary>
     public double MeshLength => _meshLength;
@@ -157,8 +189,8 @@ public sealed class LaunchClampNodes
         // Truss: turned about its own origin, model Y on radial up, stretched so the mesh hangs from the head down to ground.
         var length = head.DistanceTo(ground);
         // Plan 410: whole copies of the lattice section, each scaled a little so the stack ends on the ground.
-        var count = LegacyStretch ? 1 : LaunchClampRule.TowerSectionCount(length, _meshLength);
-        var scale = LegacyStretch ? LaunchClampRule.TowerScale(length, meshLengthMetres: _meshLength) : LaunchClampRule.TowerSectionScale(length, count, meshLengthMetres: _meshLength);
+        var count = LegacyStretch ? 1 : LaunchClampRule.TowerStackCount(length, _pitch, _meshLength);
+        var scale = LegacyStretch ? LaunchClampRule.TowerScale(length, meshLengthMetres: _meshLength) : LaunchClampRule.TowerStackScale(length, count, _pitch, _meshLength);
         var trussGlobal = _truss.GlobalTransform;
         trussGlobal.Basis = FromTo(ModelUp(_truss), up) * trussGlobal.Basis;
         _truss.GlobalTransform = trussGlobal;
@@ -199,7 +231,7 @@ public sealed class LaunchClampNodes
                         continue;
                     // The truss hangs along its Unity local -Y, which is the Godot local +Z (ModelBasis maps Y to -Z).
                     var t = section.Transform;
-                    t.Origin += GodotFrames.ModelBasis * new Vector3(0, (float)(-_meshLength * k), 0);
+                    t.Origin += GodotFrames.ModelBasis * new Vector3(0, (float)(-_pitch * k), 0);
                     copy.Transform = t;
                     _truss.AddChild(copy);
                     _copies.Add(copy);

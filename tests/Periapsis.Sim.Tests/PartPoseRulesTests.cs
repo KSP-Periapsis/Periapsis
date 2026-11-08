@@ -127,6 +127,61 @@ public class PartPoseRulesTests
             Assert.InRange(scale, 0.5 - 1e-9, 1.5 + 1e-9);
     }
 
+    /// <summary>Plan 1580: the ReStock girder's vertices, reduced to (z below the truss origin, reach from the axis): end post caps at 0 and 3 m (0.350), brackets at 1 and 2 m (0.361), a pin above the top.</summary>
+    private static System.Collections.Generic.List<(double Z, double Reach)> LatticeGirder() => new()
+    {
+        (-0.098, 0.096), (0.0, 0.350), (0.0, 0.350), (0.25, 0.164), (0.5, 0.196),
+        (0.96, 0.361), (0.96, 0.361), (1.04, 0.361), (1.04, 0.361), (1.0, 0.350),
+        (1.86, 0.106), (1.96, 0.361), (1.96, 0.361), (2.04, 0.361), (2.04, 0.361), (2.0, 0.350), (2.25, 0.176), (2.5, 0.205),
+        (3.0, 0.350), (3.0, 0.350),
+    };
+
+    [Fact]
+    public void Plan1580_a_lattice_girders_sections_start_on_its_last_bracket_so_the_grid_matches()
+    {
+        var pitch = LaunchClampRule.SectionPitch(LatticeGirder(), 3.0);
+        Assert.True(SysMath.Abs(pitch - 2.0) < 0.01, $"pitch {pitch}");
+        // Stacked at that pitch the section's end (3 m) falls on the next section's first bracket (its 1 m), so brackets stay 1 m apart through the join.
+        Assert.True(SysMath.Abs(pitch + 1.0 - 3.0) < 0.01);
+    }
+
+    [Fact]
+    public void Plan1580_a_texture_tube_girder_keeps_its_own_length_as_the_pitch()
+    {
+        // The stock girder: a plain tube whose only widest vertices are its two ends.
+        var tube = new System.Collections.Generic.List<(double Z, double Reach)> { (0.0, 0.369), (0.0, 0.369), (2.534, 0.369), (2.534, 0.369) };
+        Assert.True(SysMath.Abs(LaunchClampRule.SectionPitch(tube, 2.534) - 2.534) < 1e-9);
+        Assert.True(SysMath.Abs(LaunchClampRule.SectionPitch(new System.Collections.Generic.List<(double Z, double Reach)>(), 2.534) - 2.534) < 1e-9);
+    }
+
+    [Theory]
+    [InlineData(2.588, 1)]
+    [InlineData(4.2, 2)]
+    [InlineData(6.4, 3)]
+    [InlineData(8.4, 4)]
+    [InlineData(31.0, 15)]
+    public void Plan1580_stacked_sections_overlap_by_the_stub_and_reach_the_ground_exactly(double headToGround, int expectedSections)
+    {
+        const double pitch = 2.0, length = 3.0;
+        var count = LaunchClampRule.TowerStackCount(headToGround, pitch, length);
+        Assert.Equal(expectedSections, count);
+        var scale = LaunchClampRule.TowerStackScale(headToGround, count, pitch, length);
+        Assert.True(SysMath.Abs(scale * ((count - 1) * pitch + length) - headToGround) < 1e-9);
+        Assert.InRange(scale, 0.7, 1.3);
+    }
+
+    [Theory]
+    [InlineData(2.54)]
+    [InlineData(5.47)]
+    [InlineData(32.0)]
+    public void Plan1580_a_pitch_equal_to_the_length_is_the_plan_410_rule(double headToGround)
+    {
+        var length = LaunchClampRule.TowerMeshLengthMetres;
+        var count = LaunchClampRule.TowerStackCount(headToGround, length, length);
+        Assert.Equal(LaunchClampRule.TowerSectionCount(headToGround), count);
+        Assert.True(SysMath.Abs(LaunchClampRule.TowerStackScale(headToGround, count, length, length) - LaunchClampRule.TowerSectionScale(headToGround, count)) < 1e-12);
+    }
+
     [Fact]
     public void Clamp_release_time_advances_and_holds_at_the_end()
     {
