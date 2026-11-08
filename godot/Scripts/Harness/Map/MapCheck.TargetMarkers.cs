@@ -60,6 +60,21 @@ public sealed partial class MapCheck
                 approaches++;
         }
         rows["closestApproachMarkers"] = approaches;
+        // Plan 1585: the markers sit at the crossing of the two orbit paths: the controlled vessel's marker is on the target's orbit (a few km, not far along the path), whatever the timing.
+        var other = _session.World.Vessels[index].Vessel;
+        var mu = Home().Mu;
+        var period = TwoBody.Period(mu, other.Elements.SemiMajorAxis);
+        var crossingRows = new List<object?>();
+        foreach (var m in _session.MapTargetApproaches)
+        {
+            var nearest = double.MaxValue;
+            for (var i = 0; i < 720; i++)
+                nearest = System.Math.Min(nearest, (TwoBody.StateFromElements(mu, other.Elements, _session.UniversalTime + period * i / 720.0).Position - m.VesselPosition).Magnitude);
+            crossingRows.Add(new Dictionary<string, object?> { ["inSeconds"] = m.UniversalTime - _session.UniversalTime, ["targetSeparationMetres"] = m.DistanceMetres, ["vesselMarkerToTargetOrbitMetres"] = nearest });
+            if (nearest > 0.05 * other.Elements.SemiMajorAxis)
+                Fail("the vessel's closest-approach marker is " + nearest + " m from the target's orbit: not at the crossing");
+        }
+        rows["crossings1585"] = crossingRows;
         if (_session.MapTargetApproaches.Count == 0)
             Fail("no closest approach between the two near circular orbits");
         _report["markers739"] = rows;

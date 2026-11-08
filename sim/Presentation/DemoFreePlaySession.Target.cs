@@ -345,7 +345,9 @@ public sealed partial class DemoFreePlaySession
             if (ManoeuvrePlan.Count == 0)
             {
                 var current = TargetApproaches;
-                return TargetBodyId is not null && _approachesEncounter ? Array.Empty<TargetApproachInfo>() : current;
+                if (TargetBodyId is not null && _approachesEncounter)
+                    return Array.Empty<TargetApproachInfo>();
+                return CurrentMapApproaches(current);
             }
             if (ManoeuvreDragActive || World.Vessels.Count <= PrimaryVesselIndex)
                 return Array.Empty<TargetApproachInfo>();
@@ -381,7 +383,7 @@ public sealed partial class DemoFreePlaySession
                         var last = states[states.Count - 1];
                         _plannedEncounter = TargetBodyId is int body && PathEntersTargetBody(last, last.UniversalTime, body);
                         if (!_plannedEncounter)
-                            _plannedApproaches = ComputeApproaches(last, last.UniversalTime);
+                            _plannedApproaches = CrossingApproaches(last, last.UniversalTime, "plan") ?? ComputeApproaches(last, last.UniversalTime);
                     }
                 }
                 catch (ArgumentException)
@@ -403,6 +405,117 @@ public sealed partial class DemoFreePlaySession
         _approaches = Array.Empty<TargetApproachInfo>();
         _approachesUt = double.NaN;
         _approachesKey = "";
+        _mapApproachesQuick = default;
+        _crossKey = "";
+    }
+
+    // ---- plan 1585: closest-approach markers at the orbit crossing ---------------------------------------------------------------------------
+
+    /// <summary>Plan 1585: an orbit pair counts as crossing when their curve distance is under this share of the target's semi-major axis (a body target: or inside its sphere of influence).</summary>
+    public const double CrossingThresholdFraction = 0.05;
+
+    private IReadOnlyList<TargetApproachInfo> _mapApproaches = Array.Empty<TargetApproachInfo>();
+    private (TargetKind, int?, int?, int) _mapApproachesQuick;
+    private long _mapApproachesWallMs;
+    private string _crossKey = "";
+    private string _crossScope = "";
+    private long _crossWallMs;
+    private double[] _crossUts = Array.Empty<double>();
+
+    /// <summary>The approaches the map draws for the current orbit: at an orbit crossing when there is one, else <paramref name="timeBased"/>. Looked at 20 times a second at most.</summary>
+    private IReadOnlyList<TargetApproachInfo> CurrentMapApproaches(IReadOnlyList<TargetApproachInfo> timeBased)
+    {
+        var quick = (TargetKind, TargetBodyId, TargetVesselIndex, PrimaryVesselIndex);
+        var wall = Environment.TickCount64;
+        if (quick == _mapApproachesQuick && wall - _mapApproachesWallMs < ApproachRefreshWallMilliseconds)
+            return _mapApproaches;
+        _mapApproachesQuick = quick;
+        _mapApproachesWallMs = wall;
+        _mapApproaches = PrimaryRailsNow() is { } vessel ? CrossingApproaches(vessel, UniversalTime, "now") ?? timeBased : timeBased;
+        return _mapApproaches;
+    }
+
+    /// <summary>
+    /// Plan 1585: the closest-approach markers at the place the vessel's orbit crosses (or nearly crosses) the target's: the vessel marker where it will pass that point, the target marker where the
+    /// target is at that moment, so the player sees what phasing makes the two meet. Null when the target is not about the same body as a closed conic, or the orbits stay far apart.
+    /// </summary>
+    private IReadOnlyList<TargetApproachInfo>? CrossingApproaches(RailsVessel vessel, double ut, string scope)
+    {
+        if (!HasTarget || vessel.Elements.Eccentricity >= 1.0 || vessel.Elements.SemiMajorAxis <= 0.0)
+            return null;
+        BodyRecord? dominant = null;
+        foreach (var b in World.Bodies)
+        {
+            if (b.Id == vessel.DominantBodyId)
+                dominant = b;
+        }
+        if (dominant is not { } home || home.Mu <= 0.0)
+            return null;
+        OrbitalElements targetElements;
+        double threshold;
+        var surfaceOffset = 0.0;
+        if (TargetBodyId is int bodyId)
+        {
+            BodyRecord? body = null;
+            foreach (var b in World.Bodies)
+            {
+                if (b.Id == bodyId)
+                    body = b;
+            }
+            if (body is not { } t || t.ParentId != vessel.DominantBodyId || t.Ephemeris is not BodyEphemeris eph)
+                return null;
+            targetElements = eph.Elements;
+            threshold = System.Math.Max(CrossingThresholdFraction * eph.Elements.SemiMajorAxis, t.SphereOfInfluenceRadius);
+            surfaceOffset = t.EquatorialRadius ?? 0.0;
+        }
+        else if (TargetVesselIndex is int i && i >= 0 && i < World.Vessels.Count && i != PrimaryVesselIndex && World.Vessels[i].Vessel.DominantBodyId == vessel.DominantBodyId)
+        {
+            targetElements = World.Vessels[i].Vessel.Elements;
+            threshold = CrossingThresholdFraction * targetElements.SemiMajorAxis;
+        }
+        else
+            return null;
+
+        var e = vessel.Elements;
+        var f = targetElements;
+        var key = string.Join("|", TargetBodyId, TargetVesselIndex, vessel.DominantBodyId,
+            e.SemiMajorAxis.ToString("G5", CultureInfo.InvariantCulture), e.Eccentricity.ToString("G4", CultureInfo.InvariantCulture), e.Inclination.ToString("G4", CultureInfo.InvariantCulture),
+            e.ArgumentOfPeriapsis.ToString("G4", CultureInfo.InvariantCulture), e.LongitudeOfAscendingNode.ToString("G4", CultureInfo.InvariantCulture),
+            f.SemiMajorAxis.ToString("G5", CultureInfo.InvariantCulture), f.Eccentricity.ToString("G4", CultureInfo.InvariantCulture), f.Inclination.ToString("G4", CultureInfo.InvariantCulture),
+            f.ArgumentOfPeriapsis.ToString("G4", CultureInfo.InvariantCulture), f.LongitudeOfAscendingNode.ToString("G4", CultureInfo.InvariantCulture));
+        var passed = false;
+        foreach (var t in _crossUts)
+        {
+            if (t < ut)
+                passed = true;
+        }
+        var wall = Environment.TickCount64;
+        var changed = key != _crossKey || scope != _crossScope;
+        // A change of the orbit is looked for at most 20 times a second (a burn changes it every step); a change of scope (the current orbit or the planned one) at once.
+        if ((changed && (scope != _crossScope || wall - _crossWallMs >= ApproachRefreshWallMilliseconds)) || (!changed && passed))
+        {
+            _crossKey = key;
+            _crossScope = scope;
+            _crossWallMs = wall;
+            var crossings = OrbitCrossing.Find(home.Mu, e, targetElements, ut, home.SphereOfInfluenceRadius < 1e14 ? home.SphereOfInfluenceRadius : double.PositiveInfinity);
+            var times = new List<double>();
+            foreach (var c in crossings)
+            {
+                if (c.CurveDistanceMetres <= threshold)
+                    times.Add(ut + c.VesselOffsetSeconds);
+            }
+            _crossUts = times.ToArray();
+        }
+        if (_crossUts.Length == 0)
+            return null;
+        var list = new List<TargetApproachInfo>(_crossUts.Length);
+        foreach (var t in _crossUts)
+        {
+            var self = TwoBody.StateFromElements(home.Mu, e, t);
+            var other = TwoBody.StateFromElements(home.Mu, targetElements, t);
+            list.Add(new TargetApproachInfo(t, (self.Position - other.Position).Magnitude, self.Position, other.Position, (self.Velocity - other.Velocity).Magnitude, vessel.DominantBodyId, surfaceOffset));
+        }
+        return list;
     }
 
     /// <summary>Seconds the cached closest approaches are served before they are looked for again (the orbit also changes them: a burn, a node).</summary>
