@@ -113,6 +113,16 @@ public sealed partial class DemoFreePlaySession
         return index == PrimaryVesselIndex ? "already controlled" : SwitchRefusal(index);
     }
 
+    /// <summary>Plan 1566: why the clock cannot be warped to <paramref name="alarm"/> now (null when it can): it already fired, it is due, or the craft kept in the session bars rails warp.</summary>
+    public string? AlarmWarpRefusal(Alarm alarm)
+    {
+        if (alarm.Triggered)
+            return "already fired";
+        if (alarm.Ut <= World.UniversalTime + 0.01)
+            return "already due";
+        return CanWarpOnRails() ? null : "the craft in the air cannot be warped";
+    }
+
     private RailsVessel? AlarmRails(int index) =>
         index == PrimaryVesselIndex ? PrimaryRailsNow() : index > PrimaryVesselIndex && index < World.Vessels.Count ? World.Vessels[index].Vessel : null;
 
@@ -261,6 +271,26 @@ public sealed partial class DemoFreePlaySession
         return Alarms.AddEvent(apoapsis ? AlarmType.Apoapsis : AlarmType.Periapsis, title, ut, System.Math.Max(0.0, marginSeconds), AlarmVesselId(index));
     }
 
+    /// <summary>Plan 1566: the planets a transfer-window alarm can lead to from the home body (the other bodies of its primary).</summary>
+    public IReadOnlyList<int> TransferDestinations() => TransferWindows.Destinations(World.Bodies, PadBodyId);
+
+    /// <summary>The name of a body for an alarm's words.</summary>
+    public string AlarmBodyNameOf(int bodyId) => AlarmBodyName(bodyId);
+
+    /// <summary>
+    /// Plan 1566: an alarm for the next transfer window from the home body to <paramref name="destinationBodyId"/>, <paramref name="marginSeconds"/> before the departure. No vessel is needed (the space
+    /// centre sets it). Null with the reason when there is none.
+    /// </summary>
+    public Alarm? AddTransferWindowAlarm(int destinationBodyId, double marginSeconds, out string? reason)
+    {
+        if (TransferWindows.Next(World.Bodies, PadBodyId, destinationBodyId, World.UniversalTime + System.Math.Max(0.0, marginSeconds), out reason) is not { } window)
+            return null;
+        var title = AlarmBodyName(PadBodyId) + " to " + AlarmBodyName(destinationBodyId) + " transfer window";
+        var alarm = Alarms.AddEvent(AlarmType.TransferWindow, title, window.DepartureUt, System.Math.Max(0.0, marginSeconds), null,
+            "Hohmann transfer: arrival about " + DateText(window.ArrivalUt));
+        return alarm;
+    }
+
     // ---- keeping predicted alarms right ----------------------------------------------------------------------------------------------
 
     /// <summary>The shortest wall time between two looks at the predicted alarms (a path sample costs a millisecond or more).</summary>
@@ -280,7 +310,7 @@ public sealed partial class DemoFreePlaySession
         _alarmPredictWallMs = wall;
         foreach (var alarm in Alarms.Alarms)
         {
-            if (alarm.Triggered || alarm.Type is AlarmType.Raw or AlarmType.Maneuver)
+            if (alarm.Triggered || alarm.Type is AlarmType.Raw or AlarmType.Maneuver or AlarmType.TransferWindow)
                 continue;
             var index = AlarmVesselIndex(alarm);
             if (index < 0)

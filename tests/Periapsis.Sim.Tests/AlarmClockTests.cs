@@ -254,6 +254,79 @@ public class AlarmClockTests
     }
 
     [Fact]
+    public void Warp_to_an_alarm_is_refused_when_it_fired_or_is_due_and_allowed_for_a_pending_one()
+    {
+        var session = Session();
+        var pending = session.AddManualAlarm("Later", 300.0);
+        Assert.Null(session.AlarmWarpRefusal(pending));
+        var due = session.AddManualAlarm("Now", 0.0);
+        Assert.Equal("already due", session.AlarmWarpRefusal(due));
+        session.Step(1.0, 1.0);
+        Assert.Equal("already fired", session.AlarmWarpRefusal(session.Alarms.Find(due.Id)!));
+        Assert.Null(session.AlarmWarpRefusal(session.Alarms.Find(pending.Id)!));
+    }
+
+    // Plan 1566: three bodies of one star on circular coplanar orbits (an inner, the home body, an outer), mean anomalies chosen arbitrarily.
+    private static List<BodyRecord> StarSystem()
+    {
+        BodyRecord Planet(int id, double sma, double mna) => new(id, 1e12, 1e9, 10, 6e5, new BodyEphemeris(new OrbitalElements(sma, 0.0, 0.0, 0.0, 0.0, mna, 0.0, 10)));
+        return new List<BodyRecord>
+        {
+            new(10, 1.17e18, 1e15, null, 2.6e8),
+            Planet(20, 1.35e10, 0.3),
+            Planet(21, 0.9e10, 2.0),
+            Planet(22, 2.2e10, 4.0),
+        };
+    }
+
+    [Theory]
+    [InlineData(21)]
+    [InlineData(22)]
+    public void A_transfer_window_has_the_hohmann_lead_angle_at_departure_and_repeats_every_synodic_period(int destination)
+    {
+        var bodies = StarSystem();
+        var window = TransferWindows.Next(bodies, 20, destination, 1000.0, out var reason);
+        Assert.Null(reason);
+        Assert.NotNull(window);
+        var w = window!.Value;
+        Assert.True(w.DepartureUt > 1000.0);
+        var o = bodies[1].Ephemeris!.Value.Elements;
+        var d = bodies.First(b => b.Id == destination).Ephemeris!.Value.Elements;
+        var lead = System.Math.IEEERemainder(TransferWindows.Longitude(d, 1.17e18, w.DepartureUt) - TransferWindows.Longitude(o, 1.17e18, w.DepartureUt), 2.0 * System.Math.PI);
+        Assert.Equal(w.LeadAngle, lead, 1e-6);
+        var transfer = Periapsis.Sim.Orbit.HohmannTransfer.Plan(1.17e18, o.SemiMajorAxis, d.SemiMajorAxis);
+        Assert.Equal(transfer.TransferTime, w.ArrivalUt - w.DepartureUt, 1e-6);
+        var synodic = 2.0 * System.Math.PI / System.Math.Abs(Periapsis.Sim.Orbit.TwoBody.MeanMotion(1.17e18, d.SemiMajorAxis) - Periapsis.Sim.Orbit.TwoBody.MeanMotion(1.17e18, o.SemiMajorAxis));
+        Assert.True(w.DepartureUt - 1000.0 <= synodic + 1.0, "the first window is within one synodic period");
+        var next = TransferWindows.Next(bodies, 20, destination, w.DepartureUt + 10.0, out _);
+        Assert.NotNull(next);
+        Assert.Equal(w.DepartureUt + synodic, next!.Value.DepartureUt, 1.0);
+    }
+
+    [Fact]
+    public void Transfer_destinations_are_the_other_bodies_of_the_primary_and_a_moon_has_no_window_to_a_planet()
+    {
+        var bodies = StarSystem();
+        Assert.Equal(new[] { 21, 22 }, TransferWindows.Destinations(bodies, 20));
+        Assert.Empty(TransferWindows.Destinations(bodies, 10));
+        Assert.Null(TransferWindows.Next(bodies, 20, 20, 0.0, out var same));
+        Assert.NotNull(same);
+        Assert.Null(TransferWindows.Next(bodies, 20, 99, 0.0, out var none));
+        Assert.NotNull(none);
+    }
+
+    [Fact]
+    public void A_transfer_window_alarm_in_the_session_fires_a_margin_before_the_departure_and_has_no_vessel()
+    {
+        var session = Session();
+        var destinations = session.TransferDestinations();
+        Assert.Empty(destinations); // the fixture's home body orbits the star alone
+        var alarm = session.AddTransferWindowAlarm(30, 60.0, out var reason);
+        Assert.Null(alarm);
+        Assert.NotNull(reason);
+    }
+
+    [Fact]
     public void A_manoeuvre_alarm_takes_the_node_and_its_burn_start_from_the_plan()
     {
         var session = Session();

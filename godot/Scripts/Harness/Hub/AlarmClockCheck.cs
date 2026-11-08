@@ -50,6 +50,8 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
     private double _maxRate;
     private int _soundsBefore;
     private int _countBeforeReload;
+    private int _firedBeforeStation;
+    private int _firedBeforeHub;
 
     private Boot Flight => _flow.Flight!;
     private Hud FlightHud => Flight.FlightHud!;
@@ -177,9 +179,19 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
         FlowCheckInput.Click(View, control.GetGlobalRect().GetCenter());
     }
 
+    /// <summary>The tool panels of the flight are not clamped to the screen: a tall window opened low at the harness's 648 px view reaches below it, so a click on its form would miss. Slide it up (a drag).</summary>
+    private void KeepOnScreen(Control window)
+    {
+        var rect = window.GetGlobalRect();
+        var height = View.GetVisibleRect().Size.Y;
+        if (rect.End.Y > height)
+            window.Position = new Vector2(window.Position.X, Math.Max(0f, window.Position.Y - (rect.End.Y - height) - 4f));
+    }
+
     /// <summary>Fills the form's title and time boxes and presses Add (the typing itself is not simulated: the text is set, the button is a real click).</summary>
     private void MakeManual(AlarmClockWindow window, string title, string time, int vesselItem = -1)
     {
+        KeepOnScreen(window);
         window.SetType(AlarmType.Raw);
         window.TitleField.Text = title;
         window.TimeField.Text = time;
@@ -205,12 +217,82 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
         WaitUntil(() => _flow.Flight is { HubActive: true, Site.Done: true, TerrainSettled: true }, 420, "the hub");
         WaitSeconds(1.0);
 
-        // ---- the tracking station: the button, the form, the warp that stops at the alarm -------------------------------------------
         Do(() =>
         {
             Check(Session.Alarms.Count == 0, "a new game has no alarms");
             Check(Flight.Sound is not null, "the head has a sound player");
         });
+
+        // ---- the space centre (plan 1566): the rail's button, the list with time left, Warp to, Delete --------------------------------
+        Do(() =>
+        {
+            var view = Flight.Hub!.View;
+            Check(view.AlarmsButton.IsVisibleInTree(), "the space centre's right-hand rail must show the Alarms button");
+            Check(view.AlarmClock is { Visible: false }, "the hub's alarm window starts closed");
+            Session.AddManualAlarm("Hub alarm", 120.0);
+            _alarmId = Session.Alarms.Alarms.First().Id;
+            _alarmUt = Session.Alarms.Alarms.First().Ut;
+            _soundsBefore = Flight.Sound?.AlarmSoundsStarted ?? 0;
+            _firedBeforeHub = Flight.AlarmsFired;
+        });
+        DoThenWait(() => ClickOn(Flight.Hub!.View.AlarmsButton, "the hub's Alarms button"), 4);
+        Do(() =>
+        {
+            var window = Flight.Hub!.View.AlarmClock!;
+            Check(window.Visible && window.RowCount == 1, $"the hub's Alarms button must open the window with the alarm: rows {window.RowCount}");
+            Check(window.GetGlobalRect().End.X <= View.GetVisibleRect().Size.X + 0.5f && window.GetGlobalRect().Position.X >= 0, "the hub's window must be wholly on screen");
+            _report["hubCountdownText"] = window.CountdownOf(_alarmId);
+            Check((window.CountdownOf(_alarmId) ?? "").StartsWith("in "), $"the row shows the time left: {window.CountdownOf(_alarmId)}");
+            Check(window.WarpButtonFor(_alarmId) is { Disabled: false }, "a pending alarm has an enabled Warp to button in the hub");
+            Check(window.DeleteButtonFor(_alarmId) is not null, "the hub's row has Delete");
+        });
+        DoThenWait(() => ClickOn(Flight.Hub!.View.AlarmClock!.WarpButtonFor(_alarmId), "the hub's Warp to button"), 2);
+        WaitUntil(() => Flight.AlarmsFired > _firedBeforeHub, 60, "the hub's warp to reach the alarm");
+        Do(() =>
+        {
+            var overshoot = Session.UniversalTime - _alarmUt;
+            _report["hubOvershootSeconds"] = Math.Round(overshoot, 3);
+            Check(overshoot >= -0.01 && overshoot < 3.0, $"the hub's warp must end on the alarm: {overshoot} s late");
+            Check(Flight.HubWarp <= 1.0 + 1e-9 && Flight.HubSkipTargetUt is null, "the hub's warp has stopped");
+            Check(Session.Alarms.Find(_alarmId) is { Triggered: true }, "the hub's alarm fired");
+            var window = Flight.Hub!.View.AlarmClock!;
+            Check(window.Visible && (window.CountdownOf(_alarmId) ?? "").StartsWith("fired"), $"the hub's window shows it fired: {window.CountdownOf(_alarmId)}");
+            Check(window.WarpButtonFor(_alarmId) is null, "a fired alarm has no Warp to button");
+        });
+        WaitUntil(() => (Flight.Sound?.AlarmSoundsStarted ?? 0) - _soundsBefore >= Session.Alarms.Settings.SoundRepeats, 20, "the hub's alarm sound repeats");
+        DoThenWait(() => ClickOn(Flight.Hub!.View.AlarmClock!.DeleteButtonFor(_alarmId), "the hub's Delete button"), 4);
+        Do(() =>
+        {
+            Check(Session.Alarms.Count == 0 && Flight.Hub!.View.AlarmClock!.RowCount == 0, "Delete in the hub must remove the alarm and its row");
+            // Plan 1566: a transfer-window alarm from the home body to another planet, set through the form.
+            var window = Flight.Hub!.View.AlarmClock!;
+            window.SetType(AlarmType.TransferWindow);
+            Check(window.DestinationChoice.ItemCount >= 1, $"the hub's form must list destination planets: {window.DestinationChoice.ItemCount}");
+            _report["hubDestinations"] = Enumerable.Range(0, window.DestinationChoice.ItemCount).Select(i => window.DestinationChoice.GetItemText(i)).ToArray();
+            ClickOn(window.AddButton, "Add (transfer window)");
+        });
+        DoThenWait(() => { }, 3);
+        Do(() =>
+        {
+            var window = Flight.Hub!.View.AlarmClock!;
+            var made = Session.Alarms.Alarms.FirstOrDefault(a => a.Type == AlarmType.TransferWindow);
+            Check(made is not null, $"the form must make a transfer-window alarm: {window.StatusText}");
+            if (made is not null)
+            {
+                _report["hubTransferAlarmTitle"] = made.Title;
+                _report["hubTransferAlarmSecondsAhead"] = Math.Round(made.Ut - Session.UniversalTime, 1);
+                _report["hubTransferAlarmDescription"] = made.Description;
+                Check(made.Ut > Session.UniversalTime && made.VesselId is null, "the transfer window lies ahead and needs no vessel");
+                Check(made.Title.Contains("transfer window"), $"title: {made.Title}");
+                Check(window.WarpButtonFor(made.Id) is { Disabled: false }, "the transfer-window alarm has Warp to");
+                Session.Alarms.Remove(made.Id);
+            }
+            window.SetType(AlarmType.Raw);
+            Flight.Hub!.View.ToggleAlarms(false);
+            _firedBeforeStation = Flight.AlarmsFired;
+        });
+
+        // ---- the tracking station: the button, the form, the warp that stops at the alarm -------------------------------------------
         DoThenWait(() => Flight.EnterTrackingStation(), 8);
         Do(() =>
         {
@@ -248,7 +330,7 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
         _steps.Add(() =>
         {
             _maxRate = Math.Max(_maxRate, Flight.HubWarp);
-            if (Flight.AlarmsFired > 0)
+            if (Flight.AlarmsFired > _firedBeforeStation)
                 return true;
             if (_frames % 15 == 0 && Flight.HubWarp < 50.0)
                 ClickOn(Flight.Tracking!.View.WarpBar.Step(+1), "the station's warp step up");
@@ -340,6 +422,24 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
             var window = FlightHud.AlarmClock!;
             Check(window.StatusText.Contains("manoeuvre node"), $"no node, no manoeuvre alarm: {window.StatusText}");
             Check(Session.Alarms.Count == 1, "none of the refused alarms was made");
+            // Plan 1566: the transfer-window alarm is in the flight's form too.
+            window.SetType(AlarmType.TransferWindow);
+            Check(window.DestinationChoice.ItemCount >= 1, "the flight's form lists destination planets");
+        });
+        DoThenWait(() => { }, 3);
+        Do(() => KeepOnScreen(FlightHud.AlarmClock!));
+        DoThenWait(() => { }, 3);
+        Do(() => ClickOn(FlightHud.AlarmClock!.AddButton, "Add (transfer window, flight)"));
+        DoThenWait(() => { }, 3);
+        Do(() =>
+        {
+            var window = FlightHud.AlarmClock!;
+            var made = Session.Alarms.Alarms.FirstOrDefault(a => a.Type == AlarmType.TransferWindow);
+            Check(made is not null && made.Ut > Session.UniversalTime, $"the flight's form must make a transfer-window alarm: {window.StatusText}");
+            if (made is not null)
+                Session.Alarms.Remove(made.Id);
+            window.SetType(AlarmType.Raw);
+            Check(Session.Alarms.Count == 1, "back to the one carried-over alarm");
         });
         // A manual alarm for the controlled vessel, with a title and a delay.
         DoThenWait(() => MakeManual(FlightHud.AlarmClock!, "Flight check", "25s", vesselItem: 1), 4);
@@ -378,8 +478,15 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
             _alarmUt = edited.Ut;
         });
         // Delete: one more alarm, deleted.
-        DoThenWait(() => MakeManual(FlightHud.AlarmClock!, "Delete me", "10m"), 12);
-        Do(() => Check(Session.Alarms.Alarms.Any(a => a.Title == "Delete me"), "the third alarm must be made"));
+        DoThenWait(() =>
+        {
+            var w = FlightHud.AlarmClock!;
+            _report["flightWindowRect"] = w.GetGlobalRect().ToString();
+            _report["flightAddButtonRect"] = w.AddButton.GetGlobalRect().ToString();
+            _report["flightViewSize"] = View.GetVisibleRect().Size.ToString();
+            MakeManual(w, "Delete me", "10m");
+        }, 12);
+        Do(() => Check(Session.Alarms.Alarms.Any(a => a.Title == "Delete me"), $"the third alarm must be made: {FlightHud.AlarmClock!.StatusText}"));
         DoThenWait(() => ClickOn(FlightHud.AlarmClock!.DeleteButtonFor(Session.Alarms.Alarms.First(a => a.Title == "Delete me").Id), "the Delete button"), 4);
         Do(() => Check(!Session.Alarms.Alarms.Any(a => a.Title == "Delete me") && FlightHud.AlarmClock!.RowCount == Session.Alarms.Count, "Delete must remove the alarm and its row"));
         DoThenWait(() => MakeManual(FlightHud.AlarmClock!, "Later", "2h"), 4);
@@ -400,7 +507,7 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
             var remaining = _alarmUt - Session.UniversalTime;
             if (remaining > 0.5 && rate > Math.Max(1.0, remaining / 1.2) + 0.5 + rate * 0.05)
                 _failures.Add($"the warp must not stay above the cut: rate {rate}, {remaining} s left");
-            if (Flight.AlarmsFired > 1)
+            if (Flight.AlarmsFired > _firedBeforeStation + 1)
                 return true;
             if (_stepSeconds > 90.0)
             {

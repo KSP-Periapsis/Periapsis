@@ -25,6 +25,9 @@ public enum AlarmType
 
     /// <summary>A vessel's next periapsis, a margin before.</summary>
     Periapsis,
+
+    /// <summary>Plan 1566: the next transfer window from the home body to another planet (no vessel), a margin before. The file name is [H].</summary>
+    TransferWindow,
 }
 
 /// <summary>What the clock does to the time warp when an alarm fires (the original's <c>actionWarp</c>: <c>KillWarp</c> in the census; <c>DoNothing</c> is [H]).</summary>
@@ -182,6 +185,7 @@ public sealed class AlarmClock
         AlarmType.Soi => "AlarmTypeSOI",
         AlarmType.Apoapsis => "AlarmTypeApoapsis",
         AlarmType.Periapsis => "AlarmTypePeriapsis",
+        AlarmType.TransferWindow => "AlarmTypeTransferWindow",
         _ => "AlarmTypeRaw",
     };
 
@@ -203,6 +207,7 @@ public sealed class AlarmClock
         AlarmType.Soi => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_al_soi"),
         AlarmType.Apoapsis => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_al_apoapsis"),
         AlarmType.Periapsis => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_al_periapsis"),
+        AlarmType.TransferWindow => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_al_transfer"),
         _ => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_al_manual"),
     };
 

@@ -32,7 +32,9 @@ public partial class Boot
             _sound?.PlayAlarm(settings.SoundName, settings.SoundRepeats);
         if (_trackingActive && _tracking is not null)
             _tracking.View.ShowAlarmClock();
-        else if (!_hubActive)
+        else if (_hubActive)
+            _hub?.View.ToggleAlarms(true);
+        else
             _hud?.ShowAlarmClock();
     }
 }

@@ -143,6 +143,7 @@ public partial class Boot
         _hub.View.FlagRequested += OpenFlagPicker;
         _hub.View.SetFlag(_session!.AgencyFlag);
         _hub.View.BindMessages(_session.Messages);
+        _hub.View.BindAlarms(_session, index => _session.SwitchControlTo(index), WarpHubToAlarm);
         _hub.View.WarpRequested += RequestHubWarp;
         _hub.View.WarpToDayRequested += WarpHubToMorning;
         _hud!.SpaceCentreRequested += ReturnToHub;
@@ -1181,6 +1182,18 @@ public partial class Boot
         _hubWarp = 1.0;
         _hubRefusedRate = null;
         _hubSkipTargetUt = _session.NextPadMorningUniversalTime();
+    }
+
+    /// <summary>Plan 1566: the alarm window's Warp to: skips the hub's clock to the alarm as the sun button skips to the morning (the step ends on the alarm, the alarm fires and the warp stops). Returns why not, or null.</summary>
+    private string? WarpHubToAlarm(Periapsis.Sim.Alarms.Alarm alarm)
+    {
+        _session!.DestroyDoomedUnloadedVessels(leavingFlight: true);
+        if (_session.AlarmWarpRefusal(alarm) is { } refusal)
+            return refusal;
+        _hubWarp = 1.0;
+        _hubRefusedRate = null;
+        _hubSkipTargetUt = alarm.Ut;
+        return null;
     }
 
     /// <summary>Passes the hub's time: on rails, at the warp rate, or in big steps up to the morning the sun button asked for; the frozen flag is put back after the step.</summary>

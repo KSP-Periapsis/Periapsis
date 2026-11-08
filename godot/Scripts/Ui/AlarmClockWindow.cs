@@ -25,10 +25,20 @@ public sealed partial class AlarmClockWindow : DraggablePanel
     /// <summary>Height reserved per row when sizing the list, in unscaled pixels. [H] our choice.</summary>
     public const float RowHeightEstimate = 96f;
 
-    private static readonly AlarmType[] FormTypes = { AlarmType.Raw, AlarmType.Maneuver, AlarmType.Soi, AlarmType.Apoapsis, AlarmType.Periapsis };
+    private static readonly AlarmType[] FlightFormTypes = { AlarmType.Raw, AlarmType.Maneuver, AlarmType.Soi, AlarmType.Apoapsis, AlarmType.Periapsis, AlarmType.TransferWindow };
+
+    // Plan 1566: every scene's form can set a transfer-window alarm (home body to another planet); the space centre (the window with a Warp to handler) has no vessel or plan to make the others from.
+    private static readonly AlarmType[] HubFormTypes = { AlarmType.Raw, AlarmType.TransferWindow };
+
+    private readonly AlarmType[] FormTypes;
+    private readonly OptionButton _destination;
+    private readonly HBoxContainer _destinationRow;
+    private readonly List<int> _destinationIds = new();
 
     private readonly DemoFreePlaySession _session;
     private readonly Func<int, string?> _switchTo;
+    private readonly Func<Alarm, string?>? _warpTo;
+    private readonly Dictionary<long, Button> _warpButtons = new();
     private readonly Label _header;
     private readonly Label _empty;
     private readonly VBoxContainer _rows;
@@ -59,10 +69,13 @@ public sealed partial class AlarmClockWindow : DraggablePanel
 
     /// <param name="session">The session whose clock, vessels and manoeuvre plan the window shows.</param>
     /// <param name="switchTo">What the Switch button does with a vessel index: take control of it (flight) or select it (the station); returns why not, or null.</param>
-    public AlarmClockWindow(DemoFreePlaySession session, Func<int, string?> switchTo)
+    /// <param name="warpTo">Plan 1566: when given (the space centre), each alarm that has not fired gets a Warp to button that calls it with the alarm; returns why not, or null.</param>
+    public AlarmClockWindow(DemoFreePlaySession session, Func<int, string?> switchTo, Func<Alarm, string?>? warpTo = null)
     {
         _session = session;
         _switchTo = switchTo;
+        _warpTo = warpTo;
+        FormTypes = warpTo is null ? FlightFormTypes : HubFormTypes;
         MouseFilter = MouseFilterEnum.Stop;
         WindowKey = "alarms"; // plan 363: movable, the place kept per game
         Visible = false;
@@ -110,6 +123,10 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         _vessel = new OptionButton { Name = "AlarmVessel", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true, TooltipText = Txt.Get("#PERI_al_the_vessel_the_alarm_is_about") };
         _vesselRow = UiKit.FormRow(Txt.Get("#PERI_al_vessel"), _vessel);
         column.AddChild(_vesselRow);
+        _destination = new OptionButton { Name = "AlarmDestination", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true, TooltipText = Txt.Get("#PERI_al_the_planet_the_transfer_window_leads_to") };
+        _destinationRow = UiKit.FormRow(Txt.Get("#PERI_al_destination"), _destination);
+        _destinationRow.Visible = false;
+        column.AddChild(_destinationRow);
         _node = new OptionButton { Name = "AlarmNode", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true, TooltipText = Txt.Get("#PERI_al_the_manoeuvre_node_of_the_plan") };
         _nodeRow = UiKit.FormRow(Txt.Get("#PERI_al_node"), _node);
         column.AddChild(_nodeRow);
@@ -200,6 +217,9 @@ public sealed partial class AlarmClockWindow : DraggablePanel
     /// <summary>The Switch button of a row (null for an alarm without a vessel), or null.</summary>
     public Button? SwitchButtonFor(long id) => _widgets.TryGetValue(id, out var w) ? w.Switch : null;
 
+    /// <summary>The Warp to button of a row (null without a warp handler or once the alarm fired), or null.</summary>
+    public Button? WarpButtonFor(long id) => _warpButtons.TryGetValue(id, out var b) ? b : null;
+
     /// <summary>The Dismiss button of a row (null unless it fired and is not acknowledged), or null.</summary>
     public Button? DismissButtonFor(long id) => _widgets.TryGetValue(id, out var w) ? w.Dismiss : null;
 
@@ -244,6 +264,8 @@ public sealed partial class AlarmClockWindow : DraggablePanel
     /// <summary>Chooses what the form makes.</summary>
     public void SetType(AlarmType type)
     {
+        if (Array.IndexOf(FormTypes, type) < 0)
+            type = AlarmType.Raw; // an alarm this window cannot make (edited from another scene's list)
         _type = type;
         UiKit.SetSegment(_typeRow, Array.IndexOf(FormTypes, type));
         var raw = type == AlarmType.Raw;
@@ -252,11 +274,33 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         _time.Text = AlarmTexts.FormatEditable(raw ? Clock.Settings.DefaultRawTime : type == AlarmType.Maneuver ? Clock.Settings.DefaultManeuverMargin : Clock.Settings.DefaultEventMargin);
         _nodeRow.Visible = type == AlarmType.Maneuver;
         _burn.Visible = type == AlarmType.Maneuver;
-        _vesselRow.Visible = type != AlarmType.Maneuver;
+        _vesselRow.Visible = type is not (AlarmType.Maneuver or AlarmType.TransferWindow);
+        _destinationRow.Visible = type == AlarmType.TransferWindow;
         _status.Text = "";
         FillVessels();
         FillNodes();
+        FillDestinations();
     }
+
+    private void FillDestinations()
+    {
+        var selected = _destination.Selected >= 0 && _destination.Selected < _destinationIds.Count ? _destinationIds[_destination.Selected] : -1;
+        _destination.Clear();
+        _destinationIds.Clear();
+        foreach (var id in _session.TransferDestinations())
+        {
+            _destination.AddItem(_session.AlarmBodyNameOf(id));
+            _destinationIds.Add(id);
+        }
+        var at = _destinationIds.IndexOf(selected);
+        if (at >= 0)
+            _destination.Select(at);
+        else if (_destination.ItemCount > 0)
+            _destination.Select(0);
+    }
+
+    /// <summary>The destination choice of the form (a transfer-window alarm).</summary>
+    public OptionButton DestinationChoice => _destination;
 
     private void FillVessels()
     {
@@ -326,6 +370,7 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         _time.Text = AlarmTexts.FormatEditable(raw ? Math.Max(0.0, alarm.Ut - _session.UniversalTime) : alarm.MarginEntry);
         _nodeRow.Visible = false;
         _vesselRow.Visible = false;
+        _destinationRow.Visible = false;
         _burn.Visible = alarm.Type == AlarmType.Maneuver;
         _burn.ButtonPressed = alarm.UseBurnTimeMargin;
     }
@@ -362,6 +407,11 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         {
             case AlarmType.Maneuver:
                 made = _session.AddManoeuvreAlarm(_node.Selected, span, _burn.ButtonPressed, out reason);
+                break;
+            case AlarmType.TransferWindow:
+                made = _destination.Selected < 0 || _destination.Selected >= _destinationIds.Count
+                    ? null
+                    : _session.AddTransferWindowAlarm(_destinationIds[_destination.Selected], span, out reason);
                 break;
             case AlarmType.Soi:
                 made = ChosenVesselIndex < 0 ? null : _session.AddSoiAlarm(ChosenVesselIndex, span, out reason);
@@ -423,6 +473,7 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         }
         _ids.Clear();
         _widgets.Clear();
+        _warpButtons.Clear();
         foreach (var alarm in alarms)
             AddRow(alarm);
         _scroll.Visible = alarms.Count > 0;
@@ -469,6 +520,20 @@ public sealed partial class AlarmClockWindow : DraggablePanel
                     _status.Text = Txt.Get("#PERI_al_cannot_switch_x", failed);
             };
             buttons.AddChild(switchButton);
+        }
+        if (_warpTo is not null && !alarm.Triggered)
+        {
+            var warpRefusal = _session.AlarmWarpRefusal(alarm);
+            var warp = UiKit.ActionButton(Txt.Get("#PERI_al_warp_to"), warpRefusal is null ? Txt.Get("#PERI_al_warp_to_tip") : Txt.Get("#PERI_al_cannot_warp_x", warpRefusal));
+            warp.Name = "WarpBtn";
+            warp.Disabled = warpRefusal is not null;
+            warp.Pressed += () =>
+            {
+                if (_warpTo(alarm) is { } failed)
+                    _status.Text = Txt.Get("#PERI_al_cannot_warp_x", failed);
+            };
+            buttons.AddChild(warp);
+            _warpButtons[id] = warp;
         }
         Button? dismiss = null;
         if (alarm.Triggered && !alarm.Actioned)

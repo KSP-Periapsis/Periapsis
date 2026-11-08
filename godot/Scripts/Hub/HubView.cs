@@ -72,8 +72,15 @@ public sealed partial class HubView : CanvasLayer
         _contractsButton = contractsButton;
         var railColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         railColumn.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        // Plan 1566: the alarm clock's icon (the flight tool rail's), the last in the rail; it opens the same AlarmClockWindow as the flight and the station, with Warp to on each pending alarm.
+        var (alarmsButton, alarmsIcon) = UiKit.RailButton(ToolIcons.Get(ToolIcons.Alarm), Txt.Get("#PERI_tool_alarms"), Txt.Get("#PERI_tool_alarms_tip"));
+        alarmsButton.Name = "Alarms";
+        alarmsIcon.Modulate = UiTheme.IconTint;
+        UiKit.SetButtonLook(alarmsButton, UiKit.ButtonLook.Idle);
+        _alarmsButton = alarmsButton;
         railColumn.AddChild(messageButton);
         railColumn.AddChild(contractsButton);
+        railColumn.AddChild(alarmsButton);
         _messageRail = UiKit.PillPanel(railColumn, UiTheme.CornerRadius);
         _messageRail.Name = "MessageRail";
 
@@ -263,6 +270,7 @@ public sealed partial class HubView : CanvasLayer
             FlagRequested?.Invoke();
         };
         _messageButton.Pressed += () => ToggleInbox();
+        _alarmsButton.Pressed += () => ToggleAlarms();
         _root.Resized += Place;
         _title.Resized += Place;
         _messageRail.Resized += Place;
@@ -512,13 +520,43 @@ public sealed partial class HubView : CanvasLayer
         }
     }
 
+    private readonly Button _alarmsButton;
+    private AlarmClockWindow? _alarms;
+
+    /// <summary>Plan 1566: the alarm clock window (null until <see cref="BindAlarms"/>).</summary>
+    public AlarmClockWindow? AlarmClock => _alarms;
+
+    /// <summary>Plan 1566: the rail's Alarms button.</summary>
+    public Button AlarmsButton => _alarmsButton;
+
+    /// <summary>Plan 1566: adds the alarm clock window of <paramref name="session"/> (call once, after the view is in the tree); <paramref name="warpTo"/> is what each row's Warp to button does.</summary>
+    public void BindAlarms(Periapsis.Sim.Presentation.DemoFreePlaySession session, Func<int, string?> switchTo, Func<Periapsis.Sim.Alarms.Alarm, string?> warpTo)
+    {
+        if (_alarms is not null)
+            return;
+        _alarms = new AlarmClockWindow(session, switchTo, warpTo);
+        _alarms.Resized += Place;
+        _alarms.VisibilityChanged += () => UiKit.SetButtonLook(_alarmsButton, _alarms.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+        _root.AddChild(_alarms);
+        CallDeferred(nameof(Place));
+    }
+
+    /// <summary>Plan 1566: opens or closes the alarm clock window (the rail's button, or an alarm that fired).</summary>
+    public void ToggleAlarms(bool? open = null)
+    {
+        if (_alarms is null)
+            return;
+        _alarms.Visible = open ?? !_alarms.Visible;
+        Place();
+    }
+
     /// <summary>Plan 1488: draw order, bottom to top: the building windows (as created), then the messages and contracts windows, then the right-hand button row. Moves only what is out of order.</summary>
     private void RestackAboveBuildings()
     {
         if (_root is null)
             return;
         var order = new List<Control>(3);
-        foreach (Control? top in new Control?[] { _inbox, _contractsPanel, _messageRail })
+        foreach (Control? top in new Control?[] { _inbox, _contractsPanel, _alarms, _messageRail })
             if (top is not null && top.GetParent() == _root)
                 order.Add(top);
         var inOrder = true;
@@ -550,6 +588,15 @@ public sealed partial class HubView : CanvasLayer
         }
         if (_inbox is not null && !_inbox.Moved)
             _inbox.Position = new Vector2(size.X - margin - _inbox.Size.X, railTop + _messageRail.Size.Y + UiTheme.Px(UiTheme.Gap));
+        // Plan 1566: the alarm clock opens left of the rail, level with its top (as the contracts panel does), inside the screen.
+        if (_alarms is not null && !_alarms.Moved)
+        {
+            var left = _messageRail.Position.X - UiTheme.Px(UiTheme.Gap) - _alarms.Size.X;
+            var top = Mathf.Max(railTop, UiTheme.Px(UiTheme.WindowTopInset));
+            _alarms.Position = new Vector2(
+                Mathf.Clamp(left, margin, Mathf.Max(margin, size.X - margin - _alarms.Size.X)),
+                Mathf.Clamp(top, margin, Mathf.Max(margin, size.Y - margin - _alarms.Size.Y)));
+        }
         if (_archive is not null && !_archive.Moved)
             _archive.Position = new Vector2(Mathf.Max(margin, Mathf.Min(_title.Position.X + _title.Size.X + UiTheme.Px(UiTheme.Gap), size.X - margin - _archive.Size.X)), UiTheme.Px(UiTheme.WindowTopInset));
         // Plan 1488: the building windows leave the right-hand button row free, and the rail-opened windows (messages, contracts) and the row draw above them.
