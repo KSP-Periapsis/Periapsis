@@ -469,6 +469,24 @@ public sealed class OrbitLines
         return distance <= 0.0 ? 0.0 : orbitRadiusMetres / distance * pixelsPerRadian;
     }
 
+    /// <summary>Plan 1565: in the map, a vessel (not the active one, the target or the selected one) about a planet or moon is hidden (marker and orbit line) while that body's sphere of influence is under this many pixels of radius.</summary>
+    public const double FarVesselHideSoiPixels = 5.0;
+
+    /// <summary>
+    /// Plan 1565: how big body <paramref name="bodyId"/>'s sphere of influence looks, in pixels of radius, from a camera <paramref name="cameraMetres"/> from the focus at <paramref name="origin"/>.
+    /// <see cref="double.MaxValue"/> when it cannot be told (unknown body or projection), so nothing is hidden on a guess.
+    /// </summary>
+    public static double SoiApparentPixels(SimWorld world, int bodyId, Vec3 origin, double cameraMetres, double pixelsPerRadian)
+    {
+        if (pixelsPerRadian <= 0.0 || Find(world.Bodies, bodyId) is not BodyRecord body || !world.BodyPositions.TryGetValue(bodyId, out var centre))
+            return double.MaxValue;
+        return ApparentOrbitPixels(body.SphereOfInfluenceRadius, (centre - origin).Magnitude, cameraMetres, pixelsPerRadian);
+    }
+
+    /// <summary>Plan 1565: true when a vessel's marker and orbit line are left out because the camera is so far out that its parent sphere is a few pixels wide (a vessel about the star always stays; <paramref name="keep"/> for the active vessel, the target and the selected one).</summary>
+    public static bool HideVesselAtFarZoom(bool mapView, bool keep, bool starOrbit, double parentSoiPixels) =>
+        mapView && !keep && !starOrbit && parentSoiPixels < FarVesselHideSoiPixels;
+
     /// <summary>Plan 382: the body whose moons are the focus's family: the focus body itself, or (focus is a moon) its parent. -1 for none.</summary>
     public static int FamilyBodyId(int focusBodyId, int focusParentId) =>
         focusBodyId < 0 ? -1 : focusParentId > 0 && focusParentId != StarBodyId ? focusParentId : focusBodyId;
@@ -1430,6 +1448,11 @@ public sealed class OrbitLines
             return;
         var vessel = world.Vessels[index].Vessel;
         if (!IsVesselOrbitVisible(vessel.DominantBodyId == StarBodyId, query.MapView, tier))
+            return;
+        // Plan 1565: zoomed far out, a vessel about a planet or moon crowds the body's marker.
+        var keep = index == query.VesselIndex || index == query.TargetVessel || (query.AllVessels && index == query.DetailVessel);
+        if (query.MapView && !keep && vessel.DominantBodyId != StarBodyId
+            && HideVesselAtFarZoom(true, false, false, SoiApparentPixels(world, vessel.DominantBodyId, query.Origin, query.OrbitMetres, query.PixelsPerRadian)))
             return;
 
         var samples = System.Math.Max(3, query.Burning ? SamplesWhileBurning : SamplesPerOrbit);

@@ -286,6 +286,15 @@ public sealed partial class MapView
     internal bool VesselNameShown(Periapsis.Sim.World.World world, int index) =>
         index == FocusVesselIndex || world.Vessels[index].Vessel.DominantBodyId == LodBodyId(world);
 
+    /// <summary>Plan 1565: true when vessel <paramref name="index"/> is left out of the map because the camera is so far out that its parent body's sphere is a few pixels wide (<paramref name="keep"/>: the target or the selected vessel stays). One body lookup, no patch scan.</summary>
+    internal bool FarVesselHidden(Periapsis.Sim.World.World world, int index, bool keep)
+    {
+        var dominant = world.Vessels[index].Vessel.DominantBodyId;
+        if (keep || dominant == OrbitLines.StarBodyId)
+            return false;
+        return OrbitLines.HideVesselAtFarZoom(true, false, false, OrbitLines.SoiApparentPixels(world, dominant, _origin, _camera.OrbitMetres, PixelsPerRadian()));
+    }
+
     /// <summary>Other vessels' dots and the closest-approach markers; called between the markers' begin and end of the flight map.</summary>
     private void PlaceTargetMarkers(Periapsis.Sim.World.World world)
     {
@@ -305,6 +314,8 @@ public sealed partial class MapView
             var name = debris && !isTarget ? "" : string.IsNullOrEmpty(entry.Vessel.Name) ? Txt.Get("#PERI_map_vessel_n", i.ToString()) : entry.Vessel.Name!;
             if (!isTarget && !Ui.VesselTypeFilterStore.Filter.Shows(entry.Kind, entry.Vessel.Name, entry.TypeName))
                 continue; // plan 1426: a kind the game's type filter hides (flags included) is not marked, unless it is the target
+            if (FarVesselHidden(world, i, isTarget))
+                continue; // plan 1565
             var near = isTarget || VesselNameShown(world, i);
             _markers.Place(OtherVesselKey(i), MapPosition(inertial - _origin), _camera, isTarget ? UiTheme.MapTarget : UiTheme.MapOtherVessel, near ? name : "",
                 dot: true, pill: false, dotPixels: isTarget ? UiTheme.MapDotSize * 1.4f : null);

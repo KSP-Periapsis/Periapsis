@@ -301,7 +301,7 @@ public sealed partial class MapCheck
             case >= 70 and < 80:
                 EncounterDrive(t);
                 break;
-            case >= 100 and < 120:
+            case (>= 100 and < 120) or 130 or 131: // 130, 131: plan 1565's far-zoom check at the end of the targeting phase
                 TargetingDrive(t);
                 break;
             case >= 120 and < 140:

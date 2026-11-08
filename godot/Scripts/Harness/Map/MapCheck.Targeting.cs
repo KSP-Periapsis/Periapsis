@@ -29,6 +29,8 @@ public sealed partial class MapCheck
     private double _tgWaitUntil;
     private double _tgClickT;
     private string _tgMoonName = "";
+    private bool _tgFarHidden;
+    private double _tgFarSoiPixels;
 
     private void TargetingDrive(double t)
     {
@@ -116,6 +118,34 @@ public sealed partial class MapCheck
                     Fail("with the moon focused the other vessel's dot is not drawn");
                 else if (!string.IsNullOrEmpty(_map.Markers.Texts.GetValueOrDefault(MapView.OtherVesselKey(1))))
                     Fail("with the moon focused a vessel around the home body still shows its name");
+                // Plan 1565: pulled far out (several planets in view) the vessel about the home body is not marked; the target is kept.
+                _map.Camera.OrbitMetres = 3.0e11;
+                _step = 130;
+                _nextAt = t + 0.8;
+                break;
+            }
+            case 130:
+            {
+                var world = _session.World;
+                var home = world.Vessels[1].Vessel.DominantBodyId;
+                var soiPixels = OrbitLines.SoiApparentPixels(world, home, Vec3.Zero, _map.Camera.OrbitMetres, 1300.0);
+                var hidden = !_map.Markers.Screen.ContainsKey(MapView.OtherVesselKey(1));
+                _session.CycleTarget();
+                _nextAt = t + 0.8;
+                _tgFarHidden = hidden;
+                _tgFarSoiPixels = soiPixels;
+                _step = 131;
+                break;
+            }
+            case 131:
+            {
+                var targetKept = _map.Markers.Screen.ContainsKey(MapView.OtherVesselKey(1));
+                _log($"[Periapsis.Godot] map check far zoom: orbitMetres={_map.Camera.OrbitMetres:E2} soiPixelsApprox={_tgFarSoiPixels:F2} hiddenWhenNotTarget={_tgFarHidden} keptAsTarget={targetKept}");
+                if (!_tgFarHidden)
+                    Fail("zoomed far out a vessel about the home body is still marked");
+                if (!targetKept)
+                    Fail("zoomed far out the target vessel lost its marker");
+                _session.ClearTarget();
                 _map.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex);
                 _map.Camera.OrbitMetres = 1.5e5;
                 _step = 119;

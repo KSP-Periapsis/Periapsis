@@ -247,6 +247,8 @@ public sealed partial class MapView
             var selected = i == FocusVesselIndex;
             if (!selected && !Ui.VesselTypeFilterStore.Filter.Shows(entry.Kind, entry.Vessel.Name, entry.TypeName))
                 continue; // plan 1426: a kind the game's type filter hides (flags included) is not marked, unless it is the selected one
+            if (FarVesselHidden(world, i, selected))
+                continue; // plan 1565
             var stationName = entry.Kind == VesselKind.SpaceObject && entry.SpaceObject is { IsTracked: false } ? Periapsis.Data.Localization.OwnText.Get("#PERI_sim_ts_unknown_object_name") : entry.Vessel.Name ?? Periapsis.Data.Localization.OwnText.Get("#PERI_map_vessel_n", i.ToString());
             var near = selected || VesselNameShown(world, i);
             _markers.Place(StationKey(i), MapPosition(inertial - _origin), _camera, selected ? UiTheme.Accent : StationColour(entry),
