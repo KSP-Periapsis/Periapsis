@@ -48,6 +48,29 @@ public class LaunchClampLimitsTests
         Assert.Equal(clamp, LaunchClampData.TryParse(Lookup(part)!, out _));
     }
 
+    [Fact]
+    public void Plan1568_a_mods_girder_name_is_read_beside_its_stretch_dummy()
+    {
+        var part = PartDefinition.Parse("""
+            PART
+            {
+                name = test.clampGirder
+                MODULE
+                {
+                    name = ModuleRestockLaunchClamp
+                    trf_towerStretch_name = obj_stretch
+                    trf_towerGirder_name = obj_girder
+                    trf_anchor_name = obj_ground
+                }
+            }
+            """);
+        Assert.True(LaunchClampData.TryParse(part, out var entry));
+        Assert.Equal("obj_stretch", entry.TowerStretchName);
+        Assert.Equal("obj_girder", entry.TowerGirderName);
+        Assert.True(LaunchClampData.TryParse(Lookup("test.clampStock")!, out var stock));
+        Assert.Null(stock.TowerGirderName);
+    }
+
     [Theory]
     [InlineData("test.clampStock")]
     [InlineData("test.clampModded")]

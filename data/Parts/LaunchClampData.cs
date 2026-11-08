@@ -26,7 +26,8 @@ public static class LaunchClampData
     public const string KeyDecoupleAnimation = "anim_decouple_name";
     public const string KeyTowerPivot = "trf_towerPivot_name";
     public const string KeyTowerStretch = "trf_towerStretch_name";
-    public const string KeyAnchor = "trf_anchor_name";
+    public const string KeyTowerGirder = "trf_towerGirder_name";
+    public const string KeyAnchor ="trf_anchor_name";
     public const string KeyAnimationRoot = "trf_animationRoot_name";
 
     /// <summary>Build-by-part-name join. Parts without a <c>LaunchClamp</c> module are absent.</summary>
@@ -70,7 +71,8 @@ public static class LaunchClampData
                 TowerPivotName: FirstValue(node, KeyTowerPivot),
                 TowerStretchName: FirstValue(node, KeyTowerStretch),
                 AnchorName: FirstValue(node, KeyAnchor),
-                AnimationRootName: FirstValue(node, KeyAnimationRoot));
+                AnimationRootName: FirstValue(node, KeyAnimationRoot),
+                TowerGirderName: FirstValue(node, KeyTowerGirder));
             break;
         }
 
@@ -97,4 +99,6 @@ public readonly record struct LaunchClampEntry(
     /// <summary>Transform named by <c>trf_anchor_name</c>, or null when absent. Role [H].</summary>
     string? AnchorName,
     /// <summary>Transform named by <c>trf_animationRoot_name</c>, or null when absent. Role [H].</summary>
-    string? AnimationRootName);
+    string? AnimationRootName,
+    /// <summary>Transform named by <c>trf_towerGirder_name</c> (a mod's clamp, ReStock's <c>obj_girder</c>), or null. The drawn girder: a mod that has it keeps <c>trf_towerStretch_name</c> for a measuring dummy that is not the girder.</summary>
+    string? TowerGirderName = null);

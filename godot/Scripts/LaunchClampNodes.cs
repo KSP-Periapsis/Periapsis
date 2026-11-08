@@ -36,6 +36,7 @@ public sealed class LaunchClampNodes
     private readonly List<Node3D> _sections = new();
     private readonly List<Node3D> _copies = new();
     private int _sectionCount = 1;
+    private double _meshLength = LaunchClampRule.TowerMeshLengthMetres;
 
     /// <summary>Last head, ground and truss scale used by the unfold (for the harness readout). Godot world space.</summary>
     public Vector3 HeadWorld { get; private set; }
@@ -68,16 +69,48 @@ public sealed class LaunchClampNodes
         if (!LaunchClampData.TryParse(definition, out var entry) || entry.AnchorName is null || entry.TowerStretchName is null)
             return null;
         if (holder.FindChild(entry.AnchorName, true, false) is not Node3D anchor
-            || holder.FindChild(entry.TowerStretchName, true, false) is not Node3D truss)
+            || holder.FindChild(entry.TowerStretchName, true, false) is not Node3D stretch)
             return null;
+        // Plan 1568: a mod that names a girder (ReStock: obj_stretch is a measuring dummy, obj_girder the drawn girder) stretches the girder.
+        var truss = entry.TowerGirderName is { } girderName && holder.FindChild(girderName, true, false) is Node3D girder ? girder : stretch;
         var clamp = new LaunchClampNodes(anchor, truss, definition.Name);
+        if (truss != stretch)
+            stretch.Visible = false;
         foreach (var child in truss.GetChildren())
         {
             if (child is Node3D section && (section is MeshInstance3D || Meshes(section).Any()))
                 clamp._sections.Add(section);
         }
+        clamp._meshLength = clamp.MeasureMeshLength();
         return clamp;
     }
+
+    /// <summary>
+    /// Plan 1568: the girder mesh's reach down from the truss node's origin in the truss's own unscaled units (the model's -Y, the Godot local +Z), read from the
+    /// meshes. The stock girder is 2.54 m (<see cref="LaunchClampRule.TowerMeshLengthMetres"/>); ReStock's is 3.1 m, and a rule that assumed 2.54 left its girder 0.4 to 2 m short.
+    /// </summary>
+    private double MeasureMeshLength()
+    {
+        var far = 0.0;
+        var toTruss = _truss.GlobalTransform.AffineInverse();
+        foreach (var mesh in Meshes(_truss))
+        {
+            var box = mesh.Mesh.GetAabb();
+            var m = toTruss * mesh.GlobalTransform;
+            for (var k = 0; k < 8; k++)
+            {
+                var corner = new Vector3(
+                    (k & 1) != 0 ? box.End.X : box.Position.X,
+                    (k & 2) != 0 ? box.End.Y : box.Position.Y,
+                    (k & 4) != 0 ? box.End.Z : box.Position.Z);
+                far = Math.Max(far, (m * corner).Z);
+            }
+        }
+        return far > 0.5 ? far : LaunchClampRule.TowerMeshLengthMetres;
+    }
+
+    /// <summary>Reach of the truss mesh in its own unscaled units (plan 1568).</summary>
+    public double MeshLength => _meshLength;
 
     /// <summary>
     /// Every frame while attached (the first frames can come before the vessel has its final pose). <paramref name="up"/> is radial up in
@@ -124,8 +157,8 @@ public sealed class LaunchClampNodes
         // Truss: turned about its own origin, model Y on radial up, stretched so the mesh hangs from the head down to ground.
         var length = head.DistanceTo(ground);
         // Plan 410: whole copies of the lattice section, each scaled a little so the stack ends on the ground.
-        var count = LegacyStretch ? 1 : LaunchClampRule.TowerSectionCount(length);
-        var scale = LegacyStretch ? LaunchClampRule.TowerScale(length) : LaunchClampRule.TowerSectionScale(length, count);
+        var count = LegacyStretch ? 1 : LaunchClampRule.TowerSectionCount(length, _meshLength);
+        var scale = LegacyStretch ? LaunchClampRule.TowerScale(length, meshLengthMetres: _meshLength) : LaunchClampRule.TowerSectionScale(length, count, meshLengthMetres: _meshLength);
         var trussGlobal = _truss.GlobalTransform;
         trussGlobal.Basis = FromTo(ModelUp(_truss), up) * trussGlobal.Basis;
         _truss.GlobalTransform = trussGlobal;
@@ -166,7 +199,7 @@ public sealed class LaunchClampNodes
                         continue;
                     // The truss hangs along its Unity local -Y, which is the Godot local +Z (ModelBasis maps Y to -Z).
                     var t = section.Transform;
-                    t.Origin += GodotFrames.ModelBasis * new Vector3(0, (float)(-LaunchClampRule.TowerMeshLengthMetres * k), 0);
+                    t.Origin += GodotFrames.ModelBasis * new Vector3(0, (float)(-_meshLength * k), 0);
                     copy.Transform = t;
                     _truss.AddChild(copy);
                     _copies.Add(copy);
