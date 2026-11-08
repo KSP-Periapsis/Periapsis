@@ -609,6 +609,19 @@ public sealed class Harness
             profileTotalMs = PerfLog.Profiling ? PerfLog.ProfileReportCumulative() : null,
             jitMethods = JitTrace.Snapshot(),
             sunDisc = camera is not null ? SunDiscReading(frame, camera) : null,
+            // Plan 1576: what lights the craft (the light's level and ambient the sky set) and what its panels read, with the dominant body the rules took.
+            sunLight = new
+            {
+                dominantBodyId = _session.World.Vessels.Count > DemoFreePlaySession.PrimaryVesselIndex && DemoFreePlaySession.PrimaryVesselIndex >= 0
+                    ? _session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Vessel.DominantBodyId : -1,
+                lightLevel = Round(AtmosphereNodes.LastSunLevel, 4),
+                ambientEnergy = Round(AtmosphereRules.AmbientEnergy(AtmosphereNodes.LastSunLevel), 4),
+                ecInShadow = _session.LastEcInShadow,
+                ecOccluderBodyId = _session.LastEcOccluderBodyId,
+                ecSunShare = Round(_session.LastEcSunShare, 4),
+                ecDistanceScale = Round(_session.LastEcDistanceScale, 4),
+                ecGenerationPerSecond = Round(_session.LastEcGenerationRate, 4),
+            },
             eclipse = BodyNodes.LastEclipse.Where(e => e.Value.Share < 0.9999 || e.Value.Globe || e.Value.Terrain).ToDictionary(e => e.Key.ToString(), e => new { share = Round(e.Value.Share, 5), globe = e.Value.Globe, terrain = e.Value.Terrain }),
             asymmetric,
             terrain,

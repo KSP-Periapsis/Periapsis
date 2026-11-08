@@ -3,6 +3,7 @@
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
+using Periapsis.Sim.Resources;
 
 namespace Periapsis.Sim.Tests;
 
@@ -148,6 +149,35 @@ public class AtmosphereRules283Tests
         Assert.Equal(1.0, AtmosphereRules.SunVisibility(up, sun, Radius, 2.0 * Radius), 12);
         // Straight down from the ground: dark.
         Assert.Equal(0.0, AtmosphereRules.SunVisibility(up, new Vec3(0, 0, -1), Radius, Radius), 12);
+    }
+
+    [Fact]
+    public void SunLightLevel_AroundTheStar_IsFullWhereAPlanetReadsDark()
+    {
+        // Plan 1576: a craft in orbit about the star has "up" pointing away from the sun (elevation -90): the horizon term read it as night side.
+        var up = new Vec3(0, 0, 1);
+        var towardsSun = new Vec3(0, 0, -1);
+        const double StarRadius = 261_600_000.0;
+        const double Distance = 4_000_000_000.0;
+        Assert.Equal(0.0, AtmosphereRules.SunVisibility(up, towardsSun, StarRadius, Distance), 12);
+        Assert.Equal(1.0, AtmosphereRules.SunLightLevel(true, up, towardsSun, StarRadius, Distance), 12);
+        // A planet keeps its horizon rule.
+        Assert.Equal(0.0, AtmosphereRules.SunLightLevel(false, up, towardsSun, Radius, Radius), 12);
+        Assert.Equal(1.0, AtmosphereRules.SunLightLevel(false, up, new Vec3(0, 0, 1), Radius, Radius), 12);
+    }
+
+    [Fact]
+    public void BodyShadow_AroundTheStar_StarIsNotItsOwnOccluderAndAPlanetStillEclipses()
+    {
+        var star = new Vec3(0, 0, 0);
+        var planet = new SunExposure.Occluder(5, new Vec3(1.0e10, 0, 0), 600_000.0);
+        var craft = new Vec3(1.0e10 + 2.0e6, 0, 0);
+        // Craft just behind the planet (its disc covers the star's): eclipsed.
+        Assert.True(SunExposure.Fraction(craft, star, 261_600_000.0, new[] { planet }) < 0.01);
+        // Craft between the star and the planet, and one off to the side: lit; and with no other body the star alone never shadows.
+        Assert.True(SunExposure.Fraction(new Vec3(5.0e9, 0, 0), star, 261_600_000.0, new[] { planet }) > 0.99);
+        Assert.True(SunExposure.Fraction(new Vec3(1.0e10 + 2.0e6, 1.0e7, 0), star, 261_600_000.0, new[] { planet }) > 0.99);
+        Assert.True(SunExposure.Fraction(craft, star, 261_600_000.0, System.Array.Empty<SunExposure.Occluder>()) > 0.99);
     }
 
     [Fact]

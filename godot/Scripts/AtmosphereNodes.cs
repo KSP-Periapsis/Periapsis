@@ -220,11 +220,12 @@ public sealed class AtmosphereNodes
         _environment.BackgroundEnergyMultiplier = _probe || MapViewActive ? 1.0f : (float)StarExposure;
 
         SunLevel = craftFromBodyCentre is { } from && towardsSunSim is { } sun && from.Magnitude > 1.0 && FocusRadius(frame, focusBodyId) is { } radius
-            ? AtmosphereRules.SunVisibility(from.Normalized, sun.Normalized, radius, from.Magnitude)
+            ? AtmosphereRules.SunLightLevel(focusBodyId == StarBodyId, from.Normalized, sun.Normalized, radius, from.Magnitude)
             : 1.0;
         // Plan 1140: the other bodies' shadows (the planet is already in the horizon term above): the same exposure the panels read.
         if (towardsSunSim is not null && !MapViewActive)
             SunLevel *= BodyShadowShare(frame, camera.GlobalPosition, focusBodyId);
+        LastSunLevel = SunLevel;
         // Plan 1491: the flat ambient follows the sun, so a pale part (the canopy) is dark at night like the rest; written only when it moved (a write dirties the environment).
         var ambient = MapViewActive ? 1f : (float)AtmosphereRules.AmbientEnergy(SunLevel);
         if (System.Math.Abs(ambient - _environment.AmbientLightEnergy) > 0.004f)
@@ -270,6 +271,9 @@ public sealed class AtmosphereNodes
 
     /// <summary>Plan 1141 harness: the drawn brightness of the star's disc (0 = not drawn, about 0.9 = full) from the last <see cref="Update"/>, as the sky shader receives it after the background's exposure.</summary>
     public static double LastSunDiscBrightness { get; private set; }
+
+    /// <summary>Plan 1576 harness: the sun light's level of the last <see cref="Update"/> (0..1; the harness report's <c>sunLight.lightLevel</c>).</summary>
+    public static double LastSunLevel { get; private set; } = 1.0;
 
     /// <summary>
     /// Plan 486: the sun as a disc in the starfield shader, at the angular size the body data gives (asin of radius over distance), in the direction of the star's centre. The star's own sphere is

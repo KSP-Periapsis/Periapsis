@@ -190,6 +190,14 @@ public static class AtmosphereRules
         return SunVisibility(elevation, dip);
     }
 
+    /// <summary>
+    /// Plan 1576: the sun light's level from the craft's dominant body. When that body is the star itself (a transfer between planets) the craft is never
+    /// behind it, so the horizon term (which reads the star as a planet the sun is below: up points away from the sun, elevation -90 degrees) is skipped and the
+    /// light is full; any other body takes <see cref="SunVisibility(Vec3, Vec3, double, double)"/>.
+    /// </summary>
+    public static double SunLightLevel(bool focusIsStar, Vec3 upUnit, Vec3 towardsSunUnit, double radiusMetres, double distanceFromCentreMetres)
+        => focusIsStar ? 1.0 : SunVisibility(upUnit, towardsSunUnit, radiusMetres, distanceFromCentreMetres);
+
     /// <summary>Star brightness (the sky background's exposure) for a zenith sky brightness: 1 in vacuum, faded to 0 under a bright sky.</summary>
     public static double StarExposure(double zenithBrightness) =>
         SysMath.Clamp(1.0 - StarFadeStrength * SysMath.Clamp(zenithBrightness, 0.0, 1.0), 0.0, 1.0);
