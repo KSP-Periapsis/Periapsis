@@ -111,11 +111,12 @@ public static class PartInfoLines
                 {
                     var t = type.ToUpperInvariant();
                     rows.Add(new(T("#PERI_pi_ant_type"), t == "RELAY" ? T("#PERI_pi_relay") : t == "DIRECT" ? T("#PERI_pi_direct") : t == "INTERNAL" ? T("#PERI_pi_internal") : type));
-                    if (t == "RELAY")
-                        rows.Add(new("", T("#PERI_pi_can_relay")));
                 }
                 if (Number(module, "antennaPower") is { } rating)
                     rows.Add(new(T("#PERI_pi_ant_rating"), Rating(rating)));
+                // Electric charge while transmitting (owner, 2026-11-08): packetResourceCost is the charge per packet, one packet every packetInterval seconds.
+                if (Number(module, "packetResourceCost") is { } perPacket && Number(module, "packetInterval") is { } interval && interval > 1e-9)
+                    rows.Add(new(T("#PERI_pi_ant_power"), F(perPacket / interval, 1) + " EC/s"));
                 if (First(module, "antennaCombinable") is { } comb)
                 {
                     var yes = comb.Equals("true", StringComparison.OrdinalIgnoreCase);

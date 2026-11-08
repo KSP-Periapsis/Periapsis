@@ -65,7 +65,7 @@ public class PartInfoLines554Tests
     private static IReadOnlyList<string> Antenna(string type, string power, string? combinable)
     {
         var def = PartDefinition.Parse("PART\n{\n name = a\n mass = 0.1\n MODULE\n {\n  name = ModuleDataTransmitter\n  antennaType = " + type
-            + "\n  antennaPower = " + power + (combinable is null ? "" : "\n  antennaCombinable = " + combinable) + "\n }\n}\n");
+            + "\n  antennaPower = " + power + "\n  packetInterval = 0.35\n  packetResourceCost = 24" + (combinable is null ? "" : "\n  antennaCombinable = " + combinable) + "\n }\n}\n");
         return PartInfoLines.For(def, "Antenna");
     }
 
@@ -74,8 +74,9 @@ public class PartInfoLines554Tests
     {
         var lines = Antenna("RELAY", "5000000", "True"); // HG-5 values
         Assert.Contains("Antenna type Relay", lines);
-        Assert.Contains("Can act as a relay", lines);
+        Assert.DoesNotContain("Can act as a relay", lines); // owner 2026-11-08: "Antenna type Relay" already says it
         Assert.Contains("Antenna Rating 5M", lines);
+        Assert.Contains("Power while transmitting 68.6 EC/s", lines); // 24 EC per packet every 0.35 s
         Assert.Contains("Combinable yes", lines);
     }
 
