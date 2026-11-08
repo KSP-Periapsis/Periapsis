@@ -203,6 +203,33 @@ public static class ConfigContractMaker
     private static string Text(ConfigContractEvaluator evaluator, ConfigContractType type, ConfigContractSet set, string key) =>
         Inherited(evaluator, type, set, key) is { } v ? ExprValues.Text(v) : "";
 
+    private static readonly System.Text.RegularExpressions.Regex Placeholder = new(@"@/?[A-Za-z_]", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>
+    /// Plan 1579: a contract text (title, synopsis, completedMessage, a parameter's title) as shown. A <c>#autoLOC</c> key is replaced by the dictionary's text when the world has one, and the <c>@/name</c>,
+    /// <c>@name</c> and <c>@/name.Method()</c> values in the text are filled from the contract (DATA, DATA_EXPAND, its own keys), the way a parameter's text always was. Text that still holds a placeholder
+    /// throws, so the contract is not offered (the caller logs the skip). A key the world cannot look up stays a key (<see cref="ContractTexts"/> resolves it).
+    /// </summary>
+    public static string ResolveText(ConfigContractEvaluator evaluator, ConfigContractNode scope, string text)
+    {
+        if (text.StartsWith("#", StringComparison.Ordinal) && evaluator.World.Localize?.Invoke(text.Trim()) is { Length: > 0 } localized)
+            text = localized;
+        else if (text.StartsWith("#", StringComparison.Ordinal))
+            return text;
+        if (text.IndexOf('@') >= 0)
+            text = ExprEvaluator.EvalTemplate(text, evaluator.ContextFor(scope));
+        if (Placeholder.IsMatch(text))
+            throw new ExprException("the text still holds an unresolved placeholder: " + text, 0);
+        return "=" + text;
+    }
+
+    private static string ResolvedTitle(ConfigContractEvaluator evaluator, ConfigContractType type, ConfigContractSet set, string key)
+    {
+        var raw = Text(evaluator, type, set, key);
+        var resolved = raw.Length == 0 ? raw : ResolveText(evaluator, type.Root, raw);
+        return Mark(resolved.StartsWith("=", StringComparison.Ordinal) ? resolved[1..] : resolved);
+    }
+
     /// <summary>A text that is a dictionary key stays one; any other text is shown as it is (the <c>=</c> prefix <see cref="ContractTexts.Render"/> reads).</summary>
     public static string Mark(string text) => text.StartsWith("#", StringComparison.Ordinal) ? text : "=" + text;
 
@@ -217,9 +244,9 @@ public static class ConfigContractMaker
             Prestige = prestige,
             Agent = Text(evaluator, type, set, "agent"),
             Body = contractBody,
-            TitleKey = Mark(Text(evaluator, type, set, "title")),
-            SynopsisKey = Mark(Text(evaluator, type, set, "synopsis")),
-            CompleteKey = Mark(Text(evaluator, type, set, "completedMessage")),
+            TitleKey = ResolvedTitle(evaluator, type, set, "title"),
+            SynopsisKey = ResolvedTitle(evaluator, type, set, "synopsis"),
+            CompleteKey = ResolvedTitle(evaluator, type, set, "completedMessage"),
             Seed = seed,
             OfferedUt = ut,
             Rewards = new ContractRewards

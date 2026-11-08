@@ -82,7 +82,7 @@ public static class ConfigRows
     public static string TitleOf(ConfigContractEvaluator evaluator, ConfigContractNode n)
     {
         if (Str(evaluator, n, "title") is { Length: > 0 } given)
-            return given;
+            return ConfigContractMaker.ResolveText(evaluator, n, given) is var shown && shown[0] == '=' ? shown[1..] : given;
         switch (n.Type)
         {
             case "All": return "Complete all of the following";

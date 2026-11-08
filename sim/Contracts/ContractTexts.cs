@@ -324,6 +324,9 @@ public sealed class ContractTexts
 
     public bool HasDictionary => _dictionary is not null;
 
+    /// <summary>Plan 1579: the dictionary's text for <paramref name="key"/> in the active language, as written (placeholders not filled), or null.</summary>
+    public string? Template(string key) => _dictionary is not null && _dictionary.TryLookup(Language, key, out var template) ? template : null;
+
     /// <summary>
     /// An argument that is itself a dictionary key (a request's part description) is looked up; one written <c>@key|a,b</c> is the text of <c>key</c> with the arguments <c>a</c> and <c>b</c> (a situation phrase
     /// with its body); anything else is used as it is.

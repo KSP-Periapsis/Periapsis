@@ -134,6 +134,9 @@ public sealed class ConfigWorld
     /// <summary>The percent (0 to 100) of a body covered for a set of scan-type bits (<c>Periapsis.Data.Parts.Modules.ScanTypes</c>); null when the game has no scan coverage.</summary>
     public Func<string, int, double>? ScanCoverage { get; set; }
 
+    /// <summary>Plan 1579: the raw text of a localization key (<c>#autoLOC_...</c>) in the player's language, or null; its <c>@/name</c> values are filled in from the contract after this.</summary>
+    public Func<string, string?>? Localize { get; set; }
+
     /// <summary>Whether the point (body, latitude, longitude in degrees) is covered for every bit of the set.</summary>
     public Func<string, int, double, double, bool>? ScanLocationCovered { get; set; }
 

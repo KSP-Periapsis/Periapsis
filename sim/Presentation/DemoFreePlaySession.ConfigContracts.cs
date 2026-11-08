@@ -40,6 +40,7 @@ public sealed partial class DemoFreePlaySession
         world.Kerbals = Roster.Members.Where(m => m.IsPlayerCrew).Select(m => new KerbalValue(m.Name, CrewTraits.TraitName(m.Role), LevelOf(m.Name), m.Female ? "Female" : "Male", m.SaveType, 0.0, KerbalStatusWord(m.Status))).ToList();
         // plan 1405: the scan coverage of plan 1402 (SCANsatCoverage(), the SCANsat parameter and requirements)
         world.ScanCoverage = (name, bits) => ScanPercent(name, bits);
+        world.Localize = key => ContractTexts.Template(key);
         world.ScanLocationCovered = (name, bits, lat, lon) => ScanIsScanned(name, bits, lat, lon);
         if (TechParts is { } catalogue)
         {
