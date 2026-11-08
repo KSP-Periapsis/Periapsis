@@ -838,6 +838,13 @@ public sealed class World
                 if (Orbit.ForwardOrbitPath.TryFindSoiEntry(Bodies, body, entry.Vessel.Elements, entry.Vessel.UniversalTime, targetUt, BodyPositions, BodyVelocities, out _, out var at)
                     && at < earliest)
                     earliest = at;
+                // Plan 1569: a craft inside a moon's sphere that leaves it inside the same jump is cut at the exit too (the sphere trace of plan 1562, bodies at their places then), or it is
+                // re-elementised about the parent with the moon where it is at the jump's end.
+                if (body.ParentId is not null
+                    && Vessel.PatchedPropagation.TryNextChange(Bodies, body, entry.Vessel.Elements, entry.Vessel.UniversalTime, targetUt, BodyPositions, BodyVelocities,
+                        new Dictionary<int, Vec3>(), new Dictionary<int, Vec3>(), out var exitAt, out _)
+                    && exitAt < earliest)
+                    earliest = exitAt;
             }
             catch (ArgumentException)
             {

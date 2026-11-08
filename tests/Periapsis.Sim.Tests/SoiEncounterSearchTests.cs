@@ -122,6 +122,44 @@ public class SoiEncounterSearchTests
         Assert.True(System.Math.Abs(deflected - straight) > 1.0e-3 * straight, $"no deflection: {deflected} against {straight}");
     }
 
+    /// <summary>Plan 1569: a craft inside the small moon's sphere, leaving it after about an hour, then carried on for a day and a quarter.</summary>
+    private static (double Sma, double Ecc, int Body) LeaveTheMoon(bool oneJump, double total, double outwardSpeed)
+    {
+        var bodies = Bodies();
+        const double start = 1.0e6;
+        Assert.True(TargetApproach.TryBodyRelative(bodies, HomeId, MoonId, start, out var moonPosition, out var moonVelocity));
+        // Leaves against the moon's own motion, so the craft's speed about the home body is low and it stays in the home body's sphere.
+        var back = moonVelocity.Normalized * -1.0;
+        var elements = TwoBody.ReelementiseAbout(MoonMu, new StateVector(moonPosition.Normalized * 1.0e6, back * outwardSpeed + Vec3.UnitZ * (0.1 * outwardSpeed)), start, MoonId);
+        var world = new SimWorld(bodies, Positions(), start);
+        world.AddVessel(new RailsVessel(MoonId, elements, start));
+        if (oneJump)
+        {
+            world.AdvanceRails(total, 60.0);
+        }
+        else
+        {
+            for (var t = 0.0; t < total - 1e-6; t += 60.0)
+                world.AdvanceRails(60.0, 60.0);
+        }
+        var v = world.Vessels[0].Vessel;
+        return (v.Elements.SemiMajorAxis, v.Elements.Eccentricity, v.DominantBodyId);
+    }
+
+    [Theory]
+    [InlineData(450.0, 6.0e4)]
+    [InlineData(450.0, 1.2e5)]
+    [InlineData(800.0, 1.2e5)]
+    public void A_craft_that_leaves_the_small_moons_sphere_inside_one_long_jump_ends_on_the_orbit_small_steps_give(double outwardSpeed, double total)
+    {
+        var jump = LeaveTheMoon(oneJump: true, total, outwardSpeed);
+        var steps = LeaveTheMoon(oneJump: false, total, outwardSpeed);
+        Assert.Equal(HomeId, steps.Body);
+        Assert.Equal(HomeId, jump.Body);
+        Assert.InRange(System.Math.Abs(jump.Sma - steps.Sma) / System.Math.Abs(steps.Sma), 0.0, 0.01);
+        Assert.InRange(System.Math.Abs(jump.Ecc - steps.Ecc), 0.0, 0.01);
+    }
+
     [Fact]
     public void Points_follow_the_turning_of_a_long_ellipse_including_the_stretched_far_end()
     {
