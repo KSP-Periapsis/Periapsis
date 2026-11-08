@@ -113,6 +113,10 @@ public static class LandingPrediction
             return null;
         // Above this the ground cannot be (the highest terrain of any body is well under it): no terrain lookup until the path is inside.
         var high = radius + System.Math.Max(12000.0, 0.04 * radius);
+        // Plan 1567: a conic whose periapsis is over that height never gets under the ground, whatever the time: no walk (it took 300 s steps over a whole star orbit, 39000 states, about 20 ms).
+        var periapsis = TwoBody.PeriapsisRadius(elements.SemiMajorAxis, elements.Eccentricity);
+        if (double.IsFinite(periapsis) && elements.Eccentricity >= 0.0 && periapsis > high * (1.0 + 1e-9))
+            return null;
         var span = toUt - fromUt;
 
         var t = fromUt;

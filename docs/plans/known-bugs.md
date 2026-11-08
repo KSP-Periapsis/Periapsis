@@ -17,10 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### Landing aids cost about 25 ms every 0.4 s while a plan is on a star orbit — [verified]
-
-Measured by plan 1562 (a node a quarter orbit ahead on a 1.6e10 m star orbit, six bodies): `LandingAids` (`ComputeLandingAids`) takes 22 to 28 ms each time it is recomputed (every `LandingAidsMinRealSeconds` of real time while the clock runs); the rest of the path logic is under 1 ms. The cost is `LandingPrediction.Predict`'s own 256-sample `ForwardOrbitPath.Sample` for the present path and for each node's path (the turning-spaced times of plan 1558). A path whose periapsis is far above the highest terrain and that meets no other sphere cannot land, so the sample need not be walked for it.
-
 ### Sound that is still missing - [data or sim missing]
 
 No data file names a clip for crew and EVA (jetpack, footsteps; observation Q-29-clips) or the 104 `EFFECTS` groups no module names (`docs/29` section 8 question 2; observation Q-29-unnamed-groups); `docs/observations/OBS-2026-11-03-embedded-audio-clip-bindings.md` found no jetpack or footstep clip anywhere in the data (`[P]`) and nothing that binds the 104 groups; those stay undone because the install holds no data to take them from. No occlusion. Plan 620 did the listener effects (a low-pass on the effects bus by air density, a further cut and -6 dB in the cockpit view; values `[H]`, the install holds none). Plans 504 and 617 did the ambience beds (hub day and night, editors, menu, four space tracks) and Doppler.
