@@ -38,6 +38,9 @@ public static class CrewCareerLink
             session.Funds = new FundsAccount(state, () => session.Difficulty, CareerFiles.Save);
         // Plan 421: reputation and contracts, for a mode that has them (career), after the funds they pay into.
         session.BindContracts(state, SeedOf(slug), CareerFiles.Save);
+        // Plan 1586: why a configured contract was not offered (or shows an unfilled value) goes to the log, once each.
+        if (session.Contracts is { } contracts)
+            contracts.ConfigLog = message => Godot.GD.Print("[Periapsis.Godot] contracts: " + message);
         // Plan 424: strategies, after the reward pipeline they join.
         session.BindStrategies(state, CareerFiles.Save);
     }

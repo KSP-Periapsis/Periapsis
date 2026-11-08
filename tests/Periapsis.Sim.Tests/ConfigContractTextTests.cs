@@ -96,15 +96,19 @@ public class ConfigContractTextTests
     }
 
     [Fact]
-    public void A_text_that_cannot_be_filled_in_is_not_offered()
+    public void A_text_that_cannot_be_filled_in_is_still_offered_without_its_marks_and_is_reported()
     {
         var set = Load(Pack);
         var type = set.Find("TextProbe")!;
         var f = new ContractFixture();
-        var made = ConfigContractMaker.TryMake(type, set, World(key => key == "#autoLOC_probe_title" ? "Survey of @/noSuchValue." : Lookup(key)),f.Engine.Book, f.Ut, 5, "Kerbin", 100.0, out var skip);
-        Assert.Null(made);
-        Assert.False(string.IsNullOrEmpty(skip));
-        _output.WriteLine(skip);
+        var warnings = new List<string>();
+        var world = World(key => key == "#autoLOC_probe_title" ? "Survey of @/noSuchValue." : Lookup(key));
+        world.Warn = warnings.Add;
+        var made = ConfigContractMaker.TryMake(type, set, world, f.Engine.Book, f.Ut, 5, "Kerbin", 100.0, out var skip);
+        Assert.True(made is not null, skip);
+        Assert.Equal("Survey of noSuchValue.", ContractTexts.Plain.Render(made!.TitleKey));
+        Assert.Single(warnings);
+        _output.WriteLine(warnings[0]);
     }
 
     /// <summary>The owner's corpus (mods install): every contract that can be made shows no placeholder in any text; the number of texts that held one in the dictionary is what the old code showed.</summary>

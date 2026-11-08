@@ -21,11 +21,26 @@ public sealed partial class ContractEngine
 
     private ConfigContractSet? ConfigSet => ConfigContracts?.Value;
 
+    /// <summary>Plan 1586: where the layer says why a configured contract was not offered, or was offered with a text it could not fill in (the head writes it to its log); each distinct message once.</summary>
+    public Action<string>? ConfigLog { get; set; }
+
+    /// <summary>Every distinct message sent to <see cref="ConfigLog"/> so far (tests and the debug window read it).</summary>
+    public IReadOnlyCollection<string> ConfigLogged => _configLogged;
+
+    private readonly HashSet<string> _configLogged = new(StringComparer.Ordinal);
+
+    private void LogConfig(string message)
+    {
+        if (_configLogged.Add(message))
+            ConfigLog?.Invoke(message);
+    }
+
     private ConfigWorld? ConfigWorldNow(double ut, IReadOnlyList<VesselObservation>? vessels = null)
     {
         var world = ConfigWorldProvider?.Invoke();
         if (world is null)
             return null;
+        world.Warn = LogConfig;
         if (vessels is not null)
             world.Vessels = vessels;
         world.UniversalTime = ut;
@@ -76,11 +91,13 @@ public sealed partial class ContractEngine
             var members = group.OrderBy(_ => rng.Next(1 << 20)).ToList();
             foreach (var type in members.Take(4))
             {
-                if (ConfigContractMaker.TryMake(type, set, world, _book, ut, _book.Seed + _book.Round * 131 + _book.NextId, home, _tuning.DaySeconds, out _) is { } made)
+                if (ConfigContractMaker.TryMake(type, set, world, _book, ut, _book.Seed + _book.Round * 131 + _book.NextId, home, _tuning.DaySeconds, out var skip) is { } made)
                 {
                     pool.Add(made);
                     break;
                 }
+                if (skip is { Length: > 0 })
+                    LogConfig($"contract type {type.Name} not offered: {skip}");
             }
         }
         return pool;
@@ -97,7 +114,11 @@ public sealed partial class ContractEngine
             return null;
         var made = ConfigContractMaker.TryMake(type, set, world, _book, ut, _book.Seed + _book.NextId * 17, Home, _tuning.DaySeconds, out skip);
         if (made is null)
+        {
+            if (skip is { Length: > 0 })
+                LogConfig($"contract type {typeName} not offered: {skip}");
             return null;
+        }
         Add(made);
         _save?.Invoke();
         return made;

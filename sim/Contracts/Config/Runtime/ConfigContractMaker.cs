@@ -208,18 +208,35 @@ public static class ConfigContractMaker
     /// <summary>
     /// Plan 1579: a contract text (title, synopsis, completedMessage, a parameter's title) as shown. A <c>#autoLOC</c> key is replaced by the dictionary's text when the world has one, and the <c>@/name</c>,
     /// <c>@name</c> and <c>@/name.Method()</c> values in the text are filled from the contract (DATA, DATA_EXPAND, its own keys), the way a parameter's text always was. Text that still holds a placeholder
-    /// throws, so the contract is not offered (the caller logs the skip). A key the world cannot look up stays a key (<see cref="ContractTexts"/> resolves it).
+    /// is reported through <see cref="ConfigWorld.Warn"/> and shown with the <c>@/</c> marks taken off (plan 1586: it used to throw, so one text that could not be filled in removed the whole contract from every offer).
+    /// A key the world cannot look up stays a key (<see cref="ContractTexts"/> resolves it).
     /// </summary>
     public static string ResolveText(ConfigContractEvaluator evaluator, ConfigContractNode scope, string text)
     {
+        var original = text;
         if (text.StartsWith("#", StringComparison.Ordinal) && evaluator.World.Localize?.Invoke(text.Trim()) is { Length: > 0 } localized)
             text = localized;
         else if (text.StartsWith("#", StringComparison.Ordinal))
             return text;
+        string? problem = null;
         if (text.IndexOf('@') >= 0)
-            text = ExprEvaluator.EvalTemplate(text, evaluator.ContextFor(scope));
-        if (Placeholder.IsMatch(text))
-            throw new ExprException("the text still holds an unresolved placeholder: " + text, 0);
+        {
+            try
+            {
+                text = ExprEvaluator.EvalTemplate(text, evaluator.ContextFor(scope));
+            }
+            catch (ExprException ex)
+            {
+                problem = ex.Message;
+            }
+        }
+        if (problem is null && Placeholder.IsMatch(text))
+            problem = "a placeholder is left after substitution";
+        if (problem is not null)
+        {
+            evaluator.World.Warn?.Invoke($"contract text '{original}' is shown with an unresolved value ({problem}): {text}");
+            text = Placeholder.Replace(text, m => m.Value[^1..]);
+        }
         return "=" + text;
     }
 

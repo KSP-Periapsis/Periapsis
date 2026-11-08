@@ -137,6 +137,9 @@ public sealed class ConfigWorld
     /// <summary>Plan 1579: the raw text of a localization key (<c>#autoLOC_...</c>) in the player's language, or null; its <c>@/name</c> values are filled in from the contract after this.</summary>
     public Func<string, string?>? Localize { get; set; }
 
+    /// <summary>Plan 1586: where a contract text that could not be filled in completely is reported (the engine logs it once); null in a bare world.</summary>
+    public Action<string>? Warn { get; set; }
+
     /// <summary>Whether the point (body, latitude, longitude in degrees) is covered for every bit of the set.</summary>
     public Func<string, int, double, double, bool>? ScanLocationCovered { get; set; }
 

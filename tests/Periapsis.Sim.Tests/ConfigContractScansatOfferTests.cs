@@ -111,6 +111,55 @@ public class ConfigContractScansatOfferTests
         }
     }
 
+    /// <summary>
+    /// Plan 1586: the same career, but wired the way the game's session wires it (<c>FlightSessionBootstrap</c>: the install's <c>ConfigDatabase.ForInstall</c> for the packs and the localization dictionary,
+    /// <c>ContractTexts</c> over it, <c>ConfigWorld.Localize = ContractTexts.Template</c>), so a text that stays unresolved with the real dictionary shows here.
+    /// </summary>
+    [InstallFact]
+    public void Scansat_is_offered_with_the_sessions_real_localizer_and_its_texts_are_filled_in()
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.RealInstallRoot;
+        if (root is null)
+            return;
+        var database = Periapsis.Data.Content.ConfigDatabase.ForInstall(root);
+        if (ConfigContractLoader.Load(database) is not { } set || set.Find("SCAN_Trivial") is null)
+            return;
+        var dictionary = Periapsis.Data.Localization.LocalizationDictionary.FromDatabase(database);
+        Periapsis.Data.Localization.LocalizationDictionary.SelectActiveLanguage(database);
+        var texts = new ContractTexts(dictionary);
+        foreach (var name in new[] { "SCAN_Trivial", "SCAN_Significant", "SCAN_Exceptional" })
+        {
+            var f = Career(set);
+            f.WithProgress("Orbit:Duna");
+            var baseProvider = f.Engine.ConfigWorldProvider!;
+            f.Engine.ConfigWorldProvider = () =>
+            {
+                var world = baseProvider() ?? throw new InvalidOperationException("no world");
+                world.Localize = key => texts.Template(key);
+                return world;
+            };
+            var skips = new List<string>();
+            var made = 0;
+            for (var i = 0; i < 20; i++)
+            {
+                f.Engine.Book.NextId += 5;
+                if (f.Engine.OfferConfigured(name, f.Ut, out var skip) is { } offer)
+                {
+                    made++;
+                    foreach (var shown in new[] { offer.TitleKey, offer.SynopsisKey, offer.CompleteKey })
+                        Assert.DoesNotMatch(@"@/?[A-Za-z_]", shown);
+                    if (made == 1)
+                        _output.WriteLine($"{name}: {offer.TitleKey} | {offer.SynopsisKey}");
+                    f.Engine.Book.Contracts.Remove(offer);
+                }
+                else
+                    skips.Add(skip ?? "?");
+            }
+            _output.WriteLine($"{name}: made {made} of 20; skips: " + string.Join(" | ", skips.Distinct()));
+            Assert.Equal(20, made);
+        }
+    }
+
     /// <summary>Plan 1572: SCANsat names its parts unquoted, hyphens and all.</summary>
     [Fact]
     public void A_bare_word_with_hyphens_is_one_word_and_a_subtraction_stays_one()
