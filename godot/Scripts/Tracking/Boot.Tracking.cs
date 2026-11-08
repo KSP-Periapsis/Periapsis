@@ -144,24 +144,6 @@ public partial class Boot
         CheckShotAndRun();
     }
 
-    private readonly System.Collections.Generic.Dictionary<string, bool> _stationKeyWas = new();
-
-    /// <summary>Plan 725: the warp keys of the flight (as bound in the key settings) work in the station too, walking the same ladder through the bar's own request.</summary>
-    private void PollStationWarpKeys()
-    {
-        var bindings = SettingsOrOpen().Bindings();
-        bool Edge(string id)
-        {
-            var now = bindings.IsHeld(id);
-            _stationKeyWas.TryGetValue(id, out var was);
-            _stationKeyWas[id] = now;
-            return now && !was;
-        }
-        var faster = Edge("flight.warp_faster") | Edge("flight.warp_faster_alt");
-        var slower = Edge("flight.warp_slower");
-        var reset = Edge("flight.warp_reset") | Edge("flight.warp_reset_alt");
-        if (!faster && !slower && !reset)
-            return;
-        RequestHubWarp(Periapsis.Sim.Presentation.FlightInputRules.NextWarp(_hubWarp, faster, slower, reset, Input.IsPhysicalKeyPressed(Key.Alt)));
-    }
+    /// <summary>Plan 725: the warp keys of the flight (as bound in the key settings) work in the station too (the hub's <c>PollHubWarpKeys</c>, plan 1575).</summary>
+    private void PollStationWarpKeys() => PollHubWarpKeys(true);
 }

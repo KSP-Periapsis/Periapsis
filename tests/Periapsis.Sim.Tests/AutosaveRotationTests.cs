@@ -12,8 +12,10 @@ public class AutosaveRotationTests
     {
         // The rotation leaves a point written a moment ago in place; age the previous one as an autosave five minutes earlier would be.
         var previous = Path.Combine(folder.GameDirectoryPath(slug), GameFolder.PersistentName + ".sfs");
-        if (aged && File.Exists(previous))
-            File.SetLastWriteTimeUtc(previous, DateTime.UtcNow.AddMinutes(-5));
+        // An unaged point is stamped now, not left to the clock: a slow disk or a loaded machine between the previous write and this call
+        // (more than AutosaveRotateMinSeconds) made "right after" untrue and the test flaky.
+        if (File.Exists(previous))
+            File.SetLastWriteTimeUtc(previous, aged ? DateTime.UtcNow.AddMinutes(-5) : DateTime.UtcNow);
         folder.RotateAutosaves(slug);
         folder.WriteSavePoint(slug, GameFolder.PersistentName, "GAME\n{\n// autosave " + number + "\n}\n", new GameSave(number * 100.0, 0, "Flight"));
     }

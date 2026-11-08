@@ -1097,6 +1097,7 @@ public partial class Boot
         var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         _elapsed += delta;
         _session!.Frozen = true;
+        PollHubWarpKeys(_editor is null && _settingsWindow is null && _craftPicker is null && _pauseMenu is null);
         StepHubClock(delta);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hub.clock", ref lap);
         var frame = _session.CaptureFrame(HubOrigin());
@@ -1158,6 +1159,20 @@ public partial class Boot
 
     /// <summary>The universal time the sun button's warp is heading for, or null when none runs.</summary>
     public double? HubSkipTargetUt => _hubSkipTargetUt;
+
+    private readonly Periapsis.Sim.Presentation.WarpKeyEdges _hubWarpKeys = new();
+
+    /// <summary>
+    /// Plan 1575 (and 725 for the station): the warp keys of the flight, as bound in the key settings, work in the space centre and the station too, walking the same ladder
+    /// through the bar's own request. <paramref name="active"/> is false while a window that takes the keyboard is open (editor, settings, craft picker, pause menu); a text field
+    /// with focus (an alarm's name) is already refused by <c>IsHeld</c>.
+    /// </summary>
+    private void PollHubWarpKeys(bool active)
+    {
+        var bindings = SettingsOrOpen().Bindings();
+        if (_hubWarpKeys.Step(bindings.IsHeld, _hubWarp, Input.IsPhysicalKeyPressed(Key.Alt), active) is double rate)
+            RequestHubWarp(rate);
+    }
 
     /// <summary>A click on the hub's warp bar: rates above 1x run the session on rails (what the craft kept in the session allows is the session's own rule, as in flight).</summary>
     private void RequestHubWarp(double rate)

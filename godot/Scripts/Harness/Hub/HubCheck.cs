@@ -39,7 +39,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
 
     private enum Step
     {
-        WaitMenu, WaitHub, Overview, HazeSet, HazeA, HazeB, HazeC, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, Overview2Done, Hover, Sweep, Research, Complex, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
+        WaitMenu, WaitHub, Overview, HazeSet, HazeA, HazeB, HazeC, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, WarpKeyFaster, WarpKeyFasterRead, WarpKeyReset, WarpKeyResetRead, Overview2Done, Hover, Sweep, Research, Complex, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
         FindRunway, ClickRunway, PickAeris, WaitRunwayFlight, CrewFlow, Finished,
     }
 
@@ -216,10 +216,35 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
                     Check(text is "08:00" or "07:59", $"after the sun button the local time must read 08:00, it reads {text}");
                     Check(flight.HubWarp == 1.0, "after the sun button the hub is back at 1x");
                     Shot("hub-morning.png");
-                    _frames = 0;
-                    _step = Step.Overview2Done;
+                    // Plan 1575: the flight's warp keys work in the hub (a key is held a few frames, the keys poll; Period is faster, Slash resets).
+                    FlowCheckInput.Key(Key.Period, true);
+                    Next(Step.WarpKeyFaster);
                     break;
                 }
+            case Step.WarpKeyFaster when _frames >= 3:
+                FlowCheckInput.Key(Key.Period, false);
+                Next(Step.WarpKeyFasterRead);
+                break;
+            case Step.WarpKeyFasterRead when _frames >= 3:
+                {
+                    var expected = flight!.Session!.ClampWarpRate(FlightInputRules.NextWarp(1.0, true, false, false, false));
+                    _report["warpKeyFaster"] = new Dictionary<string, object?> { ["rate"] = flight.HubWarp, ["expected"] = expected, ["barLabel"] = flight.Hub!.View.WarpBar.StateText };
+                    Check(expected > 1.0 + 1e-9 && Math.Abs(flight.HubWarp - expected) < 1e-9, $"the warp-faster key must give {expected}x in the hub (at {flight.HubWarp}x)");
+                    Check(flight.Hub.View.WarpBar.StateText == TimeWarpBar.RateLabel(expected), $"the hub's bar must show {expected}x after the key, it shows {flight.Hub.View.WarpBar.StateText}");
+                    FlowCheckInput.Key(Key.Slash, true);
+                    Next(Step.WarpKeyReset);
+                    break;
+                }
+            case Step.WarpKeyReset when _frames >= 3:
+                FlowCheckInput.Key(Key.Slash, false);
+                Next(Step.WarpKeyResetRead);
+                break;
+            case Step.WarpKeyResetRead when _frames >= 3:
+                _report["warpKeyReset"] = new Dictionary<string, object?> { ["rate"] = flight!.HubWarp, ["barLabel"] = flight.Hub!.View.WarpBar.StateText };
+                Check(Math.Abs(flight.HubWarp - 1.0) < 1e-9, $"the warp-reset key must give 1x in the hub (at {flight.HubWarp}x)");
+                _frames = 0;
+                _step = Step.Overview2Done;
+                break;
             case Step.Overview2Done when _frames >= SettleFrames:
                 _padPoint = FindFacilityPoint(flight!, "LaunchPad", out var padHow);
                 _report["padClickPoint"] = new[] { _padPoint.X, _padPoint.Y };
