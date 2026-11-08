@@ -105,28 +105,21 @@ public class InnerPlanetTransferTests
     }
 
     [Fact]
-    public void The_in_plane_window_option_waits_for_a_departure_nearer_the_targets_line_of_nodes()
+    public void The_default_plans_the_cheapest_transfer_and_asap_the_soonest_one_which_costs_about_as_much()
     {
+        // Plan 1581: for a planet target "wait for an in-plane window" is merged into the default (the search over departure time and arrival point already trades the plane change against the wait).
         var bodies = SmallSystem(innerInclination: 7.0 * System.Math.PI / 180.0, innerEccentricity: 0.1);
         var chaser = Parking(0.0);
-        Assert.True(HohmannPlanner.TryPlanToBody(chaser, bodies, InnerId, out var soon, out var failure, waitForInPlaneWindow: false), failure);
-        Assert.True(HohmannPlanner.TryPlanToBody(chaser, bodies, InnerId, out var inPlane, out failure, waitForInPlaneWindow: true), failure);
-        var home = bodies.First(b => b.Id == HomeId).Ephemeris!.Value.Elements;
-        var inner = bodies.First(b => b.Id == InnerId).Ephemeris!.Value.Elements;
-        double OutOfPlane(HohmannPlanToBodyResult plan)
-        {
-            var departure = plan.Node1.UniversalTime + 35_000.0;
-            var h = TwoBody.StateFromElements(StarMu, home, departure);
-            var normal = Vec3.Cross(h.Position, h.Velocity).Normalized;
-            var arrival = TwoBody.StateFromElements(StarMu, inner, departure + plan.Transfer.TransferTime).Position.Normalized;
-            return System.Math.Abs(Vec3.Dot(arrival, normal));
-        }
-        _output.WriteLine($"soon: wait {soon!.Value.WaitTime:F0} s out of plane {OutOfPlane(soon.Value):F3}; in plane: wait {inPlane!.Value.WaitTime:F0} s out of plane {OutOfPlane(inPlane.Value):F3}");
-        Assert.NotEqual(soon.Value.Node1.UniversalTime, inPlane.Value.Node1.UniversalTime, 0);
-        Assert.True(OutOfPlane(inPlane.Value) <= OutOfPlane(soon.Value) + 1e-9);
-        Assert.True(OutOfPlane(inPlane.Value) < 0.05, "the in-plane window leaves the target within about three degrees of the plane");
-        // And it still reaches the planet.
-        Assert.NotNull(EncounterPatch(bodies, inPlane.Value, chaser, InnerId));
+        Assert.True(HohmannPlanner.TryPlanToBody(chaser, bodies, InnerId, out var cheapest, out var failure, waitForInPlaneWindow: false, asap: false), failure);
+        Assert.True(HohmannPlanner.TryPlanToBody(chaser, bodies, InnerId, out var withOption, out failure, waitForInPlaneWindow: true, asap: false), failure);
+        Assert.True(HohmannPlanner.TryPlanToBody(chaser, bodies, InnerId, out var asap, out failure, waitForInPlaneWindow: false, asap: true), failure);
+        static double Dv(ManoeuvreNode n) => System.Math.Sqrt(n.DeltaVPrograde * n.DeltaVPrograde + n.DeltaVNormal * n.DeltaVNormal + n.DeltaVRadial * n.DeltaVRadial);
+        _output.WriteLine($"cheapest: wait {cheapest!.Value.WaitTime:F0} s dv {Dv(cheapest.Value.Node1):F0}; asap: wait {asap!.Value.WaitTime:F0} s dv {Dv(asap.Value.Node1):F0}");
+        Assert.Equal(cheapest.Value.Node1.UniversalTime, withOption!.Value.Node1.UniversalTime, 3);
+        Assert.True(asap.Value.WaitTime <= cheapest.Value.WaitTime + 1.0);
+        Assert.True(Dv(asap.Value.Node1) <= CheapestTransfer.AsapCostFactor * 1.05 * Dv(cheapest.Value.Node1) + 1.0);
+        Assert.NotNull(EncounterPatch(bodies, cheapest.Value, chaser, InnerId));
+        Assert.NotNull(EncounterPatch(bodies, asap.Value, chaser, InnerId));
     }
 
     [Theory]
@@ -270,6 +263,91 @@ public class InnerPlanetTransferTests
         _output.WriteLine($"{miss} of {total} without an encounter");
         // The planet's orbit is tilted 7 degrees and eccentric 0.2: some start times have no window the search reaches (3 of 31 here); before plan 1573 it was 23 of 31.
         Assert.True(miss <= total / 5, $"{miss} of {total} start times have no encounter");
+    }
+
+    // ---- plan 1581: the cheapest transfer at the alarm's window ----------------------------------------------------------------------------
+
+    private static (IReadOnlyList<BodyRecord> All, BodyRecord Home, BodyRecord Inner) StockInnerSystem()
+    {
+        var data = KspCorpus.KspDataDirectory!;
+        var catalogue = InstallCache.BodiesFromInstall(data);
+        var text = Periapsis.Data.Scene.StockBodyConfigGenerator.Generate(catalogue, data);
+        var all = Periapsis.Sim.Config.BodyCatalogueConfig.Parse(text).ToList();
+        var star = all.First(b => b.ParentId is null);
+        var planets = all.Where(b => b.ParentId == star.Id && b.Ephemeris is not null).OrderBy(b => b.Ephemeris!.Value.Elements.SemiMajorAxis).ToList();
+        var home = planets.OrderBy(b => System.Math.Abs(b.Ephemeris!.Value.Elements.SemiMajorAxis - 1.36e10)).First();
+        return (all, home, planets[0]);
+    }
+
+    /// <summary>The owner's reference: community chart, 80 km orbit, 930 m/s to escape plus 760 m/s transfer; within 10 percent, plus what 100 km instead of 80 km adds to the escape burn.</summary>
+    private const double ReferenceDeltaV = 1690.0;
+
+    [Trait("Tier", "Install")]
+    [InstallFact]
+    public void Stock_100_km_orbit_at_the_alarms_window_plans_the_cheapest_transfer_now()
+    {
+        if (KspCorpus.KspDataDirectory == null)
+            return;
+        var (all, home, inner) = StockInnerSystem();
+        var radius = home.EquatorialRadius!.Value + 100_000.0;
+        var problems = new List<string>();
+        foreach (var start in new[] { 0.0, 5.0e6, 2.0e7 })
+        {
+            var window = Periapsis.Sim.Alarms.TransferWindows.Next(all, home.Id, inner.Id, start, out var why);
+            Assert.True(window is not null, why);
+            var ut = window!.Value.DepartureUt;
+            var chaser = new RailsVessel(home.Id, new OrbitalElements(radius, 0.0, 0.0, 0.0, 0.0, 0.3, ut, home.Id), ut);
+            var period = TwoBody.Period(home.Mu, radius);
+            foreach (var asap in new[] { false, true })
+            {
+                var sw = Stopwatch.StartNew();
+                Assert.True(HohmannPlanner.TryPlanToBody(chaser, all, inner.Id, out var plan, out var failure, false, asap), failure);
+                var node = plan!.Value.Node1;
+                var dv = System.Math.Sqrt(node.DeltaVPrograde * node.DeltaVPrograde + node.DeltaVNormal * node.DeltaVNormal + node.DeltaVRadial * node.DeltaVRadial);
+                var encounter = EncounterPatch(all, plan.Value, chaser, inner.Id);
+                _output.WriteLine($"window {window.Value.DepartureUt:F0}: asap={asap} node +{node.UniversalTime - ut:F0} s ({(node.UniversalTime - ut) / 86400.0:F1} d), dv {dv:F0} (prog {node.DeltaVPrograde:F0}, normal {node.DeltaVNormal:F0}, radial {node.DeltaVRadial:F0}), flight {(plan.Value.Transfer.TransferTime) / 86400.0:F1} d, encounter {encounter is not null}, {sw.Elapsed.TotalMilliseconds:F0} ms, grid {CheapestTransfer.Last}");
+                Assert.NotNull(encounter);
+                if (!asap && start == 0.0)
+                {
+                    // The owner's situation: the first window. Within one orbit of the window's time and within 10 percent of the chart (plus the escape burn's growth from 80 to 100 km, about 25 m/s).
+                    if (!(node.UniversalTime - ut < period))
+                        problems.Add($"node {node.UniversalTime - ut:F0} s after the window, one orbit is {period:F0} s");
+                    if (!(dv <= 1.1 * ReferenceDeltaV + 25.0))
+                        problems.Add($"delta-v {dv:F0}");
+                }
+                else if (!asap)
+                {
+                    // Other windows differ (the planet's orbit is tilted and eccentric): the node is within three days and the cost under 2300 m/s even at the worst of them.
+                    if (!(node.UniversalTime - ut < 3 * 86400.0) || !(dv < 2300.0))
+                        problems.Add($"window at {ut:F0}: node +{node.UniversalTime - ut:F0} s, delta-v {dv:F0}");
+                }
+                else if (node.UniversalTime - ut > 3 * 86400.0)
+                {
+                    problems.Add($"ASAP at {ut:F0}: node +{node.UniversalTime - ut:F0} s");
+                }
+            }
+        }
+        Assert.True(problems.Count == 0, string.Join("; ", problems));
+    }
+
+    [Trait("Tier", "Install")]
+    [InstallFact]
+    public void Stock_star_orbit_overlapping_the_innermost_planets_orbit_plans_a_transfer()
+    {
+        if (KspCorpus.KspDataDirectory == null)
+            return;
+        var (all, home, inner) = StockInnerSystem();
+        var star = all.First(b => b.ParentId is null);
+        var planet = inner.Ephemeris!.Value.Elements;
+        // The owner's craft: a star orbit of about 4 by 6 Gm, nearly the planet's own but a little outside it (100 Mm in semi-major axis), elsewhere along it.
+        var craft = planet with { SemiMajorAxis = planet.SemiMajorAxis + 1.0e8, MeanAnomaly = planet.MeanAnomaly + 1.0, Epoch = 0.0, BodyRefId = star.Id };
+        var chaser = new RailsVessel(star.Id, craft, 0.0);
+        Assert.True(HohmannPlanner.TryPlanToBody(chaser, all, inner.Id, out var plan, out var failure), failure);
+        var node = plan!.Value.Node1;
+        var dv = System.Math.Sqrt(node.DeltaVPrograde * node.DeltaVPrograde + node.DeltaVNormal * node.DeltaVNormal + node.DeltaVRadial * node.DeltaVRadial);
+        var encounter = EncounterPatch(all, plan.Value, chaser, inner.Id);
+        _output.WriteLine($"star-orbit craft (peri {craft.SemiMajorAxis * (1 - craft.Eccentricity) / 1e9:F2} Gm, apo {craft.SemiMajorAxis * (1 + craft.Eccentricity) / 1e9:F2} Gm): node +{node.UniversalTime / 86400.0:F1} d, dv {dv:F0} m/s, arrival +{plan.Value.Node2.UniversalTime / 86400.0:F1} d, closest approach {plan.Value.PredictedClosestApproachMetres:F0} m, encounter {encounter is not null}");
+        Assert.NotNull(encounter);
     }
 
     private static OrbitLineQuery Query(DemoFreePlaySession session, int focusBodyId)

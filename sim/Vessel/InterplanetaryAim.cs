@@ -303,7 +303,7 @@ public static class InterplanetaryAim
         (TwoBody.StateFromElements(mu, craft, t).Position - TwoBody.StateFromElements(mu, body, t).Position).Magnitude;
 
     /// <summary>Seconds from the periapsis of a hyperbola (periapsis <paramref name="rp"/>, eccentricity <paramref name="e"/>) to the radius <paramref name="rSphere"/>.</summary>
-    private static double SecondsToSphereEdge(double mu, double rp, double e, double rSphere)
+    internal static double SecondsToSphereEdge(double mu, double rp, double e, double rSphere)
     {
         var p = rp * (1.0 + e);
         var cosNu = (p / rSphere - 1.0) / e;

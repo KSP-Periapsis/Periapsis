@@ -293,14 +293,15 @@ public class AlarmClockTests
         var o = bodies[1].Ephemeris!.Value.Elements;
         var d = bodies.First(b => b.Id == destination).Ephemeris!.Value.Elements;
         var lead = System.Math.IEEERemainder(TransferWindows.Longitude(d, 1.17e18, w.DepartureUt) - TransferWindows.Longitude(o, 1.17e18, w.DepartureUt), 2.0 * System.Math.PI);
-        Assert.Equal(w.LeadAngle, lead, 1e-6);
+        // Plan 1581: the window is the phase-angle time refined to the least excess speed (the transfer planner's window), which for circular coplanar orbits is the Hohmann point to the search's precision.
+        Assert.Equal(w.LeadAngle, lead, 0.01);
         var transfer = Periapsis.Sim.Orbit.HohmannTransfer.Plan(1.17e18, o.SemiMajorAxis, d.SemiMajorAxis);
-        Assert.Equal(transfer.TransferTime, w.ArrivalUt - w.DepartureUt, 1e-6);
+        Assert.Equal(transfer.TransferTime, w.ArrivalUt - w.DepartureUt, 0.01 * transfer.TransferTime);
         var synodic = 2.0 * System.Math.PI / System.Math.Abs(Periapsis.Sim.Orbit.TwoBody.MeanMotion(1.17e18, d.SemiMajorAxis) - Periapsis.Sim.Orbit.TwoBody.MeanMotion(1.17e18, o.SemiMajorAxis));
         Assert.True(w.DepartureUt - 1000.0 <= synodic + 1.0, "the first window is within one synodic period");
         var next = TransferWindows.Next(bodies, 20, destination, w.DepartureUt + 10.0, out _);
         Assert.NotNull(next);
-        Assert.Equal(w.DepartureUt + synodic, next!.Value.DepartureUt, 1.0);
+        Assert.Equal(w.DepartureUt + synodic, next!.Value.DepartureUt, 0.01 * synodic);
     }
 
     [Fact]

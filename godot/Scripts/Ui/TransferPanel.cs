@@ -75,6 +75,11 @@ public sealed partial class TransferPanel : DraggablePanel
         InPlaneCheck = new CheckBox { Text = TransferToolModel.InPlaneOptionLabel, ButtonPressed = session.TransferWaitsForInPlaneWindow, Name = "InPlaneWindow", FocusMode = FocusModeEnum.None, TooltipText = TransferToolModel.InPlaneOptionHint };
         InPlaneCheck.Toggled += InPlaneToggled;
         column.AddChild(InPlaneCheck);
+        // Plan 1581: for a planet target the default is the cheapest transfer at the next window and this option asks for the earliest burn that costs about as much; "in-plane" is not offered there
+        // (the cheapest search trades the plane change against the wait already). Moons keep "in-plane".
+        AsapCheck = new CheckBox { Text = TransferToolModel.AsapOptionLabel, ButtonPressed = session.TransferAsap, Name = "AsapWindow", FocusMode = FocusModeEnum.None, TooltipText = TransferToolModel.AsapOptionHint, Visible = false };
+        AsapCheck.Toggled += AsapToggled;
+        column.AddChild(AsapCheck);
         PlanButton = UiKit.ActionButton(Txt.Get("#PERI_tp_plan"), Txt.Get("#PERI_tp_plan_tip"));
         PlanButton.Name = "PlanTransferBtn";
         PlanButton.Pressed += Plan;
@@ -130,6 +135,12 @@ public sealed partial class TransferPanel : DraggablePanel
             _useTarget = false;
         if (TargetRowButton.ButtonPressed != _useTarget)
             TargetRowButton.SetPressedNoSignal(_useTarget);
+        // Plan 1581: the option that fits the chosen target (a planet: ASAP; otherwise: in-plane).
+        var planet = !_useTarget && _selected >= 0 && _session.IsInterplanetaryTarget(_selected);
+        if (AsapCheck.Visible != planet)
+            AsapCheck.Visible = planet;
+        if (InPlaneCheck.Visible == planet)
+            InPlaneCheck.Visible = !planet;
         var targets = _session.GetEligibleHohmannTargets();
         var emptyText = targets.Count > 0 ? "" : TransferToolModel.NoTargets;
         if (_empty.Text != emptyText)
@@ -162,6 +173,16 @@ public sealed partial class TransferPanel : DraggablePanel
 
     /// <summary>The "wait for an in-plane window" option (plan 1191).</summary>
     public CheckBox InPlaneCheck { get; }
+
+    /// <summary>The "ASAP" option for planet targets (plan 1581).</summary>
+    public CheckBox AsapCheck { get; }
+
+    private void AsapToggled(bool on)
+    {
+        _session.TransferAsap = on;
+        if (_session.PlannedTransferDepartureUt is not null && _session.ClearPlannedTransfer())
+            Plan();
+    }
 
     private void InPlaneToggled(bool on)
     {

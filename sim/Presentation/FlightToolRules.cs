@@ -129,6 +129,12 @@ public static class TransferToolModel
     /// <summary>The label of the row that plans to whatever is targeted (plan 870): a body or a vessel.</summary>
     public static string TargetRowLabel => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_target");
 
+    /// <summary>The planet-to-planet transfer's "ASAP" option (plan 1581): off plans the cheapest transfer at the next window, on the earliest burn that costs about as much.</summary>
+    public static string AsapOptionLabel => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_asap_label");
+
+    /// <summary>The ASAP option's tooltip.</summary>
+    public static string AsapOptionHint => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_asap_hint");
+
     /// <summary>The Transfer tool's option label (plan 1191): off plans the first window, on waits for the window where no plane change is needed.</summary>
     public static string InPlaneOptionLabel => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_in_plane_label");
 

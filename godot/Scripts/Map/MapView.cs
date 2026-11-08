@@ -193,6 +193,7 @@ public sealed partial class MapView : Node3D
         CreateScanOverlayUi(); // plan 1414
         CreateContractAreaUi(); // plan 793
         CreateNetworkUi(); // plan 429: the link lines go under the markers
+        CreateTransferPhaseUi(); // plan 1581
         _arrows = new ManoeuvreOverlay();
         _overlay.AddChild(_arrows);
         _markers = new MapMarkers();
@@ -895,6 +896,7 @@ public sealed partial class MapView : Node3D
             PlaceTargetMarkers(world); // Plan 416: other vessels' dots, the closest approaches
         using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.network"))
             UpdateNetwork(viewportSize); // plan 429: the link lines and the stations' dots
+        UpdateTransferPhase(); // plan 1581
         using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.manoeuvres"))
             UpdateManoeuvres();
         using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.markers-end"))

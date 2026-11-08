@@ -147,7 +147,8 @@ public static class HohmannPlanner
         int targetBodyId,
         out HohmannPlanToBodyResult? result,
         out string? failureReason,
-        bool waitForInPlaneWindow = false)
+        bool waitForInPlaneWindow = false,
+        bool asap = false)
     {
         Guard.ThrowIfNull(chaser);
         Guard.ThrowIfNull(bodies);
@@ -230,6 +231,17 @@ public static class HohmannPlanner
                     centerMu, chaserElementsAboutCenter, targetElementsAboutCenter,
                     chaser.UniversalTime, MinimumDepartureLeadSeconds, soi, 0.0, out var aim, out var aimFailure, 0.0, waitForInPlaneWindow))
             {
+                // Plan 1581: an orbit that overlaps the target's radius range (no circular parking orbit to plan from) is planned by the Lambert search over the departure point and flight time.
+                if (OrbitOverlapTransfer.TryPlan(centerMu, chaserElementsAboutCenter, targetElementsAboutCenter, chaser.UniversalTime, MinimumDepartureLeadSeconds, soi, 0.0, out var overlap)
+                    && overlap.MissMetres < 0.5 * System.Math.Max(soi, 1.0))
+                {
+                    var overlapTransfer = new HohmannTransferResult(
+                        overlap.Node.DeltaVPrograde, 0.0, overlap.TransferSemiMajorAxis, overlap.ArrivalUt - overlap.Node.UniversalTime, overlap.DepartureRadius, overlap.ArrivalRadius, centerMu);
+                    var overlapArrive = new ManoeuvreNode(overlap.ArrivalUt, 0.0, DeltaVNormal: 0, DeltaVRadial: 0);
+                    result = new HohmannPlanToBodyResult(
+                        overlap.Node, overlapArrive, overlapTransfer, overlap.Node.UniversalTime - chaser.UniversalTime, targetBodyId, relativeInclination, overlap.MissMetres);
+                    return true;
+                }
                 failureReason = aimFailure;
                 return false;
             }
@@ -331,6 +343,24 @@ public static class HohmannPlanner
 
         // Plan 1570: from a parking orbit about a planet the burn is timed within the orbit so the escape leaves along (or against) the planet's motion, and the time, the Δv and a normal
         // component are adjusted until the path passes inside the target's sphere of influence.
+        // Plan 1581: first the cheapest transfer at the window the alarm clock reports (or, with <paramref name="asap"/>, the earliest departure that costs about as much);
+        // the older aim (the burn walked until the path touches the target's sphere) is what is left when that search finds no encounter.
+        if (targetBody.Value.ParentId != chaser.DominantBodyId
+            && FindBody(bodies, chaser.DominantBodyId) is var homeBody0 && homeBody0.ParentId is int starId0
+            && CheapestTransfer.TryPlan(chaser, bodies, homeBody0, FindBody(bodies, starId0), targetBody.Value,
+                Alarms.TransferWindows.Next(bodies, homeBody0.Id, targetBodyId, chaser.UniversalTime, out _) is { } window ? window.DepartureUt : chaser.UniversalTime + wait,
+                System.Math.Abs(transfer.DeltaV1Prograde), transfer.TransferTime, asap, out var cheapest)
+            && cheapest.MissMetres < InterplanetaryAim.GoodShareOfSphere * targetBody.Value.SphereOfInfluenceRadius)
+        {
+            node1 = cheapest.Node;
+            wait = node1.UniversalTime - chaser.UniversalTime;
+            predicted = PredictedPeriapsis(chaser, bodies, node1, targetBodyId);
+            var transferSeconds = cheapest.ArrivalUt - node1.UniversalTime;
+            var arrive = new ManoeuvreNode(cheapest.ArrivalUt, transfer.DeltaV2Prograde, DeltaVNormal: 0, DeltaVRadial: 0);
+            result = new HohmannPlanToBodyResult(node1, arrive, transfer with { TransferTime = transferSeconds }, wait, targetBodyId, relativeInclination, predicted);
+            return true;
+        }
+
         if (targetBody.Value.ParentId != chaser.DominantBodyId
             && FindBody(bodies, chaser.DominantBodyId) is var homeBody && homeBody.ParentId is int starId
             && InterplanetaryAim.TryAim(chaser, bodies, homeBody, FindBody(bodies, starId), targetBody.Value, chaser.UniversalTime + wait, transfer.DeltaV1Prograde, burnDeltaV, transfer.TransferTime, waitForInPlaneWindow ? InterplanetaryAim.InPlaneWindows : InterplanetaryAim.DefaultWindows, out var planetAim))

@@ -134,6 +134,7 @@ public sealed partial class MapCheck
                     // Plan 1573: the owner's case: a 150 km circular orbit and the Transfer planner's node to the innermost planet, the map on the vessel.
                     SetEllipse(radius + 150_000.0, radius + 150_000.0, 0.3);
                     _session.TransferWaitsForInPlaneWindow = System.Environment.GetEnvironmentVariable("PERIAPSIS_MAP_INPLANE") == "1";
+                    _session.TransferAsap = System.Environment.GetEnvironmentVariable("PERIAPSIS_MAP_ASAP") == "1"; // plan 1581
                     _targetId = InnermostPlanet().Id;
                     _map.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex);
                     _map.Camera.OrbitMetres = 4.0e7;
@@ -291,6 +292,8 @@ public sealed partial class MapCheck
             }
             case 72:
             {
+                // Plan 1581: the phase read-out the map holds for the targeted planet (empty for a moon, whose parent is the craft's body).
+                _report["transferPhaseText"] = _map.TransferPhaseText;
                 ReadEncounterMarkers();
                 CheckLabels("encounter-planned");
                 _saveShot(System.IO.Path.Combine(_outDir, "encounter-planned.png"));

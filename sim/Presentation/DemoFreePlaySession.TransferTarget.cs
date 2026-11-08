@@ -56,6 +56,40 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public bool TransferWaitsForInPlaneWindow { get; set; }
 
+    /// <summary>
+    /// Plan 1581 <c>[H]</c>: the planet-to-planet transfer's "ASAP" option. Off (the default) plans the cheapest transfer at the next window (the one the alarm clock reports); on, the earliest burn in that
+    /// window's span that costs about as much (within 35 percent of the cheapest). For a planet target it replaces "wait for an in-plane window", which the cheapest search already covers.
+    /// </summary>
+    public bool TransferAsap { get; set; }
+
+    /// <summary>
+    /// Plan 1581: when a planet is targeted and the craft is in the sphere of a body that orbits the same star, the angle the target is ahead of the craft's body as seen from the star, and the angle the
+    /// Hohmann transfer wants (both in degrees, [0, 360)), with the target's name. Null otherwise.
+    /// </summary>
+    public (double CurrentDegrees, double IdealDegrees, string TargetName)? TransferPhaseReadout()
+    {
+        if (TargetBodyId is not int targetId || World.Vessels.Count <= PrimaryVesselIndex)
+            return null;
+        var dominant = World.Vessels[PrimaryVesselIndex].Vessel.DominantBodyId;
+        if (!Periapsis.Sim.Alarms.TransferWindows.TryPhaseAngles(World.Bodies, dominant, targetId, World.UniversalTime, out var current, out var ideal))
+            return null;
+        return (current * 180.0 / System.Math.PI, ideal * 180.0 / System.Math.PI, AlarmBodyName(targetId));
+    }
+
+    /// <summary>True when planning to <paramref name="bodyId"/> is a planet-to-planet transfer (the target orbits the star, not the craft's own body): the ASAP option applies, not "in-plane".</summary>
+    public bool IsInterplanetaryTarget(int bodyId)
+    {
+        if (World.Vessels.Count <= PrimaryVesselIndex)
+            return false;
+        var dominant = World.Vessels[PrimaryVesselIndex].Vessel.DominantBodyId;
+        foreach (var b in World.Bodies)
+        {
+            if (b.Id == bodyId)
+                return b.ParentId.HasValue && b.ParentId.Value != dominant && b.Id != dominant;
+        }
+        return false;
+    }
+
     /// <summary>Takes the departure node of the last planned transfer out of the manoeuvre plan (so the other option's plan can replace it). True when a node went.</summary>
     public bool ClearPlannedTransfer()
     {
