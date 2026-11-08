@@ -75,29 +75,45 @@ public static class ConfigContractMaker
         {
             world.Random = new Random(unchecked(seed * 31 + attempt));
             world.UniversalTime = ut;
-            try
+            // plan 1572 [H]: the original makes one contract for every combination of the elements its DATA_EXPAND nodes list, and offers those that pass; the offer pool makes one per type, so the combinations are tried
+            // from a random one on until one can be made (the first pick alone failed for SCANsat's types: one of 18 pairs of body and scan type fits a career, and a pick is not told which)
+            var expands = new[] { type }.Concat(set.GroupChain(type)).Any(t => t.Root.Of(ConfigNodeKind.DataExpand).Any());
+            var start = expands ? world.Random.Next(1 << 20) : 0;
+            var combinations = expands ? System.Math.Min(MaxCombinations, new ConfigContractEvaluator(type, set, world).ExpandCombinations()) : 1;
+            var again = false;
+            skip = null;
+            for (var k = 0; k < combinations; k++)
             {
-                var made = Once(type, set, world, book, ut, seed, home, daySeconds, out skip, out var retry);
-                if (made is not null || !retry)
-                    return made;
+                try
+                {
+                    var made = Once(type, set, world, book, ut, seed, home, daySeconds, expands ? start + k : 0, out skip, out var retry, out var ofElement);
+                    if (made is not null)
+                        return made;
+                    again |= retry;
+                    if (!retry && !ofElement)
+                        return null;
+                }
+                catch (ExprException ex)
+                {
+                    skip = ex.Message;
+                    if (!expands)
+                        return null;
+                }
             }
-            catch (ExprException ex)
-            {
-                skip = ex.Message;
+            if (!again)
                 return null;
-            }
         }
         return null;
     }
 
-    private static Contract? Once(ConfigContractType type, ConfigContractSet set, ConfigWorld world, ContractBook book, double ut, int seed, string home, double daySeconds, out string? skip, out bool retry)
+    private const int MaxCombinations = 400;
+
+    private static Contract? Once(ConfigContractType type, ConfigContractSet set, ConfigWorld world, ContractBook book, double ut, int seed, string home, double daySeconds, int index, out string? skip, out bool retry, out bool ofElement)
     {
         skip = null;
         retry = false;
-        // plan 1405 [H]: the original makes one contract of its type for every element a DATA_EXPAND lists; the offer pool makes one per type, so one element is picked at random (the node's list is read at
-        // this index, modulo its length) and fixed with the other values
-        var expands = new[] { type }.Concat(set.GroupChain(type)).Any(t => t.Root.Of(ConfigNodeKind.DataExpand).Any());
-        var evaluator = new ConfigContractEvaluator(type, set, world, expands ? world.Random.Next(1 << 20) : 0);
+        ofElement = false;
+        var evaluator = new ConfigContractEvaluator(type, set, world, index);
         var alive = book.Contracts.Count(c => c.TypeName == type.Name && c.IsAlive);
         var maxSimultaneous = Number(evaluator, type, set, "maxSimultaneous", 0.0);
         if (maxSimultaneous > 0.0 && alive >= maxSimultaneous)
@@ -117,6 +133,7 @@ public static class ConfigContractMaker
         if (failures.Count > 0)
         {
             skip = failures[0].Error;
+            ofElement = true;
             return null;
         }
         // requiredValue and uniquenessCheck of the DATA nodes (the contract's, then its groups')
@@ -140,6 +157,7 @@ public static class ConfigContractMaker
                     if (required && value is null)
                     {
                         skip = $"required value {entry.Key} is empty";
+                        ofElement = true;
                         return null;
                     }
                     if (value is not null && unique != "NONE" && Taken(book, type, set, entry.Key, ConfigValueCodec.Encode(value), unique))
@@ -155,6 +173,7 @@ public static class ConfigContractMaker
         if (ConfigRequirements.FirstUnmet(type, set, evaluator, book, contractBody, home) is { } unmet)
         {
             skip = "requirement " + unmet;
+            ofElement = true;
             return null;
         }
         return Build(type, set, evaluator, world, ut, seed, daySeconds, contractBody);

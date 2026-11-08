@@ -290,6 +290,25 @@ public sealed class ExprParser
         return _s[start.._p];
     }
 
+    /// <summary>
+    /// Plan 1572 [P]: a bare word is a part, body or vessel name and part names carry hyphens (<c>scansat-radar-poseidon-3b-1</c>, which SCANsat's contracts write unquoted); read as one word, not as a difference. A hyphen
+    /// joins when a letter follows at once (<c>a-b</c> with no spaces), and a digit joins only after such a hyphen (<c>-3b</c>, <c>-1</c>), so <c>Count-1</c> stays a subtraction. A hyphen with a space on either side is
+    /// always the operator.
+    /// </summary>
+    private string ReadBareWord()
+    {
+        var start = _p;
+        ReadIdent();
+        var joined = false;
+        while (_p + 1 < _s.Length && _s[_p] == '-' && (char.IsLetter(_s[_p + 1]) || joined && char.IsDigit(_s[_p + 1])))
+        {
+            _p++;
+            joined = true;
+            ReadIdent();
+        }
+        return _s[start.._p];
+    }
+
     private Expr ParsePrimary()
     {
         SkipWs();
@@ -338,7 +357,7 @@ public sealed class ExprParser
         }
         if (char.IsLetter(c) || c == '_')
         {
-            var name = ReadIdent();
+            var name = ReadBareWord();
             SkipWs();
             if (_p < _s.Length && _s[_p] == '(')
             {

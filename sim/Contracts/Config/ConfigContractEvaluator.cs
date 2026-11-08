@@ -151,13 +151,80 @@ public sealed partial class ConfigContractEvaluator : IRefResolver
         {
             var element = ExprValues.ListElementType(definer.Type) is null ? definer.Type : ExprValues.ListElementType(definer.Type)!;
             var list = ExprValues.ToList(value);
-            return list.Count == 0 ? null : ExprValues.Convert(element, list[IteratorIndex % list.Count], World);
+            if (list.Count == 0)
+                return null;
+            var at = definer.Kind == ConfigNodeKind.DataExpand ? ExpandIndex(definer, entry, list.Count) : IteratorIndex % list.Count;
+            return ExprValues.Convert(element, list[at], World);
         }
         if (definer.Kind == ConfigNodeKind.Data && definer.Type.Length > 0)
             return ExprValues.Convert(definer.Type, value, World);
         if (definer.Parent is null && ConfigTypeRegistry.ContractKeyTypes.TryGetValue(entry.Key, out var type))
             return ExprValues.Convert(type, value, World);
         return value;
+    }
+
+    // ---- plan 1572: the expanded lists are a product ------------------------------------------------------------------------------------
+
+    private List<(ConfigContractNode Node, ConfigEntry Entry)>? _expandSlots;
+    private readonly Dictionary<(ConfigContractNode, string), int> _expandCounts = new();
+
+    /// <summary>Every list a <c>DATA_EXPAND</c> of the contract and its groups expands, in the order of the file (the contract's own first).</summary>
+    private List<(ConfigContractNode Node, ConfigEntry Entry)> ExpandSlots()
+    {
+        if (_expandSlots is not null)
+            return _expandSlots;
+        var slots = new List<(ConfigContractNode, ConfigEntry)>();
+        foreach (var root in new[] { Contract }.Concat(Set.GroupChain(Contract)))
+        {
+            foreach (var node in root.Root.Of(ConfigNodeKind.DataExpand))
+            {
+                foreach (var entry in node.DefinedValues)
+                    slots.Add((node, entry));
+            }
+        }
+        return _expandSlots = slots;
+    }
+
+    private int CountOf(ConfigContractNode node, ConfigEntry entry)
+    {
+        if (_expandCounts.TryGetValue((node, entry.Key), out var known))
+            return known;
+        _expandCounts[(node, entry.Key)] = 1; // a list that reads itself counts as one
+        var count = 1;
+        try
+        {
+            count = System.Math.Max(1, ExprValues.ToList(ExprEvaluator.EvalValue(entry.Value, ContextFor(node))).Count);
+        }
+        catch (ExprException)
+        {
+            // an unreadable list is one slot; the value itself reports the failure
+        }
+        return _expandCounts[(node, entry.Key)] = count;
+    }
+
+    /// <summary>
+    /// How many contracts a type makes: the product of the lengths of its expanded lists [H, plan 1572: the original makes one for every combination of the elements of its <c>DATA_EXPAND</c> nodes, SCANsat's
+    /// Trivial type expands the home bodies and the six scan types]. Capped.
+    /// </summary>
+    public int ExpandCombinations()
+    {
+        long total = 1;
+        foreach (var (node, entry) in ExpandSlots())
+            total = System.Math.Min(total * CountOf(node, entry), 100000);
+        return (int)total;
+    }
+
+    /// <summary>The element of an expanded list <see cref="IteratorIndex"/> stands for: the index read as digits, one per expanded list (the first list the lowest digit), so every combination has an index.</summary>
+    private int ExpandIndex(ConfigContractNode node, ConfigEntry entry, int count)
+    {
+        long stride = 1;
+        foreach (var (n, e) in ExpandSlots())
+        {
+            if (ReferenceEquals(n, node) && e.Key == entry.Key)
+                break;
+            stride *= CountOf(n, e);
+        }
+        return (int)(IteratorIndex / stride % count);
     }
 
     object? IRefResolver.Resolve(RefPath path, ExprContext context)
