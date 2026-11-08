@@ -700,6 +700,9 @@ Three separate consequences, and the third is a distinct bug risk worth flagging
 - **Root rotation must be applied.** It is usually identity, but the three exceptions are real authored yaw
   and a loader that ignores the field renders those three parts turned. Note that all three are yaw-only, so
   none of them changes which way is "down" — the §10.5 convention survives them.
+  **Corrected by plan 1588 (2026-11-08):** this was reasoned from 70 engine models, all yaw. Over every part model of the install and a modded copy a turned root is wrong to apply: the
+  part's `MODEL` block places the model, and a turn about X or Z lays a part down or turns it over (a tank, an adapter), while the nodes in the config stay put. Parts whose root is turned and whose surface node
+  says where the body lies fit without the turn 16 of 16, with it 9 of 16. A part loader does not apply the root rotation (`docs/plans/1588-part-root-rotation.md`).
 - **Root scale can be applied but is currently a no-op** on every engine model in the corpus.
 - **Root position must *not* be applied.** It is the model's placement in the authoring scene, not part
   geometry, and the proof is internal to the corpus: `SolidBoosterFM1.mu` and `SolidBoosterF3S0.mu` are two

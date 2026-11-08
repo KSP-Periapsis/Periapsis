@@ -66,7 +66,7 @@ public static class ModelExtractCache
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
-            return MuMeshExtractor.ExtractFile(path);
+            return MuMeshExtractor.ExtractFile(path).WithoutRootRotation(); // plan 1588: a part model; every reader of this cache is a part reader
         }
         finally
         {

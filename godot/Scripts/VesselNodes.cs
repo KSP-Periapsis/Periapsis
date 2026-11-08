@@ -1842,7 +1842,7 @@ public sealed class VesselNodes
                     var tplLap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
                     ModelExtract model;
                     using (LoadTimeline.Time("part models extract"))
-                        model = MuMeshExtractor.ExtractFile(path);
+                        model = MuMeshExtractor.ExtractFile(path).WithoutRootRotation(); // plan 1588
                     Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tpl.extract", ref tplLap);
                     _modelExtracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;

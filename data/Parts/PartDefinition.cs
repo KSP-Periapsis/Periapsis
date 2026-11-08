@@ -156,6 +156,9 @@ public sealed class PartDefinition
     /// <summary>Plan 1471: where the part comes from, as the player reads it ("Stock", a mod's name from its <c>.version</c> file, or its <c>GameData</c> folder name); null when parsed from text.</summary>
     public string? Origin { get; internal set; }
 
+    /// <summary>Plan 1588: the name of the mod whose model a stock-folder part is drawn with (a patch swapped the model for the mod's: ReStock's boosters on the expansion tanks), null when the model is in a stock folder or the part is not stock.</summary>
+    public string? ModelOrigin { get; internal set; }
+
     /// <summary>
     /// Plan 663: the names of this part's <c>MODULE</c> nodes this build does not implement (a third-party plugin's modules), set by <see cref="PartCatalogue"/> when it is built;
     /// empty for a stock part. The part loads and works without them; <see cref="ModuleSupport"/> says what counts as implemented.

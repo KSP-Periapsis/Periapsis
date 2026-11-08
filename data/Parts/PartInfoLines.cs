@@ -68,7 +68,9 @@ public static class PartInfoLines
 
         foreach (var module in node.Nodes.Where(n => n.Name == "MODULE"))
             AddModule(rows, module, node);
-        var origin = part.Origin == Periapsis.Data.Content.ModOrigin.StockLabel ? T("#PERI_pi_origin_stock") : part.Origin;
+        var origin = part.Origin == Periapsis.Data.Content.ModOrigin.StockLabel
+            ? part.ModelOrigin is { } art ? Txt.Get("#PERI_pi_origin_restyled", art) : T("#PERI_pi_origin_stock") // plan 1588: a stock part a mod redrew says so
+            : part.Origin;
         return new PartInfoCard(title, origin, rows, string.IsNullOrWhiteSpace(description) ? null : description);
     }
 

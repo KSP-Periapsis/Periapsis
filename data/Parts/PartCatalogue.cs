@@ -179,7 +179,11 @@ public sealed class PartCatalogue
                 Collect(file.File!.Nodes, parts, file.Directory);
                 var origin = OriginOf(file, origins); // plan 1471
                 for (var i = before; i < parts.Count; i++)
+                {
                     parts[i].Origin = origin;
+                    if (origin == Periapsis.Data.Content.ModOrigin.StockLabel)
+                        parts[i].ModelOrigin = ModelOriginOf(parts[i], file, origins);
+                }
                 if (file.IsDeprecated)
                     for (var i = before; i < parts.Count; i++)
                         deprecated.Add(parts[i]);
@@ -191,6 +195,26 @@ public sealed class PartCatalogue
         }
 
         return (new PartCatalogue(parts, deprecated, B9PartSwitch.ReadTankTypes(tankNodes), database.StockModuleNames), errors);
+    }
+
+    /// <summary>
+    /// Plan 1588: the mod label when a stock-folder part's first <c>MODEL</c> block names a model under a non-stock top-level folder (a mod's patch replaced the model); null otherwise.
+    /// The part's own config file stays the origin of the part, so the mod census (plan 1471) is unchanged.
+    /// </summary>
+    private static string? ModelOriginOf(PartDefinition part, Periapsis.Data.Content.ConfigDbFile file, Dictionary<string, string?> cache)
+    {
+        var node = part.SourceNode;
+        var model = node.Nodes.Where(n => n.Name == "MODEL").Select(n => n.GetValues("model")).FirstOrDefault(v => v.Count > 0)?[0].Trim();
+        if (string.IsNullOrEmpty(model) || Periapsis.Data.Content.ModOrigin.FolderOf(model!) is not { } folder || Periapsis.Data.Content.ModFolderReport.IsStockFolder(folder))
+            return null;
+        var key = "model:" + folder;
+        if (!cache.TryGetValue(key, out var label))
+        {
+            var full = Path.GetFullPath(file.AbsolutePath);
+            var gameData = full.Substring(0, Math.Max(0, full.Length - file.RelativePath.Length));
+            cache[key] = label = Periapsis.Data.Content.ModOrigin.Label(gameData, folder);
+        }
+        return label;
     }
 
     /// <summary>Plan 1471: the origin label of the top-level folder a file sits in (looked up once per folder).</summary>

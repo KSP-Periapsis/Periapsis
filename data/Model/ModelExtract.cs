@@ -431,6 +431,24 @@ public sealed class ModelExtract
         RecoveredObjectHeaders = recoveredObjectHeaders;
     }
 
+    /// <summary>
+    /// Plan 1588: this model as a part model is placed, with the root object's own rotation taken out (the same instance when it is the identity already). A part's model root is placed
+    /// by the part's <c>MODEL</c> block (its <c>rotation</c> line, none by default), not by the transform the file's root object carries: the corpus says so. Of the 16 parts whose
+    /// root is turned and whose single surface node says which side of the node the body lies on, the body is on that side without the root turn for 16 and with it for 9; the
+    /// 2.5 m to 1.25 m adapter with its root turned 180 degrees about X has its wide end under its size-2 top node with the turn applied and over it without (the node says over), and
+    /// a booster tank whose root is turned 90 degrees about Z lay on its side with nodes 7 m from its ends. A part model's reader takes the model through <see cref="ModelExtractCache"/>
+    /// or through this method; a model that is not a part (an internal space, a navball) keeps its root.
+    /// </summary>
+    public ModelExtract WithoutRootRotation()
+    {
+        if (RootRotation is not { Length: >= 4 } r || RootObject is null)
+            return this;
+        if (Math.Abs(r[0]) < 1e-6f && Math.Abs(r[1]) < 1e-6f && Math.Abs(r[2]) < 1e-6f)
+            return this;
+        var identity = new float[] { 0, 0, 0, 1 };
+        return new ModelExtract(ModelName, Version, Meshes, Materials, TextureRefs, RootScale, identity, RootObject.WithRotation(identity), Animations, RecoveredObjectHeaders, LightChunks);
+    }
+
     public string? ModelName { get; }
     public uint Version { get; }
     public IReadOnlyList<MeshData> Meshes { get; }

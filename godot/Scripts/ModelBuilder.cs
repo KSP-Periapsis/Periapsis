@@ -93,7 +93,7 @@ public sealed class ModelBuilder
         {
             try
             {
-                var extract = MuMeshExtractor.ExtractFile(block.Path);
+                var extract = MuMeshExtractor.ExtractFile(block.Path).WithoutRootRotation(); // plan 1588
                 var root = extract.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, definition) : null;
                 var euler = block.RotationDegrees;
                 var rotation = Quaternion.Identity;

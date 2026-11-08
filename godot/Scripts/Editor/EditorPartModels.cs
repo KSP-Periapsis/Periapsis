@@ -287,7 +287,7 @@ public sealed class EditorPartModels
             {
                 try
                 {
-                    var model = MuMeshExtractor.ExtractFile(path);
+                    var model = MuMeshExtractor.ExtractFile(path).WithoutRootRotation(); // plan 1588
                     _extracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
                     var built = _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, textureMap: PartTextureMap.Read(def, _gameData), blockScale: BlockScale(def), blockPosition: BlockPosition(def), blockRotation: BlockRotation(def));
