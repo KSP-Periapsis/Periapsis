@@ -60,7 +60,7 @@ public static class HohmannPlanner
         {
             return null;
         }
-        var path = ForwardOrbitPath.Sample(after, bodies, pos, vel, aim.DepartureUt, 1024, dominant.EquatorialRadius ?? 0.0);
+        var path = ForwardOrbitPath.Sample(after, bodies, pos, vel, aim.DepartureUt, 1024, dominant.EquatorialRadius ?? 0.0, revolutions: 1);
         foreach (var patch in path.Patches)
         {
             if (patch.BodyId != targetBodyId && patch.BodyId != chaser.DominantBodyId)

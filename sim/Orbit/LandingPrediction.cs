@@ -70,7 +70,7 @@ public static class LandingPrediction
         if (current is null)
             return null;
         var lapP = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
-        var path = ForwardOrbitPath.Sample(vessel, bodies, positionsNow, velocitiesNow, startUt, PathSamples, 0.0);
+        var path = ForwardOrbitPath.Sample(vessel, bodies, positionsNow, velocitiesNow, startUt, PathSamples, 0.0, revolutions: 1); // plan 1587: the aids look at the path ahead of the first turn only (their cost on a star orbit is plan 1574's)
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("lp.sample", ref lapP);
         if (path.Current.Count < 2)
             return null;

@@ -1089,9 +1089,10 @@ public partial class Boot : Node3D
         {
             // Plan 1574: the craft on the star's orbit with a transfer node, the map open on it.
             var targetRank = int.TryParse(ReadArg(args, "-rate-target"), out var rank) ? rank : 0;
+            var phasing = ReadArg(args, "-rate-phasing") == "1";
             _rateCheck.Setup = () =>
             {
-                Log("[Periapsis.Godot] star-node: " + PhysicsRateCheck.PlaceOnStarOrbit(_session, targetRank));
+                Log("[Periapsis.Godot] star-node: " + PhysicsRateCheck.PlaceOnStarOrbit(_session, targetRank, phasing));
                 if (_map is { Active: false })
                     _map.Toggle();
             };

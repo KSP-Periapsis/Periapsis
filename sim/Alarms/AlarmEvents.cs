@@ -45,7 +45,8 @@ public static class AlarmEvents
         if (path.NextBodyId is not int next || path.Current.Count == 0)
             return list;
         var from = currentBodyId;
-        list.Add(new SoiCrossing(path.Current[^1].Ut, from, next, IsChildOf(bodies, next, from)));
+        // Plan 1587: an encounter some revolutions on is entered where the path's crossing is, not at the end of the one revolution the segment draws.
+        list.Add(new SoiCrossing(path.Crossing?.Ut ?? path.Current[^1].Ut, from, next, IsChildOf(bodies, next, from)));
         foreach (var patch in path.Patches)
         {
             if (patch.ExitUt is not double exit)

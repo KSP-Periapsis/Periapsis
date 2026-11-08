@@ -78,7 +78,7 @@ public sealed class PhysicsRateCheck
     /// to the planet of order <paramref name="targetRank"/> from the inside (0 = the innermost) planned by the transfer tool, or a retrograde node when the tool declines.
     /// Returns a line saying what was set up.
     /// </summary>
-    public static string PlaceOnStarOrbit(DemoFreePlaySession session, int targetRank)
+    public static string PlaceOnStarOrbit(DemoFreePlaySession session, int targetRank, bool phasing = false)
     {
         var world = session.World;
         var star = world.Bodies.First(b => b.ParentId is null);
@@ -91,6 +91,12 @@ public sealed class PhysicsRateCheck
         var behind = 1.2 * home.SphereOfInfluenceRadius / homeElements.SemiMajorAxis;
         var el = new Periapsis.Sim.Orbit.OrbitalElements(homeElements.SemiMajorAxis * 1.0005, 0.001, homeElements.Inclination, homeElements.ArgumentOfPeriapsis,
             homeElements.LongitudeOfAscendingNode, homeElements.MeanAnomaly - behind, homeElements.Epoch, star.Id);
+        if (phasing)
+        {
+            // Plan 1587: beside the target planet's own orbit (100 Mm wider, 3 radians behind it): the transfer is a phasing one that arrives turns after the burn.
+            var targetElements = planets[Math.Min(targetRank, planets.Count - 1)].Ephemeris!.Value.Elements;
+            el = targetElements with { SemiMajorAxis = targetElements.SemiMajorAxis + 1.0e8, MeanAnomaly = targetElements.MeanAnomaly + 3.0, BodyRefId = star.Id };
+        }
         var state = Periapsis.Sim.Orbit.TwoBody.StateFromElements(star.Mu, el, ut);
         var rails = new Periapsis.Sim.Vessel.RailsVessel(star.Id, Periapsis.Sim.Orbit.TwoBody.ElementsFromState(star.Mu, state, ut, star.Id), ut, "Solar");
         world.ReplaceVessel(DemoFreePlaySession.PrimaryVesselIndex, rails);

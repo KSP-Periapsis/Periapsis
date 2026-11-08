@@ -116,7 +116,23 @@ public static class ForwardOrbitPath
 
         /// <summary>Attractor id for the <see cref="Transfer"/> segment (the parent body whose SOI was exited to). Null when no transfer.</summary>
         public int? TransferAttractorId { get; }
+
+        /// <summary>
+        /// Plan 1587: where the path enters the first patch's sphere when that is not the end of <see cref="Current"/> (an encounter some revolutions after the start: <see cref="Current"/> is one
+        /// revolution, drawn once, and the patch begins at this point on it). Null when <see cref="Current"/> ends at the crossing, or there is none.
+        /// </summary>
+        public Point? Crossing { get; init; }
+
+        /// <summary>Plan 1587: the time up to which this result is good. A closed orbit searched over several revolutions sees as far as its window reaches; a cache asks again after it. Infinity: always.</summary>
+        public double ValidUntilUt { get; init; } = double.PositiveInfinity;
     }
+
+    /// <summary>
+    /// Plan 1587: how many revolutions of a closed orbit are searched for a sphere of influence it enters. Eight covers the transfers plan 1584 plans (flights of up to four whole turns
+    /// plus the part turn, measured at 4.9 revolutions of the post-burn orbit) with a margin, and a search of that many costs a few hundred evaluations (a few ms); a vessel that has not met
+    /// a sphere in eight revolutions is asked again each revolution, as the window slides.
+    /// </summary>
+    public const int DefaultRevolutions = 8;
 
     /// <summary>
     /// Sample the path. <paramref name="positionsNow"/> / <paramref name="velocitiesNow"/>
@@ -131,7 +147,8 @@ public static class ForwardOrbitPath
         double startUt,
         int maxSamples,
         double surfaceRadius = 0,
-        int? patchLimit = null)
+        int? patchLimit = null,
+        int revolutions = DefaultRevolutions)
     {
         Guard.ThrowIfNull(vessel);
         Guard.ThrowIfNull(bodies);
@@ -281,7 +298,38 @@ public static class ForwardOrbitPath
             return empty;
 
         if (newBodyId is null)
-            return new Result(currentPts, Array.Empty<Point>(), null, loop: bound && !clipped);
+        {
+            var closed = bound && !clipped;
+            if (closed && revolutions > 1 && HasEphemeris(bodies))
+            {
+                // Plan 1587: the walk covered one revolution; a closed orbit meets a body some turns later (a phasing transfer, a moon met on a later pass). Search the turns after it.
+                var windowEnd = startUt + span * revolutions;
+                if (TryFindLaterEntry(bodies, current, el, startUt + span, windowEnd, positionsNow, velocitiesNow, out var tOutside, out var tInside))
+                {
+                    RefineCrossing(
+                        bodies, current, el, tOutside, tInside, positionsNow, velocitiesNow, current.Id,
+                        out var tLater, out var inertialLater, iterations: 40);
+                    if (inertialLater is StateVector later && TryInertial(bodies, current, el, tInside, positionsNow, velocitiesNow, out var inside, out var posInside)
+                        && SphereOfInfluence.SelectDominant(bodies, inside.Position, posInside) is var laterBody && laterBody != current.Id)
+                    {
+                        var laterChain = new List<Patch>();
+                        var laterNext = BuildChain(
+                            bodies, laterBody, tLater, later, positionsNow, velocitiesNow, maxSamples / 2, laterChain, System.Math.Clamp(patchLimit ?? PatchLimit, 1, MaxPatches));
+                        if (laterChain.Count > 0)
+                        {
+                            var crossCentre = CentreAt(bodies, tLater, current.Id, positionsNow, velocitiesNow);
+                            return new Result(currentPts, laterNext, laterBody, loop: true, patches: laterChain)
+                            {
+                                Crossing = new Point(tLater, later.Position - crossCentre, current.Id),
+                                ValidUntilUt = tLater,
+                            };
+                        }
+                    }
+                }
+                return new Result(currentPts, Array.Empty<Point>(), null, loop: true) { ValidUntilUt = startUt + span };
+            }
+            return new Result(currentPts, Array.Empty<Point>(), null, loop: closed);
+        }
 
         // Plan 1558: the walk spread its samples over the whole revolution, and the path ends at the crossing: draw the part that is left with the full count, even in true anomaly.
         if (!clipped && tCross > startUt && currentPts.Count > 0
@@ -643,6 +691,81 @@ public static class ForwardOrbitPath
         return true;
     }
 
+    /// <summary>Plan 1587: the evaluations one child may take in <see cref="TryFindLaterEntry"/> (a grazing pass slows the walk; this ends it).</summary>
+    private const int LaterEntryEvaluations = 60000;
+
+    /// <summary>
+    /// Plan 1587: the first time in <paramref name="tFrom"/> to <paramref name="tTo"/> at which the closed conic <paramref name="el"/> about <paramref name="current"/> is inside the sphere of one of
+    /// its child bodies, and the last time before it at which it was outside. Each child whose orbit's radial range overlaps the conic's is followed by safe advancement: the two cannot close faster than
+    /// the sum of their periapsis speeds, so from a distance d the next time they can touch is (d - sphere) / that speed away, and the walk steps that far (never less than a twentieth of the sphere's
+    /// crossing time, which no sphere falls between). Far from a meeting the steps are long, so a revolution costs tens to a few hundred evaluations, each two Kepler solutions.
+    /// </summary>
+    private static bool TryFindLaterEntry(
+        IReadOnlyList<BodyRecord> bodies,
+        BodyRecord current,
+        OrbitalElements el,
+        double tFrom,
+        double tTo,
+        IReadOnlyDictionary<int, Vec3> positionsNow,
+        IReadOnlyDictionary<int, Vec3>? velocitiesNow,
+        out double tOutside,
+        out double tInside)
+    {
+        tOutside = tFrom;
+        tInside = tTo;
+        if (!(tTo > tFrom) || !(el.SemiMajorAxis > 0.0) || el.Eccentricity >= 1.0)
+            return false;
+        var rp = el.SemiMajorAxis * (1.0 - el.Eccentricity);
+        var ra = el.SemiMajorAxis * (1.0 + el.Eccentricity);
+        var vVessel = PeriapsisSpeed(current.Mu, el);
+        var best = double.PositiveInfinity;
+        for (var k = 0; k < bodies.Count; k++)
+        {
+            var child = bodies[k];
+            var soi = child.SphereOfInfluenceRadius;
+            if (child.ParentId != current.Id || !(soi > 0.0) || child.Ephemeris is not BodyEphemeris eph)
+                continue;
+            var ce = eph.Elements;
+            if (!(ce.SemiMajorAxis > 0.0) || ce.Eccentricity >= 1.0)
+                continue;
+            if (rp > ce.SemiMajorAxis * (1.0 + ce.Eccentricity) + soi || ra < ce.SemiMajorAxis * (1.0 - ce.Eccentricity) - soi)
+                continue;
+            var vMax = vVessel + PeriapsisSpeed(current.Mu, ce);
+            if (!(vMax > 0.0) || !double.IsFinite(vMax))
+                continue;
+            var minStep = 0.05 * soi / vMax;
+            var t = tFrom;
+            var lastOutside = tFrom;
+            try
+            {
+                for (var n = 0; n < LaterEntryEvaluations && t < System.Math.Min(tTo, best); n++)
+                {
+                    var d = (TwoBody.StateFromElements(current.Mu, el, t).Position - TwoBody.StateFromElements(current.Mu, ce, t).Position).Magnitude;
+                    if (d < soi)
+                    {
+                        if (TryInertial(bodies, current, el, t, positionsNow, velocitiesNow, out var st, out var pos)
+                            && SphereOfInfluence.SelectDominant(bodies, st.Position, pos) != current.Id)
+                        {
+                            best = t;
+                            tOutside = lastOutside;
+                            tInside = t;
+                            break;
+                        }
+                    }
+                    else
+                    {
+                        lastOutside = t;
+                    }
+                    t += System.Math.Max((d - soi) / vMax, minStep);
+                }
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+            }
+        }
+        return !double.IsInfinity(best);
+    }
+
     /// <summary>The fastest speed on a conic: at periapsis. Zero when it cannot be worked out.</summary>
     internal static double PeriapsisSpeed(double mu, OrbitalElements el)
     {
@@ -689,14 +812,15 @@ public static class ForwardOrbitPath
         IReadOnlyDictionary<int, Vec3>? velocitiesNow,
         int currentId,
         out double tCross,
-        out StateVector? inertial)
+        out StateVector? inertial,
+        int iterations = 10)
     {
         // Keep the last *inside* time. Transition from an already-outside state
         // makes the first patch sample fail SelectDominant and we drop the
         // orange segment (the "you're about to hit this SOI" colour).
         tCross = t0;
         inertial = null;
-        for (var n = 0; n < 10; n++)
+        for (var n = 0; n < iterations; n++)
         {
             var mid = 0.5 * (t0 + t1);
             if (!TryInertial(bodies, current, el, mid, positionsNow, velocitiesNow, out var st, out var pos))

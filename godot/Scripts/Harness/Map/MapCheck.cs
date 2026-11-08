@@ -606,7 +606,7 @@ public sealed partial class MapCheck
             _report["transfer"] = section;
             return;
         }
-        var crossingUt = truth.Current[truth.Current.Count - 1].Ut;
+        var crossingUt = truth.Crossing?.Ut ?? truth.Current[truth.Current.Count - 1].Ut;
         var moonAtCrossing = GodotFrames.Position(
             world.BodyPositions[home.Id] - _map.Origin + TwoBody.StateFromElements(home.Mu, moon.Ephemeris!.Value.Elements, crossingUt).Position);
         section["simCrossingUt"] = crossingUt;
@@ -625,6 +625,18 @@ public sealed partial class MapCheck
             worst = Math.Max(worst, (p / MapView.MapScale - moonAtCrossing).Length());
         var first = (patch[0] / MapView.MapScale - moonAtCrossing).Length();
         var gap = (patch[0] - current[current.Length - 1]).Length() / MapView.MapScale;
+        // Plan 1587: the same gap in the sampler's own numbers (the set's pick paths, doubles), to tell the sim from the mesh's single-precision vertices.
+        PickPath? ownPath = null, patchPath = null;
+        foreach (var pp in _map.LastSet.PickPaths)
+        {
+            if (pp.Index != 0)
+                continue;
+            if (pp.Later) patchPath ??= pp;
+            else ownPath ??= pp;
+        }
+        if (ownPath is not null && patchPath is not null)
+            section["simPatchStartToVesselLineEndMetres"] = Math.Round(((patchPath.Centre + patchPath.Points[0].Relative) - (ownPath.Centre + ownPath.Points[ownPath.Points.Count - 1].Relative)).Magnitude, 6);
+        section["mapScale"] = MapView.MapScale;
         section["patchAttractorId"] = patchAttractor;
         section["patchPoints"] = patch.Length;
         section["patchFirstPointFromMoonAtCrossing"] = Math.Round(first, 1);
@@ -635,7 +647,15 @@ public sealed partial class MapCheck
         if (patch.Length < 2) Fail("patch has fewer than 2 points");
         if (Math.Abs(first - soi) / soi > PatchEdgeTolerance) Fail($"patch starts {first:F0} m from the moon, its sphere of influence is {soi:F0} m");
         if (worst > soi * (1 + PatchEdgeTolerance)) Fail($"a patch point is {worst:F0} m from the moon, outside its sphere of influence {soi:F0} m");
-        if (gap > 100.0) Fail($"patch starts {gap:F1} m from the end of the vessel line");
+        // Plan 1587: a ribbon is not rebuilt while its end points have moved less than OrbitLineNodes.StillPixels from the last build (plan 1578), so the two lines' ends can be that far apart in the mesh
+        // (102.9 m here, the sampler's own pick paths 2e-6 m apart): the gap is judged against twice that many pixels where it is drawn, and exactly in the sampler's numbers.
+        var camera = _map.Camera;
+        var perPixel = 2.0 * Math.Tan(Mathf.DegToRad(camera.Fov) * 0.5) / Math.Max(Viewport.GetVisibleRect().Size.Y, 1.0f);
+        var metresPerPixel = perPixel * (camera.GlobalPosition - patch[0]).Length() / MapView.MapScale;
+        var allowed = Math.Max(100.0, 2.0 * OrbitLineNodes.StillPixels * metresPerPixel);
+        section["lineEndsAllowedGapMetres"] = Math.Round(allowed, 1);
+        if (gap > allowed) Fail($"patch starts {gap:F1} m from the end of the vessel line (allowed {allowed:F1} m: {OrbitLineNodes.StillPixels} px of rebuild tolerance, twice)");
+        if (section.TryGetValue("simPatchStartToVesselLineEndMetres", out var simGap) && simGap is double sg && sg > 1.0) Fail($"the sampler's patch starts {sg:F1} m from the end of its vessel line");
         _report["transfer"] = section;
     }
 

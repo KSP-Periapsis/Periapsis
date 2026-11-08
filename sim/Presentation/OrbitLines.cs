@@ -365,6 +365,11 @@ public sealed class OrbitLines
     /// </summary>
     public static Vec3 PatchCentre(Vec3 currentCentre, IReadOnlyList<ForwardOrbitPath.Point> current, IReadOnlyList<ForwardOrbitPath.Point> next) =>
         currentCentre + current[current.Count - 1].Relative - next[0].Relative;
+
+    /// <summary>Plan 1587: the same for a result, whose crossing is on its current segment (an encounter some revolutions on, the segment one revolution drawn once) or at its end.</summary>
+    public static Vec3 PatchCentre(Vec3 currentCentre, ForwardOrbitPath.Result path) =>
+        path.Crossing is { } crossing ? currentCentre + crossing.Relative - path.Next[0].Relative : PatchCentre(currentCentre, path.Current, path.Next);
+
     public const double DefaultCraftOrbitHideMetres = 400.0;
 
     /// <summary>Minimum seconds between vessel path rebuilds (~20 Hz).</summary>
@@ -380,12 +385,13 @@ public sealed class OrbitLines
     {
         public ForwardOrbitPath.Result? Path;
         public double SemiMajorAxis, Eccentricity, Inclination, Lan, Aop;
-        public int AttractorId, Samples;
+        public int AttractorId, Samples, Revolutions;
         public double LastRebuildTime;
 
-        public bool Matches(in OrbitalElements el, int attractorId, int samples) =>
+        public bool Matches(in OrbitalElements el, int attractorId, int samples, int revolutions) =>
             Path is not null
             && Samples == samples
+            && Revolutions == revolutions
             && AttractorId == attractorId
             && ElementsNearlyEqual(SemiMajorAxis, el.SemiMajorAxis)
             && ElementsNearlyEqual(Eccentricity, el.Eccentricity)
@@ -593,7 +599,7 @@ public sealed class OrbitLines
         if (path is null || path.Current.Count == 0)
             return false;
         if (path.Loop)
-            return true;
+            return ut < path.ValidUntilUt;
         return path.Current[path.Current.Count - 1].Ut >= ut - 1e-3;
     }
 
@@ -723,17 +729,18 @@ public sealed class OrbitLines
     /// rebuilt at most every <see cref="VesselPathRebuildIntervalSeconds"/> of <paramref name="nowSeconds"/> while they change (a burn). Null when there is
     /// no path of two or more points.
     /// </summary>
-    public ForwardOrbitPath.Result? GetVesselPath(SimWorld world, int key, RailsVessel vessel, int samples, double nowSeconds)
+    public ForwardOrbitPath.Result? GetVesselPath(SimWorld world, int key, RailsVessel vessel, int samples, double nowSeconds, int revolutions = ForwardOrbitPath.DefaultRevolutions)
     {
         var el = vessel.Elements;
         _vesselCache.TryGetValue(key, out var cached);
-        if (cached is not null && cached.Matches(el, vessel.DominantBodyId, samples) && PathStillValid(cached.Path, world.UniversalTime))
+        if (cached is not null && cached.Matches(el, vessel.DominantBodyId, samples, revolutions) && PathStillValid(cached.Path, world.UniversalTime))
             return cached.Path;
 
         if (cached is not null
             && cached.Path is not null
             && cached.AttractorId == vessel.DominantBodyId
             && cached.Samples == samples
+            && cached.Revolutions == revolutions
             && nowSeconds - cached.LastRebuildTime < VesselPathRebuildIntervalSeconds
             && PathStillValid(cached.Path, world.UniversalTime))
             return cached.Path;
@@ -742,7 +749,7 @@ public sealed class OrbitLines
             VesselCacheMisses++;
 
         var path = ForwardOrbitPath.Sample(
-            vessel, world.Bodies, world.BodyPositions, world.BodyVelocities, world.UniversalTime, samples);
+            vessel, world.Bodies, world.BodyPositions, world.BodyVelocities, world.UniversalTime, samples, revolutions: revolutions);
         if (path.Current.Count < 2)
         {
             _vesselCache.Remove(key);
@@ -759,6 +766,7 @@ public sealed class OrbitLines
             Aop = el.ArgumentOfPeriapsis,
             AttractorId = vessel.DominantBodyId,
             Samples = samples,
+            Revolutions = revolutions,
             LastRebuildTime = nowSeconds,
         };
         return path;
@@ -1022,7 +1030,7 @@ public sealed class OrbitLines
                 // About the next body where it will be at the crossing (the same anchoring as the vessel's own patch).
                 // Plan 615: a patch about the parent of the body just left (a moon's escape) is about that parent itself, which does not move with the crossing; anchoring it from the moon's place now put it a moon-travel off.
                 var leavesToParent = Find(world.Bodies, attractor)?.ParentId == nextId;
-                var nextCentre = query.FocusBodyId == nextId || leavesToParent ? Centre(world, nextId) : PatchCentre(centre, segment.Current, segment.Next);
+                var nextCentre = query.FocusBodyId == nextId || leavesToParent ? Centre(world, nextId) : PatchCentre(centre, segment);
                 var patch = Line(OrbitLineKind.GhostPatch, i);
                 FillPath(patch, segment.Next, nextId, nextCentre, query.Origin, ut, loop: false);
                 if (patch.Count >= 2)
@@ -1458,7 +1466,8 @@ public sealed class OrbitLines
         var samples = System.Math.Max(3, query.Burning ? SamplesWhileBurning : SamplesPerOrbit);
         if (query.AllVessels && query.OtherVesselSamples > 0 && index != query.DetailVessel)
             samples = System.Math.Max(3, System.Math.Min(samples, query.OtherVesselSamples));
-        var path = GetVesselPath(world, index, vessel, samples, query.NowSeconds);
+        // Plan 1587: a burning vessel's path is rebuilt at 20 Hz while its orbit changes; the later turns are searched once the burn is over (the orbit is a moving target mid-burn).
+        var path = GetVesselPath(world, index, vessel, samples, query.NowSeconds, query.Burning ? 1 : ForwardOrbitPath.DefaultRevolutions);
         if (path is null || path.Current.Count < 2)
             return;
 
@@ -1476,7 +1485,7 @@ public sealed class OrbitLines
             // point the crossing, which is the last point of the current segment. (The Unity head draws it about the body's present position.)
             // Plan 615: a moon's escape into its parent is about the parent itself (see SampleManoeuvres).
             var leavesToParent = Find(world.Bodies, vessel.DominantBodyId)?.ParentId == nextId;
-            var nextCentre = query.FocusBodyId == nextId || leavesToParent ? Centre(world, nextId) : PatchCentre(centre, path.Current, path.Next);
+            var nextCentre = query.FocusBodyId == nextId || leavesToParent ? Centre(world, nextId) : PatchCentre(centre, path);
             var patch = Line(OrbitLineKind.Patch, index);
             FillPath(patch, path.Next, nextId, nextCentre, query.Origin, ut, loop: false);
             if (patch.Count >= 2)

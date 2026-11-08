@@ -4,6 +4,8 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.Orbit;
+using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Vessel;
 
@@ -132,7 +134,10 @@ public sealed partial class MapCheck
                 if (EncounterPlanet)
                 {
                     // Plan 1573: the owner's case: a 150 km circular orbit and the Transfer planner's node to the innermost planet, the map on the vessel.
-                    SetEllipse(radius + 150_000.0, radius + 150_000.0, 0.3);
+                    if (EncounterStar)
+                        PlaceNearPlanetOrbit();
+                    else
+                        SetEllipse(radius + 150_000.0, radius + 150_000.0, 0.3);
                     _session.TransferWaitsForInPlaneWindow = System.Environment.GetEnvironmentVariable("PERIAPSIS_MAP_INPLANE") == "1";
                     _session.TransferAsap = System.Environment.GetEnvironmentVariable("PERIAPSIS_MAP_ASAP") == "1"; // plan 1581
                     _targetId = InnermostPlanet().Id;
@@ -429,7 +434,32 @@ public sealed partial class MapCheck
     /// <summary>Plan 1573: <c>PERIAPSIS_MAP_ENCOUNTER=planet</c> runs the encounter phase for the Transfer planner's node from a 150 km orbit to the innermost planet (<c>PERIAPSIS_MAP_INPLANE=1</c> with the in-plane window option on).</summary>
     private bool _panelOpened;
 
-    private static bool EncounterPlanet => System.Environment.GetEnvironmentVariable("PERIAPSIS_MAP_ENCOUNTER") == "planet";
+    private static bool EncounterPlanet => System.Environment.GetEnvironmentVariable("PERIAPSIS_MAP_ENCOUNTER") is "planet" or "star";
+
+    /// <summary>
+    /// Plan 1587: <c>PERIAPSIS_MAP_ENCOUNTER=star</c>: the craft is on the star's orbit beside the innermost planet's (100 Mm wider, 3 radians behind it) and the planner's phasing transfer
+    /// (plan 1584) arrives several turns after the burn. The encounter patch must be drawn, with its markers, though the path after the node sees it only on a later turn.
+    /// </summary>
+    private static bool EncounterStar => System.Environment.GetEnvironmentVariable("PERIAPSIS_MAP_ENCOUNTER") == "star";
+
+    private void PlaceNearPlanetOrbit()
+    {
+        var world = _session.World;
+        var planet = InnermostPlanet();
+        Periapsis.Sim.Bodies.BodyRecord star = world.Bodies[0];
+        foreach (var b in world.Bodies)
+        {
+            if (b.ParentId is null)
+                star = b;
+        }
+        var ut = _session.UniversalTime;
+        var planetElements = planet.Ephemeris!.Value.Elements;
+        var el = planetElements with { SemiMajorAxis = planetElements.SemiMajorAxis + 1.0e8, MeanAnomaly = planetElements.MeanAnomaly + 3.0, BodyRefId = star.Id };
+        var state = TwoBody.StateFromElements(star.Mu, el, ut);
+        if (!_session.TryPrimaryPhys(out var phys, out _))
+            throw new InvalidOperationException("the map scenario needs a vessel under physics (-site orbit)");
+        _session.SetPrimaryPhysics(new PhysicsState(star.Id, state.Position, state.Velocity, ut, phys.Mass));
+    }
 
     private Periapsis.Sim.Bodies.BodyRecord InnermostPlanet()
     {
@@ -490,8 +520,9 @@ public sealed partial class MapCheck
                 continue;
             var screen = SetScreen(m.Position);
             markers.Add($"{m.Kind} patch {m.PatchIndex}: {m.Label} at screen ({screen.X:F0}, {screen.Y:F0}) of {size.X:F0}x{size.Y:F0}");
-            if (m.Kind == OrbitMarkerKind.Encounter && m.PatchIndex >= 1) encounter = m;
-            if (m.Kind == OrbitMarkerKind.Periapsis && m.PatchIndex >= 1) pe = m;
+            var firstPatch = EncounterStar ? 0 : 1;
+            if (m.Kind == OrbitMarkerKind.Encounter && m.PatchIndex >= firstPatch) encounter = m;
+            if (m.Kind == OrbitMarkerKind.Periapsis && m.PatchIndex >= firstPatch) pe = m;
         }
         section["patchMarkers"] = markers;
         section["planner"] = new Dictionary<string, object?>
@@ -510,6 +541,10 @@ public sealed partial class MapCheck
             foreach (var p in segments[0].Patches)
                 simPatches.Add($"body {p.BodyId} UT {p.EntryUt:F0} to {p.ExitUt?.ToString("F0") ?? "-"}: {p.Points.Count} points");
             section["simPatches"] = simPatches;
+            section["simCrossingUt"] = segments[0].Crossing?.Ut;
+            section["simSegmentLoop"] = segments[0].Loop;
+            section["simSegmentEndUt"] = segments[0].Current[segments[0].Current.Count - 1].Ut;
+            section["nodeUt"] = _session.ManoeuvrePlan.Nodes[0].UniversalTime;
             if (!System.Linq.Enumerable.Any(segments[0].Patches, p => p.BodyId == _targetId))
                 Fail($"{tag}: the sim path after the node has no patch about the target");
         }
