@@ -16,7 +16,101 @@ namespace Periapsis.Sim.Vessel;
 public static class OrbitOverlapTransfer
 {
     /// <summary>The result: the burn, the arrival time, the cost and how near the new orbit passes the target's centre.</summary>
-    public readonly record struct Result(ManoeuvreNode Node, double DeltaV, double ArrivalUt, double MissMetres, double DepartureRadius, double ArrivalRadius, double TransferSemiMajorAxis);
+    public readonly record struct Result(ManoeuvreNode Node, double DeltaV, double ArrivalUt, double MissMetres, double DepartureRadius, double ArrivalRadius, double TransferSemiMajorAxis, int Revolutions = 0, bool UpperBranch = false, double ArrivalSpeed = 0.0);
+
+    /// <summary>
+    /// Plan 1590: the departure node of <paramref name="plan"/>'s path (same departure, flight time and Lambert branch) aimed <paramref name="offsetMetres"/> off the target's centre in the B-plane
+    /// (<see cref="SafeEncounter.OffsetDirection"/>), with its cost and the speed relative to the target on arrival. The plan itself aims a fixed share of the sphere radially outward.
+    /// </summary>
+    public static bool TryAimedNode(
+        double mu, OrbitalElements craft, OrbitalElements target, Result plan, double offsetMetres, out ManoeuvreNode node, out double deltaV, out double arrivalSpeed)
+    {
+        node = default;
+        deltaV = 0.0;
+        arrivalSpeed = 0.0;
+        var td = plan.Node.UniversalTime;
+        var tof = plan.ArrivalUt - td;
+        var c = TwoBody.StateFromElements(mu, craft, td);
+        var t = TwoBody.StateFromElements(mu, target, td + tof);
+        var normal = Vec3.Cross(c.Position, c.Velocity).Normalized;
+        if (!Lambert.TrySolve(mu, c.Position, t.Position, tof, normal, plan.Revolutions, plan.UpperBranch, out _, out var centreArrival))
+            return false;
+        var relative = centreArrival - t.Velocity;
+        var aim = t.Position + SafeEncounter.OffsetDirection(t.Position, relative) * offsetMetres;
+        if (!Lambert.TrySolve(mu, c.Position, aim, tof, normal, plan.Revolutions, plan.UpperBranch, out var v1, out var v2))
+            return false;
+        var burn = v1 - c.Velocity;
+        var basis = OrbitalBasis.FromState(c.Position, c.Velocity);
+        node = new ManoeuvreNode(td, Vec3.Dot(burn, basis.Prograde), Vec3.Dot(burn, basis.Normal), Vec3.Dot(burn, basis.Radial));
+        deltaV = burn.Magnitude;
+        arrivalSpeed = (v2 - t.Velocity).Magnitude;
+        return true;
+    }
+
+    /// <summary>Samples of the scan for the sphere's entry in <see cref="QuickPeriapsis"/>.</summary>
+    private const int QuickScanSamples = 800;
+
+    /// <summary>
+    /// Plan 1590: the periapsis radius (m from the target's centre) of the encounter of the node <see cref="TryAimedNode"/> builds for <paramref name="offsetMetres"/>, by the patched-conic construction done directly
+    /// on the two orbits round the planned arrival (scan for the entry to the target's sphere, bisect it, take the hyperbola of the relative state there). The map's own sampled search costs tens of ms a time
+    /// (several turns of the orbit); this is the same geometry in a fraction of one, to find the offset whose periapsis is the wanted one, and the map's path then finishes the job.
+    /// </summary>
+    public static double? QuickPeriapsis(double mu, OrbitalElements craft, OrbitalElements target, double targetMu, double targetSoi, Result plan, double offsetMetres)
+    {
+        var td = plan.Node.UniversalTime;
+        var tof = plan.ArrivalUt - td;
+        var c = TwoBody.StateFromElements(mu, craft, td);
+        var t = TwoBody.StateFromElements(mu, target, td + tof);
+        var normal = Vec3.Cross(c.Position, c.Velocity).Normalized;
+        if (!Lambert.TrySolve(mu, c.Position, t.Position, tof, normal, plan.Revolutions, plan.UpperBranch, out _, out var centreArrival))
+            return null;
+        var aim = t.Position + SafeEncounter.OffsetDirection(t.Position, centreArrival - t.Velocity) * offsetMetres;
+        if (!Lambert.TrySolve(mu, c.Position, aim, tof, normal, plan.Revolutions, plan.UpperBranch, out var v1, out _))
+            return null;
+        var after = TwoBody.ElementsFromState(mu, new StateVector(c.Position, v1), td, craft.BodyRefId);
+        if (after.Eccentricity >= 1.0 || !(after.SemiMajorAxis > 0.0))
+            return null;
+        var period = TwoBody.Period(mu, after.SemiMajorAxis);
+        var turn = System.Math.Min(tof, period);
+        var window = System.Math.Min(0.5 * turn, System.Math.Max(0.2 * turn, 2.0 * targetSoi / System.Math.Max(plan.ArrivalSpeed, 1.0)));
+        var from = System.Math.Max(td, plan.ArrivalUt - window);
+        var step = (plan.ArrivalUt + window - from) / QuickScanSamples;
+        (double Distance, StateVector Craft, StateVector Target) At(double time)
+        {
+            var a = TwoBody.StateFromElements(mu, after, time);
+            var b = TwoBody.StateFromElements(mu, target, time);
+            return ((a.Position - b.Position).Magnitude, a, b);
+        }
+        var previous = from;
+        for (var s = 0; s <= QuickScanSamples; s++)
+        {
+            var time = from + step * s;
+            if (At(time).Distance > targetSoi)
+            {
+                previous = time;
+                continue;
+            }
+            if (s == 0)
+                return null;
+            double lo = previous, hi = time;
+            for (var i = 0; i < 40; i++)
+            {
+                var mid = 0.5 * (lo + hi);
+                if (At(mid).Distance > targetSoi)
+                    lo = mid;
+                else
+                    hi = mid;
+            }
+            var entry = At(hi);
+            var r = entry.Craft.Position - entry.Target.Position;
+            var v = entry.Craft.Velocity - entry.Target.Velocity;
+            var h = Vec3.Cross(r, v).Magnitude;
+            var energy = 0.5 * v.Magnitude * v.Magnitude - targetMu / r.Magnitude;
+            var e = System.Math.Sqrt(System.Math.Max(0.0, 1.0 + 2.0 * energy * h * h / (targetMu * targetMu)));
+            return h * h / targetMu / (1.0 + e);
+        }
+        return null;
+    }
 
     private const int FlightSteps = 120;
 
@@ -231,7 +325,9 @@ public static class OrbitOverlapTransfer
             }
         }
         var arrivalRadius = TwoBody.StateFromElements(mu, target, bestTd + bestTof).Position.Magnitude;
-        result = new Result(node, best, bestTd + bestTof, miss, state.Position.Magnitude, arrivalRadius, afterElements.SemiMajorAxis);
+        result = new Result(node, best, bestTd + bestTof, miss, state.Position.Magnitude, arrivalRadius, afterElements.SemiMajorAxis, pick.Rev, pick.Upper);
+        if (TryAimedNode(mu, craft, target, result, 0.0, out _, out _, out var arrivalSpeed))
+            result = result with { ArrivalSpeed = arrivalSpeed };
         return true;
     }
 }

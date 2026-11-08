@@ -409,7 +409,9 @@ public class InnerPlanetTransferTests
             var miss = ArrivalDistance(all, plan.Value, chaser, inner.Id);
             _output.WriteLine($"anomaly +{anomalyOffset} incl {craftInclinationRadians} asap {asap}: node +{node.UniversalTime / 86400.0:F1} d, dv {dv:F0} m/s, arrival +{plan.Value.Node2.UniversalTime / 86400.0:F1} d, miss at arrival {miss:F0} m (sphere {inner.SphereOfInfluenceRadius:F0}), {ms:F0} ms");
             Assert.True(dv < 1000.0, $"dv {dv:F0} m/s");
-            Assert.True(miss < inner.SphereOfInfluenceRadius, $"miss {miss:F0} m");
+            // Plan 1590: the aim is off the centre by the offset that gives a safe periapsis, and a slow arrival's encounter is not at the planned arrival time, so the distance then can be larger than the
+            // sphere (23.7 Mm of 9.6 Mm for the third case): what has to hold is the drawn encounter.
+            Assert.True(miss < inner.SphereOfInfluenceRadius || EncounterPatch(all, plan.Value, chaser, inner.Id) is not null, $"miss {miss:F0} m and no encounter drawn");
         }
     }
 

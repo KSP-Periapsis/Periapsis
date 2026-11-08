@@ -32,7 +32,7 @@ public static class CheapestTransfer
     public const double AsapCostFactor = 1.35;
 
     /// <summary>The result: the departure node, its cost and the planned arrival.</summary>
-    public readonly record struct Result(ManoeuvreNode Node, double DeltaV, double ArrivalUt, double MissMetres, double VInfinity);
+    public readonly record struct Result(ManoeuvreNode Node, double DeltaV, double ArrivalUt, double MissMetres, double VInfinity, double HelioDepartureUt = 0.0, double ArrivalSpeed = 0.0);
 
     /// <summary>Diagnostics of the last search: the cheapest cost of each departure row of the grid (m/s), the time of the first row and the spacing (s).</summary>
     public static double[] LastRowCosts { get; private set; } = [];
@@ -323,6 +323,35 @@ public static class CheapestTransfer
         }
         if (chosenResult is not { } chosen)
             return false;
+        // Plan 1590: the path was aimed at the target's centre, and the target's pull bends it into the surface: aim off the centre, in the B-plane, until the periapsis the map draws is the wanted height.
+        if (chosen.MissMetres < good && chosen.HelioDepartureUt > 0.0)
+        {
+            var td = chosen.HelioDepartureUt;
+            var tof = chosen.ArrivalUt - td;
+            var tb = chosen.Node.UniversalTime;
+            var start = SafeEncounter.StartOffset(target, chosen.ArrivalSpeed);
+            var aimed = chosen;
+            Result lastShifted = chosen;
+            foreach (var side in new[] { 1.0, -1.0 })
+            {
+                if (SafeEncounter.TrySolve(
+                        off =>
+                        {
+                            if (!TryShoot(chaser, bodies, home, star, target, td, tof, tb, nowUt + 60.0, exit, ref shot, out var shifted, side * off))
+                                return null;
+                            lastShifted = shifted;
+                            return shifted.Node;
+                        },
+                        n => SafeEncounter.DrawnPeriapsis(chaser, bodies, n, target.Id),
+                        target, start, out var safeNode, out _))
+                {
+                    aimed = lastShifted with { Node = safeNode };
+                    break;
+                }
+            }
+            chosen = aimed;
+            Last = (cells, candidatesFlown, shot);
+        }
         result = chosen;
         return true;
     }
@@ -330,11 +359,14 @@ public static class CheapestTransfer
     /// <summary>Two transfers whose cost differs by less than this share count as equally cheap, and the earlier one is taken.</summary>
     public const double TieShare = 1.02;
 
+    /// <summary>Plan 1590: a shot aimed off the target's centre is corrected until the path passes this near the aim point at the planned arrival (m).</summary>
+    private const double AimToleranceMetres = 1500.0;
+
     /// <summary>
-    /// Polishes one cell: from the cell's excess velocity, fly the burn at <paramref name="tb"/> to the sphere's edge, ask Lambert for the velocity there that meets the target at the cell's arrival, and move
-    /// the excess velocity by the difference until the path meets the target's centre (a few rounds).
+    /// Polishes one cell: from the cell's excess velocity, fly the burn at <paramref name="tb0"/> to the sphere's edge, ask Lambert for the velocity there that meets the target at the cell's arrival, and move
+    /// the excess velocity by the difference until the path meets the target's centre (a few rounds), or, with <paramref name="offsetMetres"/> (plan 1590), the point that far off the centre in the arrival's B-plane.
     /// </summary>
-    private static bool TryShoot(RailsVessel chaser, IReadOnlyList<BodyRecord> bodies, BodyRecord home, BodyRecord star, BodyRecord target, double td, double tof, double tb0, double earliestBurn, double exit, ref int shot, out Result result)
+    private static bool TryShoot(RailsVessel chaser, IReadOnlyList<BodyRecord> bodies, BodyRecord home, BodyRecord star, BodyRecord target, double td, double tof, double tb0, double earliestBurn, double exit, ref int shot, out Result result, double offsetMetres = 0.0)
     {
         result = default;
         var mu = home.Mu;
@@ -344,8 +376,14 @@ public static class CheapestTransfer
         var arrivalUt = td + tof;
         var homeState = TwoBody.StateFromElements(starMu, homeEph.Elements, td);
         var h0 = Vec3.Cross(homeState.Position, homeState.Velocity).Normalized;
-        var first = TwoBody.StateFromElements(starMu, targetEph.Elements, arrivalUt).Position;
-        if (!Lambert.TrySolve(starMu, homeState.Position, first, tof, h0, out var v1, out _))
+        var targetAtArrival = TwoBody.StateFromElements(starMu, targetEph.Elements, arrivalUt);
+        var first = targetAtArrival.Position;
+        if (!Lambert.TrySolve(starMu, homeState.Position, first, tof, h0, out var v1, out var vArrive))
+            return false;
+        var arrivalSpeed = (vArrive - targetAtArrival.Velocity).Magnitude;
+        // Plan 1590: the aim point is moved off the target's centre in the B-plane of the arrival.
+        var shift = offsetMetres != 0.0 ? SafeEncounter.OffsetDirection(first, vArrive - targetAtArrival.Velocity) * offsetMetres : Vec3.Zero;
+        if (offsetMetres != 0.0 && !Lambert.TrySolve(starMu, homeState.Position, first + shift, tof, h0, out v1, out _))
             return false;
         var vinf = v1 - homeState.Velocity;
         var tb = tb0;
@@ -383,13 +421,14 @@ public static class CheapestTransfer
                 var (_, helio) = SphereOfInfluence.TransitionToBody(star, inertial, pos2[star.Id], vel2[star.Id], tOut);
                 var miss = InterplanetaryAim.ClosestApproach(starMu, helio, targetEph.Elements, tOut);
                 var node = new ManoeuvreNode(tb, dp, dn, dr);
-                last = new Result(node, burn.Magnitude, arrivalUt, miss, vinf.Magnitude);
+                last = new Result(node, burn.Magnitude, arrivalUt, miss, vinf.Magnitude, td, arrivalSpeed);
                 Trace.Add($"tb +{tb - chaser.UniversalTime:F0} round {round}: burn {burn.Magnitude:F0}, miss {miss:F0}");
-                if (miss < 0.5 * good)
+                var aim = targetAtArrival.Position + shift;
+                // An aim off the centre has to be met closely (the periapsis follows it); the centre aim only has to reach the sphere's middle.
+                if (offsetMetres == 0.0 ? miss < 0.5 * good : (TwoBody.StateFromElements(starMu, helio, arrivalUt).Position - aim).Magnitude < AimToleranceMetres)
                     return Finish(last.Value, out result);
 
                 var state = TwoBody.StateFromElements(starMu, helio, tOut);
-                var aim = TwoBody.StateFromElements(starMu, targetEph.Elements, arrivalUt).Position;
                 var normal = Vec3.Cross(state.Position, state.Velocity).Normalized;
                 if (arrivalUt - tOut <= 3600.0 || !Lambert.TrySolve(starMu, state.Position, aim, arrivalUt - tOut, normal, out var vNeeded, out _))
                     return Finish(last.Value, out result);

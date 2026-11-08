@@ -547,6 +547,20 @@ public sealed partial class MapCheck
             section["nodeUt"] = _session.ManoeuvrePlan.Nodes[0].UniversalTime;
             if (!System.Linq.Enumerable.Any(segments[0].Patches, p => p.BodyId == _targetId))
                 Fail($"{tag}: the sim path after the node has no patch about the target");
+            // Plan 1590: the drawn encounter's periapsis is above the target's surface, in the band round the wanted height, and the planner's own number is it.
+            foreach (var p in segments[0].Patches)
+            {
+                if (p.BodyId != _targetId || !PatchGeometry.TryPeriapsis(target.Mu, p, out var drawnPe, out _, out _))
+                    continue;
+                var radius = target.EquatorialRadius ?? 0.0;
+                section["drawnPeriapsisMetres"] = drawnPe;
+                section["drawnPeriapsisAltitudeMetres"] = drawnPe - radius;
+                section["safeBandMetres"] = new[] { SafeEncounter.BandLowRadius(target), SafeEncounter.BandHighRadius(target) };
+                if (!SafeEncounter.InBand(target, drawnPe))
+                    Fail($"{tag}: the drawn periapsis {drawnPe:F0} m (altitude {drawnPe - radius:F0} m) is outside the safe band {SafeEncounter.BandLowRadius(target):F0} to {SafeEncounter.BandHighRadius(target):F0} m");
+                if (_session.LastHohmannPlan?.PredictedClosestApproachMetres is double planned && System.Math.Abs(planned - drawnPe) > 0.02 * drawnPe)
+                    Fail($"{tag}: the planner says {planned:F0} m, the drawn patch has {drawnPe:F0} m");
+            }
         }
         _report["planetEncounter-" + tag] = section;
         if (targetLines == 0) Fail($"{tag}: no planned line about the target planet");

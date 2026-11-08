@@ -235,11 +235,45 @@ public static class HohmannPlanner
                 if (!OrbitOverlapTransfer.TryPlan(centerMu, chaserElementsAboutCenter, targetElementsAboutCenter, chaser.UniversalTime, MinimumDepartureLeadSeconds, soi, 0.0, out var overlap, asap)
                     || !(overlap.MissMetres < 0.5 * System.Math.Max(soi, 1.0)))
                     return false;
+                // Plan 1590: the Lambert path aims at a point off the centre by a fixed share of the sphere, which the target's pull bends to wherever it likes (the drawn encounter of such a plan was an impact
+                // with a planned "closest approach" of 963 km): the aim offset is solved until the periapsis the map draws is the wanted height above the surface.
+                double? overlapPe = null;
+                var tgt = targetBody.Value;
+                var startOffset = SafeEncounter.StartOffset(tgt, overlap.ArrivalSpeed);
+                var solved = false;
+                var planned = overlap;
+                // The radially outward side first; a slow arrival (the target's pull bends the path a lot) can have its periapsis fall as the offset grows on one side, then the other side is solved.
+                // Each side is solved on the direct patched-conic construction round the arrival (cheap), then the map's own path (several turns of search, tens of ms) finishes from there.
+                foreach (var side in new[] { 1.0, -1.0 })
+                {
+                    var offset = 0.0;
+                    ManoeuvreNode? NodeAt(double off)
+                    {
+                        offset = off;
+                        return OrbitOverlapTransfer.TryAimedNode(centerMu, chaserElementsAboutCenter, targetElementsAboutCenter, planned, side * off, out var aimedNode, out _, out _) ? aimedNode : null;
+                    }
+                    if (!SafeEncounter.TrySolve(
+                            NodeAt,
+                            _ => OrbitOverlapTransfer.QuickPeriapsis(centerMu, chaserElementsAboutCenter, targetElementsAboutCenter, tgt.Mu, soi, planned, side * offset),
+                            tgt, startOffset, out var quickNode, out _, maxEvaluations: 30))
+                        continue;
+                    var quickOffset = offset;
+                    if (SafeEncounter.TrySolve(NodeAt, n => SafeEncounter.DrawnPeriapsis(chaser, bodies, n, targetBodyId), tgt, quickOffset, out var safeNode, out var safePe, maxEvaluations: 8))
+                    {
+                        overlap = planned with { Node = safeNode };
+                        overlapPe = safePe;
+                        solved = true;
+                        break;
+                    }
+                    overlap = planned with { Node = quickNode };
+                }
+                if (!solved)
+                    overlapPe = SafeEncounter.DrawnPeriapsis(chaser, bodies, overlap.Node, targetBodyId);
                 var overlapTransfer = new HohmannTransferResult(
                     overlap.Node.DeltaVPrograde, 0.0, overlap.TransferSemiMajorAxis, overlap.ArrivalUt - overlap.Node.UniversalTime, overlap.DepartureRadius, overlap.ArrivalRadius, centerMu);
                 var overlapArrive = new ManoeuvreNode(overlap.ArrivalUt, 0.0, DeltaVNormal: 0, DeltaVRadial: 0);
                 overlapPlan = new HohmannPlanToBodyResult(
-                    overlap.Node, overlapArrive, overlapTransfer, overlap.Node.UniversalTime - chaser.UniversalTime, targetBodyId, relativeInclination, overlap.MissMetres);
+                    overlap.Node, overlapArrive, overlapTransfer, overlap.Node.UniversalTime - chaser.UniversalTime, targetBodyId, relativeInclination, overlapPe);
                 return true;
             }
             var nearChaserOrbit = targetElementsAboutCenter.SemiMajorAxis > 0.75 * TwoBody.PeriapsisRadius(chaserElementsAboutCenter.SemiMajorAxis, chaserElementsAboutCenter.Eccentricity)
@@ -421,23 +455,7 @@ public static class HohmannPlanner
     /// <summary>The closest approach (periapsis radius, m from its centre) the path after <paramref name="node"/> has inside <paramref name="targetBodyId"/>'s sphere, or null when it does not enter it.</summary>
     private static double? PredictedPeriapsis(RailsVessel chaser, IReadOnlyList<BodyRecord> bodies, ManoeuvreNode node, int targetBodyId)
     {
-        try
-        {
-            var (pos, vel) = BodyPropagator.ComputeAll(bodies, node.UniversalTime);
-            var atBurn = new RailsVessel(chaser.DominantBodyId, chaser.Elements, node.UniversalTime);
-            var after = RailsPropagator.ApplyImpulsiveDeltaVLocal(atBurn, bodies, pos, node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial, vel);
-            var radius = FindBody(bodies, chaser.DominantBodyId).EquatorialRadius ?? 0.0;
-            var path = ForwardOrbitPath.Sample(after, bodies, pos, vel, node.UniversalTime, 1024, radius);
-            foreach (var patch in path.Patches)
-            {
-                if (patch.BodyId == targetBodyId)
-                    return PatchGeometry.TryPeriapsis(FindBody(bodies, patch.BodyId).Mu, patch, out var r, out _, out _) ? r : null;
-            }
-        }
-        catch (ArgumentException)
-        {
-        }
-        return null;
+        return SafeEncounter.DrawnPeriapsis(chaser, bodies, node, targetBodyId, 1024);
     }
 
     /// <summary>The <see cref="HohmannPlanToBodyResult.TargetBodyId"/> of a plan to a vessel's orbit (plan 870): no body.</summary>
