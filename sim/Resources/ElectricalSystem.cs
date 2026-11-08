@@ -464,6 +464,9 @@ public static class ElectricalSystem
     /// <param name="servoDrawRate">
     /// Plan 432: EC per second drawn by the robotic servos that moved this step (hinges, pistons, rotation servos), from <c>ServoMotion.ElectricChargeRate</c>. Constant draw, zero while clamp-held.
     /// </param>
+    /// <param name="shadedPanels">
+    /// Plan 1577: panels whose ray to the sun meets another part (<see cref="SolarPanelShade"/>), by part instance id; they make nothing. Null: none.
+    /// </param>
     /// <returns>Step result with new inventory, state, depletion flag, generation/draw totals.</returns>
     public static EcStepResult StepPool(
         EcPoolSnapshot snapshot,
@@ -485,7 +488,8 @@ public static class ElectricalSystem
         double converterGenerationRate = 0.0,
         double hibernationSavingRate = 0.0,
         double converterDrawRate = 0.0,
-        double servoDrawRate = 0.0)
+        double servoDrawRate = 0.0,
+        IReadOnlyDictionary<string, string>? shadedPanels = null)
     {
         if (snapshot is null)
             throw new ArgumentNullException(nameof(snapshot));
@@ -554,6 +558,10 @@ public static class ElectricalSystem
                     gen.PartInstanceId, gen.TrackingAxisBodyFrame, normalBodyFrame, sunDirectionBodyFrame, deltaTime);
                 normalBodyFrame = Quat.FromAxisAngle(gen.TrackingAxisBodyFrame, angle).Rotate(normalBodyFrame);
             }
+
+            // Plan 1577: another part of the craft is in the way of the sun: the panel turns toward it (above) but makes nothing.
+            if (shadedPanels is { Count: > 0 } && shadedPanels.ContainsKey(gen.PartInstanceId))
+                continue;
 
             // Cosine attenuation: cos(normal, sun), clamped to [0, 1]. Plan 1397: a curved panel gives the mean of that over its transforms.
             double cos;

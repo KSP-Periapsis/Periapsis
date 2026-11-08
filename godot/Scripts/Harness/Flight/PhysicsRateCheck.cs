@@ -239,6 +239,16 @@ public sealed class PhysicsRateCheck
 
     private double _lastSpeed;
 
+    /// <summary>Plan 1577: the part-window sun readout of each solar panel of the primary vessel.</summary>
+    private IEnumerable<SolarPanelExposure> PanelExposures()
+    {
+        if (_session.EcSnapshot is not { } snapshot)
+            yield break;
+        foreach (var gen in snapshot.VariableGenerators)
+            if (_session.GetSolarPanelExposure(DemoFreePlaySession.PrimaryVesselIndex, gen.PartInstanceId) is { } e)
+                yield return e;
+    }
+
     private static double? Rounded(double value, int digits) => double.IsNaN(value) || double.IsInfinity(value) ? null : Math.Round(value, digits);
 
     private object? RunwayReport() => _script != "runway" ? null : new
@@ -300,6 +310,14 @@ public sealed class PhysicsRateCheck
                 chainMisses = _session.ChainCache.Misses,
                 landingAidsComputes = _session.LandingAidsComputes,
             },
+            // Plan 1577: the solar panels the craft's own parts shade, and how many times their rays were cast (the cost is the profile scope ec.panel-shade).
+            solarPanels = _session.EcSnapshot?.VariableGenerators.Count ?? 0,
+            shadedPanels = _session.ShadedPanels.Count,
+            shadedPanelBlockers = _session.ShadedPanels.Select(p => p.Key + " <- " + p.Value).ToArray(),
+            panelsBlockedFacingSun = PanelExposures().Count(e => e.BlockedBy is not null),
+            panelsMakingPower = PanelExposures().Count(e => e.Fraction > 0.0),
+            panelShadeMeasurements = _session.PanelShadeMeasurements,
+            panelOutputEcPerSecond = Math.Round(_session.LastEcGenerationRate, 3),
             profileMsPerFrame = PerfLog.Profiling ? PerfLog.ProfileReport() : null,
             profileTotalMs = PerfLog.Profiling ? PerfLog.ProfileReportCumulative() : null,
         };

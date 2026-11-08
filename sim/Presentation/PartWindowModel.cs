@@ -228,7 +228,15 @@ public sealed partial class PartWindowModel
         if (e.Retracted) return "Sun: 0% (retracted)";
         if (e.OccluderBodyId.HasValue) return "Sun: eclipsed by " + BodyRoleNames.Of(e.OccluderBodyId.Value);
         if (e.FacingAway) return "Sun: 0% (facing away)";
+        if (e.BlockedBy is not null) return BlockedByText(e.BlockedBy);
         return string.Format(CultureInfo.InvariantCulture, "Sun: {0:0}%, {1:0.00} EC/s", e.Fraction * 100.0, e.EcPerSecond);
+    }
+
+    /// <summary>Plan 1577: "Blocked by Mk1 Pod", the install's own text (<c>#autoLOC_234994</c>, "Blocked by &lt;&lt;1&gt;&gt;") when its dictionary is loaded.</summary>
+    public static string BlockedByText(string partTitle)
+    {
+        var template = Periapsis.Data.Localization.LocalizationDictionary.GuiText("#autoLOC_234994") ?? "Blocked by <<1>>";
+        return Periapsis.Data.Localization.LocalizationDictionary.Format(template, partTitle);
     }
 
     /// <summary>Plan 394: "Command: draws 0.05 EC/s (hibernating)" or "RTG: makes 0.75 EC/s".</summary>

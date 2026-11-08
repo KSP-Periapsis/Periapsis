@@ -10159,6 +10159,23 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     private static readonly IReadOnlyDictionary<string, Data.Parts.ReactionWheelEcEntry> EmptyReactionWheelEcDict =
         new Dictionary<string, Data.Parts.ReactionWheelEcEntry>(StringComparer.Ordinal);
 
+    /// <summary>Plan 1577: the shade of the primary vessel's panels, re-cast a few times a second (<see cref="SolarPanelShadeCache"/>).</summary>
+    private readonly SolarPanelShadeCache _panelShade = new();
+
+    /// <summary>Plan 1577: the primary vessel's panels that another part of the craft shades (panel instance id to the part in the way), as of the last electrical step.</summary>
+    public IReadOnlyDictionary<string, string> ShadedPanels => _panelShade.Blocked;
+
+    /// <summary>How many times the primary vessel's panel rays were cast (plan 1577; harness cost readout).</summary>
+    public int PanelShadeMeasurements => _panelShade.Measurements;
+
+    private IReadOnlyDictionary<string, string> UpdatePanelShade(Periapsis.Sim.World.WorldVessel entry, Vec3 sunDir, double deltaTime)
+    {
+        using var scope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ec.panel-shade");
+        return entry.AssemblyParts is { } parts && _ecSnapshot is { } snapshot
+            ? _panelShade.Update(parts, snapshot.VariableGenerators, sunDir, deltaTime, _partExtentsByPartName, _launchClampPartNames)
+            : SolarPanelShade.None;
+    }
+
     private ResourceInventory StepElectrical(ResourceInventory inventory, double deltaTime)
     {
         var entry = World.Vessels[PrimaryVesselIndex];
@@ -10209,9 +10226,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         inv = converters.Inventory;
 
         // Step the pool.
+        var shaded = UpdatePanelShade(entry, sunDir, deltaTime);
         var result = ElectricalSystem.StepPool(
             _ecSnapshot, inv, sunDir, tracking, deltaTime,
             World, vesselPosition, sunBodyId, entry.DeployStates, WheelDemandFraction(),
+            shadedPanels: shaded,
             engineThrustFractions: EngineThrustFractions(entry),
             driveDemandFraction: DriveDemandFraction(),
             drawSuspended: IsClampHeld,
@@ -10324,6 +10343,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             result = ElectricalSystem.StepPool(
                 _ecSnapshot, inv, stepSunDir, tracking, subDt,
                 World, stepPosition, sunBodyId, entry.DeployStates, WheelDemandFraction(),
+                shadedPanels: UpdatePanelShade(entry, stepSunDir, subDt),
                 shadowFactorOverride: shareOverride,
                 distanceScaleOverride: scaleOverride,
                 drawSuspended: IsClampHeld,
@@ -10401,10 +10421,34 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var fraction = retracted ? 0.0
                 : ElectricalSystem.PanelSunFraction(normal, LastEcSunDirectionBody, LastEcDistanceScale, occluded) * LastEcSunShare;
             var facingAway = !retracted && !occluded && Vec3.Dot(normal, LastEcSunDirectionBody) <= ElectricalSystem.Epsilon;
+            // Plan 1577: another part of the craft is in the way (the panel faces the sun but a ray to it meets that part): no output, and the window names the part.
+            string? blockedBy = null;
+            if (!retracted && !occluded && !facingAway && _panelShade.Blocked.TryGetValue(partInstanceId, out var blockerId))
+            {
+                blockedBy = BlockerTitle(entry, blockerId);
+                fraction = 0.0;
+            }
             // Plan 245: what the panel makes now, the same product the EC step uses (chargeRate x sun fraction).
-            return new SolarPanelExposure(fraction, retracted, LastEcOccluderBodyId, facingAway, gen.ChargeRate * fraction);
+            return new SolarPanelExposure(fraction, retracted, LastEcOccluderBodyId, facingAway, gen.ChargeRate * fraction, blockedBy);
         }
         return null;
+    }
+
+    /// <summary>Plan 1577: the title of the part that shades a panel (its catalogue title, else its name); an empty text when the part is gone.</summary>
+    private string BlockerTitle(Periapsis.Sim.World.WorldVessel entry, string blockerPartId)
+    {
+        if (entry.AssemblyParts is not { } parts)
+            return string.Empty;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (!string.Equals(parts[i].PartInstanceId, blockerPartId, StringComparison.Ordinal))
+                continue;
+            var name = parts[i].PartName ?? string.Empty;
+            return _partCatalogueByName is not null && _partCatalogueByName.TryGetValue(name, out var def)
+                ? PartNameResolver.ResolveDisplayName(def, Localization)
+                : name;
+        }
+        return string.Empty;
     }
 
     /// <summary>
@@ -10529,6 +10573,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var remaining = toUt - fromUt;
         var currentUt = fromUt;
         var lastDepleted = false;
+        IReadOnlyDictionary<string, string> catchUpShade = SolarPanelShade.None;
+        var catchUpShadeSun = Vec3.Zero;
+        var catchUpShadeDone = false;
 
         while (remaining > 1e-9)
         {
@@ -10544,6 +10591,14 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
             // Sun direction in body frame.
             var sunDir = ElectricalSystem.ComputeSunDirectionBodyFrame(World, vesselPos, attitude, sunBodyId);
+
+            // Plan 1577: part shade, cast again only when the sun has moved on the craft by about 2 degrees.
+            if (!catchUpShadeDone || Vec3.Dot(catchUpShadeSun, sunDir) < System.Math.Cos(0.035))
+            {
+                catchUpShade = SolarPanelShade.Compute(entry.AssemblyParts, snapshot.VariableGenerators, sunDir, _partExtentsByPartName, _launchClampPartNames);
+                catchUpShadeSun = sunDir;
+                catchUpShadeDone = true;
+            }
 
             // Shadow and distance from body positions at sub-step UT (override StepPool's world-based computation).
             var sunShare = SunExposure.At(bodyPositions, World.Bodies, vesselPos, sunBodyId);
@@ -10563,7 +10618,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 lightDrawRate: LightDrawRate(entry),
                 hibernationSavingRate: HibernationSavingRate(entry),
                 converterGenerationRate: converters.EcRate,
-            converterDrawRate: converters.EcDrawRate);
+            converterDrawRate: converters.EcDrawRate,
+                shadedPanels: catchUpShade);
 
             currentInventory = result.Inventory;
             lastDepleted = result.Depleted;
@@ -11820,4 +11876,4 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 /// or turned away from the sun.
 /// </summary>
 public readonly record struct SolarPanelExposure(double Fraction, bool Retracted, int? OccluderBodyId, bool FacingAway,
-    double EcPerSecond = 0.0);
+    double EcPerSecond = 0.0, string? BlockedBy = null);
