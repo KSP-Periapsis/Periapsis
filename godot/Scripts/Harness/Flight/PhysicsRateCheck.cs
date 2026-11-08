@@ -107,6 +107,35 @@ public sealed class PhysicsRateCheck
         return $"star orbit a={rails.Elements.SemiMajorAxis:E3}, target {target.Name} ({target.Id}), {how}";
     }
 
+    /// <summary>
+    /// Plan 1578: the craft on the star's orbit (no node) with <paramref name="relays"/> more craft on circular orbits of the home body, a quarter of a turn apart (copies of the primary's
+    /// record: its parts, so its antennas), and the network switched on. Returns a line saying what was set up.
+    /// </summary>
+    public static string PlaceOnStarOrbitWithRelays(DemoFreePlaySession session, int relays)
+    {
+        var world = session.World;
+        var star = world.Bodies.First(b => b.ParentId is null);
+        var home = world.Bodies.First(b => b.Id == session.PadBodyId);
+        var homeElements = home.Ephemeris!.Value.Elements;
+        var ut = session.UniversalTime;
+        var behind = 1.2 * home.SphereOfInfluenceRadius / homeElements.SemiMajorAxis;
+        var el = new Periapsis.Sim.Orbit.OrbitalElements(homeElements.SemiMajorAxis * 1.0005, 0.001, homeElements.Inclination, homeElements.ArgumentOfPeriapsis,
+            homeElements.LongitudeOfAscendingNode, homeElements.MeanAnomaly - behind, homeElements.Epoch, star.Id);
+        var state = Periapsis.Sim.Orbit.TwoBody.StateFromElements(star.Mu, el, ut);
+        world.ReplaceVessel(DemoFreePlaySession.PrimaryVesselIndex,
+            new Periapsis.Sim.Vessel.RailsVessel(star.Id, Periapsis.Sim.Orbit.TwoBody.ElementsFromState(star.Mu, state, ut, star.Id), ut, "Solar"));
+        var template = world.Vessels[DemoFreePlaySession.PrimaryVesselIndex];
+        var radius = (home.EquatorialRadius ?? 600000.0) + 2.0e6;
+        for (var i = 0; i < relays; i++)
+        {
+            var relayElements = new Periapsis.Sim.Orbit.OrbitalElements(radius, 0.001, 0.3 * i, 0.0, 0.0, i * System.Math.PI / 2.0, ut, home.Id);
+            var relay = new Periapsis.Sim.Vessel.RailsVessel(home.Id, relayElements, ut, "Relay " + (i + 1));
+            world.AddVessel(template with { Vessel = relay, Pid = null, OnRails = true });
+        }
+        session.CommNetEnabled = true;
+        return $"star orbit with {relays} relays around {home.Name} at {radius:F0} m, network on, {world.Vessels.Count} vessels";
+    }
+
     /// <summary>The keys of this frame, from the script.</summary>
     public FlightKeyState Keys()
     {
@@ -119,6 +148,7 @@ public sealed class PhysicsRateCheck
                 break;
             case "idle":
             case "star-node":
+            case "star-warp":
                 break;
             case "runway":
                 // The launch keys, and the nose up from 150 m/s so that the plane leaves the runway.
@@ -318,6 +348,7 @@ public sealed class PhysicsRateCheck
             panelsMakingPower = PanelExposures().Count(e => e.Fraction > 0.0),
             panelShadeMeasurements = _session.PanelShadeMeasurements,
             panelOutputEcPerSecond = Math.Round(_session.LastEcGenerationRate, 3),
+            profileHitches = PerfLog.Profiling ? PerfLog.ProfileHitches() : null,
             profileMsPerFrame = PerfLog.Profiling ? PerfLog.ProfileReport() : null,
             profileTotalMs = PerfLog.Profiling ? PerfLog.ProfileReportCumulative() : null,
         };

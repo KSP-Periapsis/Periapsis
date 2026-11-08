@@ -18,6 +18,26 @@ public sealed partial class DemoFreePlaySession
     private readonly PoseBlend _poseBlend = new();
 
     /// <summary>
+    /// Plan 1578: the real seconds the head has played on rails warp through <see cref="StepFrame"/> (one step per frame, each 100s to 1000s of game seconds long), and whether the last
+    /// frame was one. Upkeep that works from game time alone (the unfocused craft's charge catch-up, the network solve) would run in every such frame; it gates on this clock instead
+    /// (<see cref="RailsUpkeepDue"/>), so it runs <see cref="RailsUpkeepRealSeconds"/> apart in real time. A step taken by hand (a test, <see cref="Step"/>) never advances it and is never gated.
+    /// </summary>
+    private double _railsRealClock;
+    private bool _railsFrameDriven;
+    private bool _inRailsStepFrame;
+    private double _lastEcCatchUpRealClock;
+    private double _lastCommNetRealClock;
+
+    /// <summary>The real time between two runs of per-game-time upkeep while a head plays rails warp (plan 1578): 10 Hz, imperceptible for a charge or a link state.</summary>
+    public const double RailsUpkeepRealSeconds = 0.1;
+
+    /// <summary>
+    /// True when upkeep last run at <paramref name="lastRealClock"/> (a value of <see cref="_railsRealClock"/>) is due again: always, unless a head is playing rails warp and less than
+    /// <see cref="RailsUpkeepRealSeconds"/> of its real time has passed since.
+    /// </summary>
+    private bool RailsUpkeepDue(double lastRealClock) => !_railsFrameDriven || _railsRealClock - lastRealClock >= RailsUpkeepRealSeconds;
+
+    /// <summary>
     /// Plan 1485: keep the state before the last tick so <see cref="CaptureFrame"/> can draw between two ticks (<see cref="RenderBlendAlpha"/>). Off by default: a harness frame
     /// is one tick and a test steps by hand, so neither pays for it. The player's flight turns it on.
     /// </summary>
@@ -117,6 +137,7 @@ public sealed partial class DemoFreePlaySession
         _physicsClock.SetTickSeconds(1.0 / _rateGovernor.CurrentHz);
         ResetRateTracking();
         _clockInPhysics = false;
+        _railsFrameDriven = false;
         _renderBlendAlpha = null;
         _poseBlend.Invalidate();
         _smoothedRan = 0.0;
@@ -143,13 +164,24 @@ public sealed partial class DemoFreePlaySession
                 _clockInPhysics = false;
             }
             _renderBlendAlpha = null;
+            _railsFrameDriven = true;
+            _railsRealClock += realDeltaSeconds;
             PhysicsTicksLastFrame = 1;
             PhysicsTicksTotal++;
             NoteRate(warpRate, realDeltaSeconds, realDeltaSeconds * warpRate);
-            Step(realDeltaSeconds * warpRate, warpRate);
+            _inRailsStepFrame = true;
+            try
+            {
+                Step(realDeltaSeconds * warpRate, warpRate);
+            }
+            finally
+            {
+                _inRailsStepFrame = false;
+            }
             return 1;
         }
 
+        _railsFrameDriven = false;
         if (!_clockInPhysics)
         {
             _physicsClock.Reset();

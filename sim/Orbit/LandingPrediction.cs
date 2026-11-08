@@ -69,12 +69,15 @@ public static class LandingPrediction
         var current = Find(bodies, vessel.DominantBodyId);
         if (current is null)
             return null;
+        var lapP = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         var path = ForwardOrbitPath.Sample(vessel, bodies, positionsNow, velocitiesNow, startUt, PathSamples, 0.0);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("lp.sample", ref lapP);
         if (path.Current.Count < 2)
             return null;
         var firstEnd = System.Math.Min(endUt, path.Current[path.Current.Count - 1].Ut);
         if (FindImpact(current.Value, vessel.Elements, startUt, firstEnd, sampler) is { } onCurrent)
             return onCurrent;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("lp.impact-current", ref lapP);
 
         // Each patch after the first body (plan 384's chain: the encounter, then what follows it), from its entry to where it leaves again, or round once when it is captured.
         foreach (var patch in path.Patches)

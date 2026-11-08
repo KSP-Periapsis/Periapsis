@@ -33,7 +33,7 @@ public sealed class OrbitLineNodes
         public OrbitLineKind Kind;
         public int OwnerId;
         // Plan 334: what the ribbon was last built from; a line whose inputs are all the same needs no new mesh (a still camera, a vessel on rails seen from the same place).
-        public double[] Signature = new double[16];
+        public double[] Signature = new double[SignatureLength];
         public bool HaveSignature;
     }
 
@@ -154,18 +154,48 @@ public sealed class OrbitLineNodes
         var a = line.Points[0];
         var m = line.Points[count / 2];
         var z = line.Points[count - 1];
-        Span<double> now = stackalloc double[16];
+        Span<double> now = stackalloc double[SignatureLength];
         now[0] = camPos.X; now[1] = camPos.Y; now[2] = camPos.Z; now[3] = tanHalf; now[4] = viewportHeight; now[5] = scale; now[6] = count; now[7] = WidthOf(line);
-        now[8] = a.X; now[9] = a.Y; now[10] = a.Z; now[11] = m.X; now[12] = m.Y; now[13] = m.Z; now[14] = z.X + z.Y + z.Z; now[15] = line.Closed ? 1 : 0;
+        now[8] = a.X; now[9] = a.Y; now[10] = a.Z; now[11] = m.X; now[12] = m.Y; now[13] = m.Z; now[14] = z.X; now[15] = line.Closed ? 1 : 0; now[16] = z.Y; now[17] = z.Z;
         var same = entry.HaveSignature && entry.PointCount > 0;
-        for (var i = 0; i < 16 && same; i++)
+        // The camera, the size, the width, the point count and closedness must be the same to the bit.
+        for (var i = 0; i < 8 && same; i++)
             same = BitConverter.DoubleToInt64Bits(entry.Signature[i]) == BitConverter.DoubleToInt64Bits(now[i]);
+        same = same && entry.Signature[15] == now[15];
+        // Plan 1578: the three sample points may have moved by less than a fraction of a pixel (where they are drawn, from this camera). A line seen from a focus that moves
+        // (rails warp: 100s of game seconds a frame, so every line shifted by a hair in every frame and every ribbon was rebuilt, 2 ms for a handful of lines) is rebuilt when it
+        // has moved a visible amount; the comparison is against the last build, so the error never builds up past the bound.
+        if (same)
+        {
+            var perPixel = 2.0 * tanHalf / System.Math.Max(viewportHeight, 1.0);
+            same = PointStill(entry.Signature, now, 8, 9, 10, camPos, scale, perPixel)
+                && PointStill(entry.Signature, now, 11, 12, 13, camPos, scale, perPixel)
+                && PointStill(entry.Signature, now, 14, 16, 17, camPos, scale, perPixel);
+        }
         if (same)
             return true;
-        for (var i = 0; i < 16; i++)
+        for (var i = 0; i < SignatureLength; i++)
             entry.Signature[i] = now[i];
         entry.HaveSignature = true;
         return false;
+    }
+
+    /// <summary>Plan 1578: the number of values in a ribbon's signature (see <see cref="Unchanged"/>).</summary>
+    private const int SignatureLength = 18;
+
+    /// <summary>Plan 1578: how far (pixels, as drawn from the camera) a line's sample point may move before its ribbon is built again.</summary>
+    public const double StillPixels = 0.2;
+
+    /// <summary>True when the point held at the three indices of <paramref name="before"/> and of <paramref name="now"/> (sim metres) draws less than <see cref="StillPixels"/> apart.</summary>
+    private static bool PointStill(double[] before, ReadOnlySpan<double> now, int ix, int iy, int iz, Vector3 camPos, double scale, double perPixel)
+    {
+        double dx = (now[ix] - before[ix]) * scale, dy = (now[iz] - before[iz]) * scale, dz = (now[iy] - before[iy]) * scale; // sim (x, y, z) to Godot (x, z, -y): lengths only
+        var moved = System.Math.Sqrt(dx * dx + dy * dy + dz * dz);
+        if (moved <= 0.0)
+            return true;
+        double px = now[ix] * scale - camPos.X, py = now[iz] * scale - camPos.Y, pz = -now[iy] * scale - camPos.Z;
+        var distance = System.Math.Sqrt(px * px + py * py + pz * pz);
+        return moved < StillPixels * perPixel * distance;
     }
 
     private Entry Create(OrbitLine line)

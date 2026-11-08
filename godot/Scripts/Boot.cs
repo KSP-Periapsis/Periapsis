@@ -1096,6 +1096,21 @@ public partial class Boot : Node3D
                     _map.Toggle();
             };
         }
+        if (_rateCheck is not null && ReadArg(args, "-rate-script") == "star-warp")
+        {
+            // Plan 1578: the craft on the star's orbit, relay craft around the home body, rails warp at -rate-warp (default 10000), the map open when -rate-map is 1.
+            var relays = int.TryParse(ReadArg(args, "-rate-relays"), out var relayCount) ? relayCount : 4;
+            var warpRate = double.TryParse(ReadArg(args, "-rate-warp"), NumberStyles.Float, CultureInfo.InvariantCulture, out var wr) ? wr : 10000.0;
+            var openMap = ReadArg(args, "-rate-map") == "1";
+            _rateCheck.Setup = () =>
+            {
+                Log("[Periapsis.Godot] star-warp: " + PhysicsRateCheck.PlaceOnStarOrbitWithRelays(_session, relays));
+                _input.RequestWarp(warpRate);
+                Log("[Periapsis.Godot] star-warp: warp in force " + _input.Warp.ToString(CultureInfo.InvariantCulture));
+                if (openMap && _map is { Active: false })
+                    _map.Toggle();
+            };
+        }
         if (Request?.StartMessage is { } startMessage)
             _hud.Messages?.Show(startMessage);
         if (harnessScenario is Harness.GimbalScenario or Harness.WheelsScenario or Harness.PadIdleScenario)

@@ -98,8 +98,10 @@ public sealed partial class DemoFreePlaySession
     {
         var ut = UniversalTime;
         var count = World.Vessels.Count;
-        if (_commNetSolution is not null && count == _commNetVesselCount && ut >= _commNetUt && ut - _commNetUt < CommNetUpdateSeconds)
+        // Plan 1578: on rails warp a head's every frame is a new solve (the jump is over a second); one every 0.1 s of real time keeps the links as current as a person can follow.
+        if (_commNetSolution is not null && count == _commNetVesselCount && ut >= _commNetUt && (ut - _commNetUt < CommNetUpdateSeconds || !RailsUpkeepDue(_lastCommNetRealClock)))
             return;
+        _lastCommNetRealClock = _railsRealClock;
         var rewound = ut < _commNetUt;
         if (rewound)
         {

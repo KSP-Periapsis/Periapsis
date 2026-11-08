@@ -759,7 +759,9 @@ public sealed class World
         // craft flew through it unnoticed. The jump is cut at the first crossing any vessel makes (found analytically, as the map's predicted path does), the clock stops there, and the rest follows.
         if (!searched && deltaTime > maxStep && _hasBodyEphemerides)
         {
+            var lapSoi = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
             var cut = EarliestSoiEntry(targetUt, skip);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rails.soi-search", ref lapSoi);
             if (cut < targetUt - 0.5 && cut > UniversalTime + 0.5)
             {
                 AdvanceRailsCore(cut - UniversalTime, maxStep, skip, searched: true);
@@ -815,6 +817,29 @@ public sealed class World
         UniversalTime = targetUt;
     }
 
+    /// <summary>Plan 1578: the margin on an apoapsis in the checks that skip a sphere search (5 %, so a float-level difference between the elements and a path never decides one).</summary>
+    private const double ReachMargin = 1.05;
+
+    /// <summary>
+    /// Plan 1578: true when a conic about <paramref name="body"/> that goes no farther out than <paramref name="apoapsis"/> cannot touch the sphere of any of its children: each child (a body
+    /// whose parent it is, with a sphere) keeps to an elliptic ephemeris whose lowest distance from the body, less its sphere's radius, is beyond the apoapsis with the margin. A child with
+    /// no ephemeris, or a path that is not an ellipse, answers false (the search runs).
+    /// </summary>
+    private bool CannotReachChildSpheres(BodyRecord body, double apoapsis)
+    {
+        foreach (var child in Bodies)
+        {
+            if (child.ParentId != body.Id || !(child.SphereOfInfluenceRadius > 0.0))
+                continue;
+            if (child.Ephemeris is not { } eph || !(eph.Elements.Eccentricity >= 0.0 && eph.Elements.Eccentricity < 1.0 && eph.Elements.SemiMajorAxis > 0.0))
+                return false;
+            var lowest = eph.Elements.SemiMajorAxis * (1.0 - eph.Elements.Eccentricity) - child.SphereOfInfluenceRadius;
+            if (apoapsis * ReachMargin >= lowest)
+                return false;
+        }
+        return true;
+    }
+
     /// <summary>Plan 1558: the earliest time before <paramref name="targetUt"/> at which a rails vessel enters a sphere of influence it would otherwise step over; infinity when none does.</summary>
     private double EarliestSoiEntry(double targetUt, HashSet<int>? skip)
     {
@@ -833,14 +858,23 @@ public sealed class World
             }
             if (current is not { } body || body.Mu <= 0)
                 continue;
+            // Plan 1578: the searches are exact but not cheap (about 0.05 ms a craft, in every frame of a rails warp). A craft whose conic stays inside the nearest child sphere's
+            // reach (its apoapsis, with a margin, short of the child's lowest distance from this body less its sphere) cannot enter one, and one whose apoapsis is inside this body's own
+            // sphere cannot leave it: both follow from the elements alone, so the search is skipped, not approximated.
+            var elements = entry.Vessel.Elements;
+            var ellipse = elements.Eccentricity >= 0.0 && elements.Eccentricity < 1.0 && elements.SemiMajorAxis > 0.0;
+            var apoapsis = ellipse ? elements.SemiMajorAxis * (1.0 + elements.Eccentricity) : double.PositiveInfinity;
+            var cannotEnter = ellipse && CannotReachChildSpheres(body, apoapsis);
+            var cannotLeave = ellipse && apoapsis * ReachMargin < body.SphereOfInfluenceRadius;
             try
             {
-                if (Orbit.ForwardOrbitPath.TryFindSoiEntry(Bodies, body, entry.Vessel.Elements, entry.Vessel.UniversalTime, targetUt, BodyPositions, BodyVelocities, out _, out var at)
+                if (!cannotEnter
+                    && Orbit.ForwardOrbitPath.TryFindSoiEntry(Bodies, body, entry.Vessel.Elements, entry.Vessel.UniversalTime, targetUt, BodyPositions, BodyVelocities, out _, out var at)
                     && at < earliest)
                     earliest = at;
                 // Plan 1569: a craft inside a moon's sphere that leaves it inside the same jump is cut at the exit too (the sphere trace of plan 1562, bodies at their places then), or it is
                 // re-elementised about the parent with the moon where it is at the jump's end.
-                if (body.ParentId is not null
+                if (body.ParentId is not null && !(cannotLeave && cannotEnter)
                     && Vessel.PatchedPropagation.TryNextChange(Bodies, body, entry.Vessel.Elements, entry.Vessel.UniversalTime, targetUt, BodyPositions, BodyVelocities,
                         new Dictionary<int, Vec3>(), new Dictionary<int, Vec3>(), out var exitAt, out _)
                     && exitAt < earliest)

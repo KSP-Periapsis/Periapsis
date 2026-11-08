@@ -742,16 +742,23 @@ public sealed partial class MapView : Node3D
         if (StationMode)
             PrepareStationQuery(ref query, world);
         var t1 = Time.GetTicksUsec();
-        _lines.Sample(world, query, _set);
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.sample"))
+            _lines.Sample(world, query, _set);
         var t2 = Time.GetTicksUsec();
 
         var viewportSize = GetViewport().GetVisibleRect().Size;
-        UpdateBodies(world);
-        UpdateAbundance(world, viewportSize); // plan 685
-        UpdateScanOverlay(world); // plan 1414
-        UpdateContractArea(world); // plan 793
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.bodies"))
+        {
+            UpdateBodies(world);
+            UpdateAbundance(world, viewportSize); // plan 685
+            UpdateScanOverlay(world); // plan 1414
+            UpdateContractArea(world); // plan 793
+        }
         var t3 = Time.GetTicksUsec();
-        _lineNodes.Update(_set, _camera, viewportSize.Y, MapScale);
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("map.linenodes"))
+            _lineNodes.Update(_set, _camera, viewportSize.Y, MapScale);
+        if (Periapsis.Sim.Diagnostics.FrameProfiler.Enabled)
+            Periapsis.Sim.Diagnostics.FrameProfiler.Add("map.line-points-built", OrbitLineNodes.PointsBuilt); // plan 1578: not milliseconds, the points of the ribbons rebuilt this frame
         var t4 = Time.GetTicksUsec();
         UpdateOverlay(world, viewportSize);
         var t5 = Time.GetTicksUsec();

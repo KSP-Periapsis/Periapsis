@@ -3646,6 +3646,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Plan 1485: a step taken outside StepFrame (rails, the hub, a test) leaves no earlier pose to blend with.
         if (!_stepInsideFrame)
             _poseBlend.Invalidate();
+        if (!_inRailsStepFrame)
+            _railsFrameDriven = false; // plan 1578: a step taken by hand ends the head's rails-warp gating of upkeep
         RefreshSasAvailability();
         DropUnusableHoldMode();
         StepCore(deltaTime, warpRate);
@@ -3654,14 +3656,20 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (deltaTime > 0)
         {
             TickScience();
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tick.science", ref lapStep);
             TickCrewLog();
             TickCrewG(deltaTime, warpRate);
             TickResourceTransfers(deltaTime); // plan 758
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tick.crew-transfers", ref lapStep);
             TickContracts();
             TickStrategies();
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tick.contracts", ref lapStep);
             TickCommNet();
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tick.commnet", ref lapStep);
             TickSpaceObjects(); // plan 688
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tick.space-objects", ref lapStep);
             TickAlarms(); // plan 1391
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tick.alarms", ref lapStep);
         }
         // Plan 334: a missing crew member whose time has come is back in the roster.
         if (deltaTime > 0 && World.Roster.ReleaseRespawned(World.UniversalTime) is { Count: > 0 } back)
@@ -3732,6 +3740,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         RemoveDistantClampFixtures();
 
         // Plan 076 Block E: initialise per-vessel EC tracking on first Step.
+        var lapHead = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         InitialiseEcCatchUp();
 
         // Plan 1402: scanners cover the ground below (every vessel, stepped by angle so the warp rate does not matter).
@@ -3740,13 +3749,18 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Plan 076 Block E: during warp, periodically catch up unfocused vessels' EC.
         // This runs the EC integrator for non-primary vessels so their batteries reflect
         // generation and drain while the player isn't focused on them.
+        // Plan 1578: on rails warp every frame is hundreds of game seconds, so this ran in every frame and built an EC snapshot per craft each time (1.4 ms for 5 craft, 0.2 ms
+        // each more); the catch-up integrates over whatever time has passed in its own sub-steps, so running it 10 times a second of real time gives the same charge.
         if (UnfocusedEcCatchUpIntervalSeconds > 0
-            && World.UniversalTime - _lastUnfocusedEcCatchUpUt >= UnfocusedEcCatchUpIntervalSeconds)
+            && World.UniversalTime - _lastUnfocusedEcCatchUpUt >= UnfocusedEcCatchUpIntervalSeconds
+            && RailsUpkeepDue(_lastEcCatchUpRealClock))
         {
             CatchUpAllVesselsEc(World.UniversalTime);
             _lastUnfocusedEcCatchUpUt = World.UniversalTime;
+            _lastEcCatchUpRealClock = _railsRealClock;
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("sc.scan-ec", ref lapHead);
         var railsOnly = !TimeWarp.AllowsPhysics(warpRate);
         // Plan 1523: no attitude control runs in rails warp, so the wheels draw nothing; the last step's torque is not held through it.
         _railsWarpStep = railsOnly;
@@ -3915,8 +3929,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 return;
             }
 
+            var lapRails = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
             AdvanceRailsCheckingContact(deltaTime);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("sc.rails-advance", ref lapRails);
             ApplyElectricalOnRails(deltaTime); // plan 076 Block D
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("sc.electrical", ref lapRails);
             return;
         }
 

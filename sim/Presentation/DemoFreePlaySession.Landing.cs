@@ -151,11 +151,22 @@ public sealed partial class DemoFreePlaySession
     private OrbitalElements _landingAidsElements;
 
     /// <summary>Plan 1574: seconds of game time (a hundredth of the orbit's period, within these limits) a landing-aids result with no landing in it is kept for an unchanged orbit.</summary>
-    private static double LandingAidsHoldSeconds(BodyRecord body, OrbitalElements elements)
+    private double LandingAidsHoldSeconds(BodyRecord body, OrbitalElements elements)
     {
         var period = elements.SemiMajorAxis > 0 && elements.Eccentricity < 1.0 ? TwoBody.Period(body.Mu, elements.SemiMajorAxis) : 1000.0;
+        // Plan 1578: while a head plays rails warp the game runs 1000s of times faster, so the same hold came round every few real seconds, and each look on a star orbit costs
+        // 150 to 500 ms (the patched path walk): a frame that long every 3.6 s at 10,000x. The path it looks along is a whole revolution ahead, so a look that found no landing
+        // stays true while the vessel moves a twentieth of a revolution (a cap of 10^6 s).
+        if (_railsFrameDriven)
+            return double.IsFinite(period) ? System.Math.Clamp(RailsLandingAidsHoldFraction * period, 30.0, RailsLandingAidsHoldMaxSeconds) : 30.0;
         return double.IsFinite(period) ? System.Math.Clamp(0.01 * period, 30.0, 36000.0) : 30.0;
     }
+
+    /// <summary>Plan 1578: on rails warp a no-landing look is kept for this fraction of the orbit's period (and at most <see cref="RailsLandingAidsHoldMaxSeconds"/>).</summary>
+    public const double RailsLandingAidsHoldFraction = 0.05;
+
+    /// <summary>Plan 1578: the longest game time a no-landing look is kept on rails warp.</summary>
+    public const double RailsLandingAidsHoldMaxSeconds = 1.0e6;
 
     /// <summary>
     /// Plan 1574: true when the last landing aids are still what a new look would give: no landing on the present path (so no burn cue whose thrust and mass could change without the
@@ -209,6 +220,7 @@ public sealed partial class DemoFreePlaySession
         var bodies = World.Bodies;
 
         LandingSpot? current = null;
+        var lapLanding = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         try
         {
             current = LandingPrediction.Predict(live, bodies, World.BodyPositions, World.BodyVelocities, ElevationSampler, ut);
@@ -216,6 +228,7 @@ public sealed partial class DemoFreePlaySession
         catch (ArgumentException)
         {
         }
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("landing.predict", ref lapLanding);
         current = AirlessOnly(current);
 
         var nodes = new List<LandingSpot?>();
@@ -249,6 +262,7 @@ public sealed partial class DemoFreePlaySession
             }
         }
 
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("landing.nodes", ref lapLanding);
         SuicideBurnTiming? burn = null;
         if (current is { InPatch: false } spotNow && spotNow.BodyId == body.Id && PrimaryInventory is { } inventory && inventory.TotalMassKg > 0 && !AreEnginesStarved)
         {
