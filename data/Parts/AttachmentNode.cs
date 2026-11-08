@@ -101,6 +101,9 @@ public readonly record struct AttachmentNode(
         // Plan 753: the chosen ModuleDynamicNodes set's mounts (metres already, read from the model) beside the part's own nodes.
         foreach (var dynamicNode in DynamicNodesData.NodesFor(part))
             list.Add(dynamicNode);
+        // Plan 1563: NODE blocks that name a model transform (metres, read from the model), beside the part's own lines.
+        foreach (var placed in TransformPlacedNodes.NodesFor(part, list))
+            list.Add(placed);
         return list;
     }
 

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Periapsis.Data.Config;
 using Periapsis.Data.Model;
 
@@ -229,14 +230,16 @@ public static class DynamicNodesData
         var resolved = 0;
         foreach (var part in parts)
         {
-            if (ReadPart(part) is not { } entry || LadderData.ModelPathOf(part, installRoot) is not { } path || !System.IO.File.Exists(path))
+            // Plan 1563: a part without node sets whose own NODE blocks name a model transform is placed the same way.
+            var wanted = ReadPart(part) is { } entry ? entry.Blocks.Select(b => (b.Name, b.Transform)).ToList() : TransformPlacedNodes.BlocksOf(part).Select(b => (b.Name, b.Transform)).ToList();
+            if (wanted.Count == 0 || LadderData.ModelPathOf(part, installRoot) is not { } path || !System.IO.File.Exists(path))
                 continue;
             ModelExtract extract;
             try { extract = ModelExtractCache.ExtractFile(path); }
             catch (Exception) { continue; }
             if (extract.RootObject is not { } root)
                 continue;
-            var points = PointsFromModel(root, entry, part);
+            var points = PointsFromModel(root, wanted, part);
             if (points.Count == 0)
                 continue;
             part.SetDynamicNodePoints(points);
@@ -246,7 +249,11 @@ public static class DynamicNodesData
     }
 
     /// <summary>The points of the node blocks in a model: the object named by each block's transform, composed from the root's children down (the root's own transform is not part of the part's frame).</summary>
-    public static IReadOnlyDictionary<string, DynamicNodePoint> PointsFromModel(ObjectNode root, DynamicNodesEntry entry, PartDefinition part)
+    public static IReadOnlyDictionary<string, DynamicNodePoint> PointsFromModel(ObjectNode root, DynamicNodesEntry entry, PartDefinition part) =>
+        PointsFromModel(root, entry.Blocks.Select(b => (b.Name, b.Transform)).ToList(), part);
+
+    /// <summary>The points of named node blocks (name, model transform) in a model; see the overload for a node set.</summary>
+    public static IReadOnlyDictionary<string, DynamicNodePoint> PointsFromModel(ObjectNode root, IReadOnlyList<(string Name, string Transform)> blocks, PartDefinition part)
     {
         var scale = PartModelBlockScale.Read(part);
         var k = part.ModelScale;
@@ -254,7 +261,7 @@ public static class DynamicNodesData
         foreach (var child in root.Children)
             Walk(child, (0, 0, 0, 1), (0, 0, 0), (1, 1, 1), scale, k, byTransform);
         var result = new Dictionary<string, DynamicNodePoint>(StringComparer.Ordinal);
-        foreach (var block in entry.Blocks)
+        foreach (var block in blocks)
             if (byTransform.TryGetValue(block.Transform, out var p))
                 result[block.Name] = p;
         return result;
