@@ -191,8 +191,8 @@ public sealed partial class EditorPlacementController
             ghost.Transform = _scene.Frames.PartTransform(poses[i]);
             var end = _compoundEnd;
             var normal = _compoundEndNormal;
-            if (i > 0 && _compoundTarget is { } targetId && draft.TryGetEntry(EditorCompoundLink.SweepCentre(draft, start.Candidate.ParentEntryId, targetId), out var centre))
-                (end, normal) = EditorCompoundLink.SweepEnd(centre.AssemblyPose, start.Pose.Position, poses[i].Position, _compoundEnd, _compoundEndNormal);
+            if (i > 0 && _compoundTarget is { } targetId && draft.TryGetEntry(EditorCompoundLink.SweepCentre(draft, start.Candidate.ParentEntryId, start.Copies[i - 1].DestParentId, targetId), out var centre))
+                (end, normal) = EditorCompoundLink.SweepEnd(centre.AssemblyPose, start.Pose.Position, poses[i].Position, _compoundEnd, _compoundEndNormal, start.Copies.Count == 1);
             _compoundNodes[i]?.Apply(EditorCompoundLink.BuildLink(poses[i], end, normal));
             EditorScene.SetTransparency(ghost, transparency); // the editor's own ghost look (plan 335)
         }

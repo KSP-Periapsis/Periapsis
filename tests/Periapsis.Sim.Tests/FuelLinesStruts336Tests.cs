@@ -228,6 +228,116 @@ public class FuelLinesStruts336Tests
         Assert.Equal(core, EditorCompoundLink.SweepCentre(draft, core, a));
     }
 
+    // ---- plan 1589: a copy's line reaches the counterpart of the target, also when the target is in a ring of its own --------
+
+    private const string LineAndTankParts = """
+        PART { name = line
+          maxLength = 10
+          node_attach = 0,0,0,1,0,0
+          MODULE { name = CModuleLinkedMesh
+            lineObjName = obj_line }
+          MODULE { name = CModuleFuelLine } }
+        PART { name = tank
+          mass = 1 }
+        """;
+
+    [Fact]
+    public void Two_rings_of_two_a_line_from_a_tank_of_one_to_a_tank_of_the_other_reaches_the_other_tank_on_the_copys_own_side()
+    {
+        var cat = PartCatalogue.FromText(LineAndTankParts);
+        var node = new AttachmentNode("node_attach", 0, 0, 0, 1, 0, 0, null);
+        var draft = new EditorAssemblyDraft();
+        var core = draft.PlaceRoot("tank", Pose.Identity, 1);
+        var a1 = draft.AttachAt(core, node, "tank", node, P0(2), 0.05);
+        var a2 = draft.AttachAt(core, node, "tank", node, P0(-2), 0.05);
+        draft.FormGroup(new[] { a1, a2 });
+        var b1 = draft.AttachAt(core, node, "tank", node, P0(0, 0, 2), 0.05);
+        var b2 = draft.AttachAt(core, node, "tank", node, P0(0, 0, -2), 0.05);
+        draft.FormGroup(new[] { b1, b2 });
+        // B1 feeds A1 and the copy on B2 must feed A2.
+        var line1 = draft.AttachAt(b1, node, "line", node, P0(0.5, 0, 2), 0.05);
+        var line2 = draft.AttachAt(b2, node, "line", node, P0(-0.5, 0, -2), 0.05);
+        draft.FormGroup(new[] { line1, line2 });
+        var cast = CylinderCast((core, Vec3.Zero, 0.6, 1.5), (a1, new Vec3(2, 0, 0), 0.5, 1.5), (a2, new Vec3(-2, 0, 0), 0.5, 1.5),
+            (b1, new Vec3(0, 0, 2), 0.5, 1.5), (b2, new Vec3(0, 0, -2), 0.5, 1.5));
+
+        var warnings = new List<string>();
+        var kept = EditorCompoundLink.LinkLanded(draft, cat.ByName["line"], new[] { line1, line2 }, new Vec3(2, 0, 0.5), new Vec3(0, 0, 1), a1, cast, warnings);
+
+        Assert.Empty(warnings);
+        Assert.Equal(2, kept.Count);
+        Assert.True(draft.TryGetEntry(line1, out var e1));
+        Assert.True(draft.TryGetEntry(line2, out var e2));
+        Assert.Equal(a1, e1.FuelLineTargetEntryId);
+        Assert.Equal(a2, e2.FuelLineTargetEntryId);
+        Assert.True((e2.AssemblyPose.TransformPoint(e2.LinkedMesh!.Value.Position) - new Vec3(-2, 0, -0.5)).Magnitude < 1e-9);
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(6)]
+    public void A_ring_of_lines_each_tank_to_the_next_reaches_the_next_tank_for_every_copy(int count)
+    {
+        var cat = PartCatalogue.FromText(LineAndTankParts);
+        var node = new AttachmentNode("node_attach", 0, 0, 0, 1, 0, 0, null);
+        var draft = new EditorAssemblyDraft();
+        var core = draft.PlaceRoot("tank", Pose.Identity, 1);
+        var step = 2 * System.Math.PI / count;
+        var tanks = new List<string>();
+        var cylinders = new List<(string, Vec3, double, double)> { (core, Vec3.Zero, 0.6, 1.5) };
+        for (var k = 0; k < count; k++)
+        {
+            var centre = Quat.FromAxisAngle(Vec3.UnitY, step * k).Rotate(new Vec3(2.5, 0, 0));
+            tanks.Add(draft.AttachAt(core, node, "tank", node, new Pose(centre, Quat.Identity), 0.05));
+            cylinders.Add((tanks[k], centre, 0.5, 1.5));
+        }
+        draft.FormGroup(tanks);
+        // The primary line: from tank 0 to tank 1 (its end on the tank's side nearest the start).
+        var next = Quat.FromAxisAngle(Vec3.UnitY, step).Rotate(new Vec3(2.5, 0, 0));
+        var towards = (next - new Vec3(2.5, 0, 0)).Normalized;
+        var start0 = new Vec3(2.5, 0, 0) + towards * 0.5;
+        var end0 = next - towards * 0.5;
+        var lines = new List<string>();
+        for (var k = 0; k < count; k++)
+            lines.Add(draft.AttachAt(tanks[k], node, "line", node, new Pose(Quat.FromAxisAngle(Vec3.UnitY, step * k).Rotate(start0), Quat.Identity), 0.05));
+        draft.FormGroup(lines);
+        var cast = CylinderCast(cylinders.ToArray());
+
+        var warnings = new List<string>();
+        var kept = EditorCompoundLink.LinkLanded(draft, cat.ByName["line"], lines, end0, (end0 - next).Normalized, tanks[1], cast, warnings);
+
+        Assert.Empty(warnings);
+        Assert.Equal(count, kept.Count);
+        for (var k = 0; k < count; k++)
+        {
+            Assert.True(draft.TryGetEntry(lines[k], out var e));
+            Assert.Equal(tanks[(k + 1) % count], e.FuelLineTargetEntryId);
+        }
+    }
+
+    [Fact]
+    public void SweepCentre_is_the_part_both_mounts_hang_from_and_falls_back_for_a_shared_mount()
+    {
+        var node = new AttachmentNode("node_attach", 0, 0, 0, 1, 0, 0, null);
+        var draft = new EditorAssemblyDraft();
+        var core = draft.PlaceRoot("tank", Pose.Identity, 1);
+        var a = draft.AttachAt(core, node, "tank", node, P0(2), 0.05);
+        var b = draft.AttachAt(core, node, "tank", node, P0(-2), 0.05);
+        var c = draft.AttachAt(core, node, "tank", node, P0(0, 0, 2), 0.05);
+        draft.FormGroup(new[] { a, b });
+        Assert.Equal(core, EditorCompoundLink.SweepCentre(draft, a, b, c)); // target in another ring: still the core
+        Assert.Equal(core, EditorCompoundLink.SweepCentre(draft, core, core, a)); // shared mount, not in a ring: the mount
+    }
+
+    [Fact]
+    public void SweepEnd_reflects_the_end_for_a_radial_twin()
+    {
+        var (end, normal) = EditorCompoundLink.SweepEnd(Pose.Identity, new Vec3(2, 0, 1), new Vec3(2, 0, -1), new Vec3(0.6, 0.3, 0.3), new Vec3(1, 0, 1), reflect: true);
+        Assert.True((end - new Vec3(0.6, 0.3, -0.3)).Magnitude < 1e-9, end.ToString());
+        Assert.True((normal - new Vec3(1, 0, -1)).Magnitude < 1e-9);
+    }
+
     // ---- the craft file, the draft and the flight save -------------------------------------------------------------------------
 
     private const string StrutParts = """

@@ -100,6 +100,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _lightMode = light,
             _symmetryMode = symmetry,
             _linksMode = links,
+            _pairLines = FlowCheckInput.Arg(args, "-pairlines") is not null,
             _flagsMode = flags,
             _fixesMode = fixes,
             _gearMethod = FlowCheckInput.Arg(args, "-gear-method") == "1" ? 1 : 0,

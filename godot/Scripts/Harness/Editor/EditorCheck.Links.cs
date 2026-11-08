@@ -30,8 +30,80 @@ public sealed partial class EditorCheck
     private Vec3 _linkFrom;
     private string _linkSavedPath = "";
 
+    private bool _pairLines;
+
+    /// <summary>
+    /// <c>-harness editor-links -pairlines 1</c> (plan 1589): the owner's layout, a core tank with two pairs of radial boosters (pair A, then pair B a quarter turn on), a fuel line placed from
+    /// a B booster to a neighbouring A booster with the pair symmetry. Its twin must reach the A booster on its own side (the twin of the primary's target), not the same one.
+    /// </summary>
+    private void AddPairLinesScript()
+    {
+        var catalogue = () => Editor.PartCatalogue;
+        OpenAndWait(CraftFacility.Vab);
+        Do(() => PickFromCatalogue("mk1pod_v2"));
+        Place("fuelTank", "fuelTank",
+            () => NodeWorld(0, "node_stack_bottom") - NodeLocal(catalogue(), "fuelTank", "node_stack_top"), () => Front,
+            text => Check(text.StartsWith("candidate=0/node_stack_bottom<-node_stack_top"), "the tank must snap to the pod's bottom node: " + text));
+        // The assembly building's default is Mirror; one X makes it a pair (the twin on the opposite side of the core).
+        Do(() =>
+        {
+            PressSegment(Editor.Symmetry.MethodRow, 1);
+            PressKey(Key.X);
+        });
+        Do(() => Check(Editor.Draft.ToolMethod == EditorSymmetryMethod.Mirror && Editor.Draft.RadialCount == 2, $"Mirror x2 must be selected, got {Editor.Draft.ToolMethod} x{Editor.Draft.RadialCount}"));
+        // Pair A at -45 degrees, pair B a quarter turn on at +45 (separate placements, so two symmetry groups).
+        foreach (var (azimuth, label) in new[] { (-45, "A"), (45, "B") })
+        {
+            var azimuthDegrees = azimuth;
+            Place("decoupler " + label, "radialDecoupler",
+                () => Entry(1).AssemblyPose.Position + new Vec3(0, 0.3, 0), () => Az(azimuthDegrees),
+                text => Check(text.Contains("surface") && text.Contains("copies=1"), "the decoupler must lie on the tank hull with its twin: " + text));
+            Place("booster " + label, "fuelTankSmall",
+                () => Entry(Editor.Draft.Entries.Count - 1).AssemblyPose.Position, () => OutwardFrom(Entry(Editor.Draft.Entries.Count - 1).AssemblyPose.Position, Entry(1).AssemblyPose.Position),
+                text => Check(text.Contains("surface") && text.Contains("copies=1"), "the booster must lie on a decoupler with its twin: " + text));
+        }
+        Do(() =>
+        {
+            Editor.Scene.Camera.ClearFreeView();
+            var boosters = Boosters();
+            Check(boosters.Count == 4, $"the build must hold four boosters, got {boosters.Count}");
+            _report["pairLinesBuildParts"] = Editor.Draft.Entries.Count;
+            // Boosters in placement order: A1, A2 (opposite), B1, B2. The camera looks from outside the quarter between A1 and B1 toward the core.
+            var mid = (boosters[0].AssemblyPose.Position + boosters[2].AssemblyPose.Position) * 0.5 - Entry(1).AssemblyPose.Position;
+            _linkFrom = new Vec3(mid.X, 0, mid.Z).Normalized + new Vec3(0, 0.15, 0);
+        });
+        AddLine("fuelLine", "pair line", () => Boosters()[2].AssemblyPose.Position, () => Boosters()[0].AssemblyPose.Position,
+            () => Boosters()[0].EntryId, () => Boosters()[2].EntryId, "editor-links-pairs");
+        Do(() =>
+        {
+            var boosters = Boosters();
+            var lines = LinkEntries(Editor.Draft);
+            Check(lines.Count == 2, $"two lines (the line and its twin) must be placed, got {lines.Count}");
+            var onB1 = lines.Where(l => l.ParentEntryId == boosters[2].EntryId).Select(l => l.LinkTargetEntryId).ToList();
+            var onB2 = lines.Where(l => l.ParentEntryId == boosters[3].EntryId).Select(l => l.LinkTargetEntryId).ToList();
+            Check(onB1.Count == 1 && onB2.Count == 1, "one line must sit on each booster of pair B");
+            Check(onB1.FirstOrDefault() == boosters[0].EntryId, "the primary line must reach A1");
+            Check(onB2.FirstOrDefault() == boosters[1].EntryId, $"the twin must reach A2, the twin of A1, not the same A booster (got {onB2.FirstOrDefault()}, A1 is {boosters[0].EntryId}, A2 is {boosters[1].EntryId})");
+            _report["pairLineTargets"] = new[] { onB1.FirstOrDefault(), onB2.FirstOrDefault() };
+            CheckLineGaps("pair lines");
+            Editor.Scene.Camera.ClearFreeView();
+            Editor.FrameDraft();
+            Editor.Scene.Camera.Distance = 11;
+            Editor.Scene.Camera.YawDegrees = 40;
+            Editor.Scene.Camera.PitchDegrees = 25;
+        });
+        Add(() => _stepSeconds > 0.4);
+        Do(() => Shot("editor-links-pairs-final.png"));
+        Do(Finish);
+    }
+
     private void AddLinksScript()
     {
+        if (_pairLines)
+        {
+            AddPairLinesScript();
+            return;
+        }
         var catalogue = () => Editor.PartCatalogue;
         OpenAndWait(CraftFacility.Vab);
         Do(() => PickFromCatalogue("mk1pod_v2"));

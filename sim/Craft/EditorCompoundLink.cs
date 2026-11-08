@@ -104,7 +104,8 @@ public static class EditorCompoundLink
     /// <param name="copyStart">The copy's start point.</param>
     /// <param name="end">The primary's end point.</param>
     /// <param name="endNormal">The surface normal at the primary's end.</param>
-    public static (Vec3 End, Vec3 Normal) SweepEnd(Pose target, Vec3 primaryStart, Vec3 copyStart, Vec3 end, Vec3 endNormal)
+    /// <param name="reflect">Plan 1589: the symmetry is a pair (Mirror or Radial 2x). When the copy's start is not on the opposite side of the axis from the primary's (the spaceplane hangar's plane reflection through the craft axis) the end is reflected across the plane through the axis that lies between the two starts: a turn by the starts' angle would put it on the wrong side of a part that is not symmetric about the starts. On the opposite side (the assembly building's pair) the half turn is right and used.</param>
+    public static (Vec3 End, Vec3 Normal) SweepEnd(Pose target, Vec3 primaryStart, Vec3 copyStart, Vec3 end, Vec3 endNormal, bool reflect = false)
     {
         var axis = target.Rotation.Rotate(Vec3.UnitY).Normalized;
         var reference = System.Math.Abs(Vec3.Dot(axis, Vec3.UnitX)) < 0.9 ? Vec3.UnitX : Vec3.UnitZ;
@@ -123,6 +124,18 @@ public static class EditorCompoundLink
         var s0 = Cylinder(primaryStart);
         var si = Cylinder(copyStart);
         var e = Cylinder(end);
+        if (reflect)
+        {
+            var across = si.Around - s0.Around;
+            var opposite = Vec3.Dot(si.Around, s0.Around) < -0.999 * si.Around.Magnitude * s0.Around.Magnitude;
+            if (across.SqrMagnitude > 1e-12 && !opposite)
+            {
+                var n = across.Normalized;
+                var mirrored = e.Around - n * (2 * Vec3.Dot(e.Around, n));
+                var normalMirrored = endNormal - n * (2 * Vec3.Dot(endNormal, n));
+                return (target.Position + axis * (e.Height + si.Height - s0.Height) + mirrored, normalMirrored);
+            }
+        }
         var turn = Quat.FromAxisAngle(axis, si.Angle - s0.Angle);
         var carried = target.Position + axis * (e.Height + si.Height - s0.Height) + turn.Rotate(e.Around);
         return (carried, turn.Rotate(endNormal));
@@ -134,6 +147,31 @@ public static class EditorCompoundLink
     /// </summary>
     public static string SweepCentre(EditorAssemblyDraft draft, string parentEntryId, string targetEntryId) =>
         draft.GetGroupMembers(parentEntryId).Count >= 2 ? targetEntryId : parentEntryId;
+
+    /// <summary>
+    /// Plan 1589: the part a copy's line turns about when the copy is mounted on another part than the primary (<paramref name="copyParentEntryId"/>, a member of the same ring). The ring is
+    /// round the nearest part both mounts hang from (the core the outer tanks stand on), not round the target: with two rings of tanks round a core (a line from a tank of one ring to a
+    /// tank of the other) the target is itself in a ring, and turning about it sent every copy back to the same target. Without a common ancestor (parts placed free) the older rule decides.
+    /// </summary>
+    public static string SweepCentre(EditorAssemblyDraft draft, string parentEntryId, string copyParentEntryId, string targetEntryId)
+    {
+        if (!string.Equals(parentEntryId, copyParentEntryId, StringComparison.Ordinal))
+        {
+            var chain = new HashSet<string>(StringComparer.Ordinal);
+            for (var id = ParentOf(draft, parentEntryId); id is not null && chain.Add(id); id = ParentOf(draft, id))
+            {
+            }
+            for (var id = ParentOf(draft, copyParentEntryId); id is not null; id = ParentOf(draft, id))
+            {
+                if (chain.Contains(id))
+                    return id;
+            }
+        }
+        return SweepCentre(draft, parentEntryId, targetEntryId);
+    }
+
+    private static string? ParentOf(EditorAssemblyDraft draft, string entryId) =>
+        draft.TryGetEntry(entryId, out var e) ? e.ParentEntryId : null;
 
     /// <summary>
     /// Gives each part just committed (<paramref name="landed"/>, the primary first) its link. The primary reaches <paramref name="end"/> on <paramref name="endEntryId"/>; each
@@ -156,6 +194,7 @@ public static class EditorCompoundLink
             return kept;
         var maxLength = MaxLengthMetres(part);
         var isFuelLine = CraftAssembly.IsFuelLine(part, part.Name);
+        var reflect = landed.Count == 2; // a pair: where its twin is not on the opposite side of the axis, it is the plane reflection (the spaceplane hangar), see SweepEnd
         for (var i = 0; i < landed.Count; i++)
         {
             if (!draft.TryGetEntry(landed[i], out var entry))
@@ -163,8 +202,8 @@ public static class EditorCompoundLink
             var pose = entry.AssemblyPose;
             var (copyEnd, copyNormal) = i == 0
                 ? (end, endNormal)
-                : primary.ParentEntryId is { } primaryParent && draft.TryGetEntry(SweepCentre(draft, primaryParent, endEntryId), out var centre)
-                    ? SweepEnd(centre.AssemblyPose, primary.AssemblyPose.Position, pose.Position, end, endNormal)
+                : primary.ParentEntryId is { } primaryParent && draft.TryGetEntry(SweepCentre(draft, primaryParent, entry.ParentEntryId ?? primaryParent, endEntryId), out var centre)
+                    ? SweepEnd(centre.AssemblyPose, primary.AssemblyPose.Position, pose.Position, end, endNormal, reflect)
                     : (end, endNormal);
             var target = i == 0 ? endEntryId : EntryAt(copyEnd, copyNormal, cast);
             var verdict = Evaluate(entry.ParentEntryId ?? entry.EntryId, target, pose.Position, copyEnd, maxLength, cast);
