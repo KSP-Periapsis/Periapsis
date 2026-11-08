@@ -107,6 +107,8 @@ public static class PatchedPropagation
         }
         if (!canExit && children.Count == 0)
             return false;
+        if (StaysClearOfEverySphere(current, el, children, canExit))
+            return false;
 
         // A closed orbit that stays inside the sphere (apoapsis within it) and meets no child's sphere cannot exit: only the children are traced then.
         var vPeriapsis = ForwardOrbitPath.PeriapsisSpeed(current.Mu, el);
@@ -161,6 +163,37 @@ public static class PatchedPropagation
             t = System.Math.Min(t + step, tEnd);
         }
         return false;
+    }
+
+    /// <summary>
+    /// Plan 1570: true when a closed orbit can never meet another sphere: it stays inside the body's own sphere (apoapsis below its edge) and its radius range keeps clear of the radius range each
+    /// child's orbit sweeps (periapsis less its sphere to apoapsis plus its sphere). A craft in a low orbit then costs no probes however far ahead the node is (a node 877,000 s ahead was 330 looks,
+    /// 90 ms, and the node panel asked every frame). False (may meet one) when anything is open, has no ephemeris or overlaps: the trace decides.
+    /// </summary>
+    private static bool StaysClearOfEverySphere(BodyRecord current, OrbitalElements el, List<BodyRecord> children, bool canExit)
+    {
+        if (!(el.SemiMajorAxis > 0.0) || !(el.Eccentricity >= 0.0) || el.Eccentricity >= 1.0)
+            return false;
+        var rp = el.SemiMajorAxis * (1.0 - el.Eccentricity);
+        var ra = el.SemiMajorAxis * (1.0 + el.Eccentricity);
+        if (!double.IsFinite(ra))
+            return false;
+        if (canExit && ra >= current.SphereOfInfluenceRadius)
+            return false;
+        for (var k = 0; k < children.Count; k++)
+        {
+            if (children[k].Ephemeris is not { } eph)
+                return false;
+            var c = eph.Elements;
+            if (!(c.SemiMajorAxis > 0.0) || c.Eccentricity >= 1.0)
+                return false;
+            var soi = children[k].SphereOfInfluenceRadius;
+            var low = c.SemiMajorAxis * (1.0 - c.Eccentricity) - soi;
+            var high = c.SemiMajorAxis * (1.0 + c.Eccentricity) + soi;
+            if (ra >= low && rp <= high)
+                return false;
+        }
+        return true;
     }
 
     private static bool Bisect(

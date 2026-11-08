@@ -298,8 +298,9 @@ public static class HohmannPlanner
         var transfer = HohmannTransfer.Plan(centerMu, r1, r2);
 
         // 8. Compute wait time using the new piloted tolerance parameter
+        // Plan 1570: the phase is the one at the chaser's time (the planets' elements give their anomaly at their own epoch, which is not now once the clock has run).
         var wait = HohmannPhase.TimeToHohmannPhase(
-            chaserElementsAboutCenter, targetElementsAboutCenter, centerMu,
+            AtTime(chaserElementsAboutCenter, centerMu, chaser.UniversalTime), AtTime(targetElementsAboutCenter, centerMu, chaser.UniversalTime), centerMu,
             eccentricityTolerance: PilotedEccentricityTolerance);
 
         // 9. Build manoeuvre nodes
@@ -326,6 +327,18 @@ public static class HohmannPlanner
             burnDeltaV,
             DeltaVNormal: 0,
             DeltaVRadial: 0);
+        double? predicted = null;
+
+        // Plan 1570: from a parking orbit about a planet the burn is timed within the orbit so the escape leaves along (or against) the planet's motion, and the time, the Δv and a normal
+        // component are adjusted until the path passes inside the target's sphere of influence.
+        if (targetBody.Value.ParentId != chaser.DominantBodyId
+            && FindBody(bodies, chaser.DominantBodyId) is var homeBody && homeBody.ParentId is int starId
+            && InterplanetaryAim.TryAim(chaser, bodies, homeBody, FindBody(bodies, starId), targetBody.Value, chaser.UniversalTime + wait, transfer.DeltaV1Prograde, burnDeltaV, out var planetAim))
+        {
+            node1 = planetAim.Node;
+            wait = node1.UniversalTime - chaser.UniversalTime;
+            predicted = PredictedPeriapsis(chaser, bodies, node1, targetBodyId);
+        }
 
         var node2 = new ManoeuvreNode(
             node1.UniversalTime + transfer.TransferTime,
@@ -333,8 +346,39 @@ public static class HohmannPlanner
             DeltaVNormal: 0,
             DeltaVRadial: 0);
 
-        result = new HohmannPlanToBodyResult(node1, node2, transfer, wait, targetBodyId, relativeInclination);
+        result = new HohmannPlanToBodyResult(node1, node2, transfer, wait, targetBodyId, relativeInclination, predicted);
         return true;
+    }
+
+    /// <summary>The elements of an orbit with the mean anomaly it has at <paramref name="ut"/> (epoch moved to it).</summary>
+    private static OrbitalElements AtTime(OrbitalElements el, double mu, double ut)
+    {
+        if (!(el.SemiMajorAxis > 0.0) || el.Eccentricity >= 1.0)
+            return el;
+        var n = TwoBody.MeanMotion(mu, el.SemiMajorAxis);
+        return el with { MeanAnomaly = OrbitalMath.WrapTwoPi(el.MeanAnomaly + n * (ut - el.Epoch)), Epoch = ut };
+    }
+
+    /// <summary>The closest approach (periapsis radius, m from its centre) the path after <paramref name="node"/> has inside <paramref name="targetBodyId"/>'s sphere, or null when it does not enter it.</summary>
+    private static double? PredictedPeriapsis(RailsVessel chaser, IReadOnlyList<BodyRecord> bodies, ManoeuvreNode node, int targetBodyId)
+    {
+        try
+        {
+            var (pos, vel) = BodyPropagator.ComputeAll(bodies, node.UniversalTime);
+            var atBurn = new RailsVessel(chaser.DominantBodyId, chaser.Elements, node.UniversalTime);
+            var after = RailsPropagator.ApplyImpulsiveDeltaVLocal(atBurn, bodies, pos, node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial, vel);
+            var radius = FindBody(bodies, chaser.DominantBodyId).EquatorialRadius ?? 0.0;
+            var path = ForwardOrbitPath.Sample(after, bodies, pos, vel, node.UniversalTime, 1024, radius);
+            foreach (var patch in path.Patches)
+            {
+                if (patch.BodyId == targetBodyId)
+                    return PatchGeometry.TryPeriapsis(FindBody(bodies, patch.BodyId).Mu, patch, out var r, out _, out _) ? r : null;
+            }
+        }
+        catch (ArgumentException)
+        {
+        }
+        return null;
     }
 
     /// <summary>The <see cref="HohmannPlanToBodyResult.TargetBodyId"/> of a plan to a vessel's orbit (plan 870): no body.</summary>

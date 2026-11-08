@@ -430,9 +430,47 @@ public static class ForwardOrbitPath
         var denom = samples - 1;
         var pos = new Dictionary<int, Vec3>(bodies.Count);
         var vel = new Dictionary<int, Vec3>(bodies.Count);
+        // Plan 1570: the walk of a patch also looks between its samples for a child's sphere it crosses (the first segment's walk does since plan 1558; a transfer to the innermost planet
+        // meets its sphere inside one step of this patch's samples, and the encounter was never found).
+        var prevPos = new Dictionary<int, Vec3>(bodies.Count);
+        var prevVel = new Dictionary<int, Vec3>(bodies.Count);
+        StateVector? prevState = null;
+        var prevT = tCross;
+        var clippedByGround = false;
+        // Plan 1570: a closed orbit is drawn as far as half a period, or its periapsis, but a sphere it meets (the transfer to the innermost planet meets its sphere after the heliocentric
+        // periapsis, inside one step of the samples) is part of the path: the trace of the whole revolution says when, and the patch then ends at that crossing and the chain goes on into it.
+        double? changeUt = null;
+        if (captured && elNew.Eccentricity < 1.0 && elNew.SemiMajorAxis > 0.0 && newBody.SphereOfInfluenceRadius > 0)
+        {
+            var full = TwoBody.Period(newBody.Mu, elNew.SemiMajorAxis);
+            // From the second sample: the first is the crossing itself, still inside the sphere the path came out of.
+            var from = patchTimes is { Length: > 1 } ? patchTimes[1] : tCross + span / denom;
+            if (full > 0.0 && double.IsFinite(full) && from < tCross + full
+                && PatchedPropagation.TryNextChange(bodies, newBody, elNew, from, tCross + full, positionsNow, velocitiesNow, new Dictionary<int, Vec3>(bodies.Count), new Dictionary<int, Vec3>(bodies.Count), out var tChange, out _)
+                && tChange > from + 2.0)
+                changeUt = tChange;
+        }
         for (var i = 0; i < samples; i++)
         {
             var t = patchTimes is null ? tCross + span * i / denom : patchTimes[i];
+            if (changeUt is double cu && t >= cu - 1.0)
+            {
+                // The patch ends just before the crossing.
+                var te = cu - 1.0;
+                if (pts.Count > 0 && te > pts[pts.Count - 1].Ut + 0.5)
+                {
+                    try
+                    {
+                        pts.Add(new Point(te, TwoBody.StateFromElements(newBody.Mu, elNew, te).Position, newBodyId));
+                    }
+                    catch (ArgumentOutOfRangeException)
+                    {
+                    }
+                }
+                tOutside = cu;
+                captured = false;
+                break;
+            }
             PositionsAt(bodies, t, positionsNow, velocitiesNow, pos, vel);
             if (!pos.TryGetValue(newBodyId, out var centre))
                 break;
@@ -451,6 +489,7 @@ public static class ForwardOrbitPath
             if (surfaceRadius > 0 && rel.Position.SqrMagnitude < surfaceRadius * surfaceRadius)
             {
                 // Point is below the surface; stop sampling.
+                clippedByGround = true;
                 break;
             }
 
@@ -460,10 +499,51 @@ public static class ForwardOrbitPath
             if (i > 0 && SphereOfInfluence.SelectDominant(bodies, inertialNow, pos) != newBodyId)
             {
                 tOutside = t;
+                captured = false;
                 break;
             }
 
+            var stateNow = new StateVector(inertialNow, rel.Velocity + VelAt(vel, newBodyId));
+            if (i > 0 && prevState is StateVector before && newBody.SphereOfInfluenceRadius > 0
+                && TryFindMissedCrossing(bodies, newBody, elNew, prevT, t, prevPos, prevVel, before, pos, vel, stateNow, positionsNow, velocitiesNow, out _, out var missedUt))
+            {
+                tOutside = missedUt;
+                captured = false;
+                break;
+            }
+
+            prevState = stateNow;
+            prevT = t;
+            (prevPos, pos) = (pos, prevPos);
+            (prevVel, vel) = (vel, prevVel);
             pts.Add(new Point(t, rel.Position, newBodyId));
+        }
+
+        // Plan 1570: a closed orbit is drawn as far as half a period, or its periapsis, but a sphere it meets after that (the transfer to the innermost planet meets its sphere after the
+        // heliocentric periapsis) is part of the path: the walk goes on up to a full period for it, and the patch then ends at that crossing and the chain carries on into the sphere.
+        if (captured && double.IsNaN(tOutside) && pts.Count >= 2 && changeUt is double lateChange && !clippedByGround)
+        {
+            var tEnd = pts[pts.Count - 1].Ut;
+            if (lateChange - 1.0 > tEnd + 1.0)
+            {
+                var extra = TimesByTrueAnomaly(newBody.Mu, elNew, tEnd, lateChange - 1.0, System.Math.Max(8, samples / 4), 0.0);
+                if (extra is not null)
+                {
+                    for (var k = 1; k < extra.Length; k++)
+                    {
+                        try
+                        {
+                            pts.Add(new Point(extra[k], TwoBody.StateFromElements(newBody.Mu, elNew, extra[k]).Position, newBodyId));
+                        }
+                        catch (ArgumentOutOfRangeException)
+                        {
+                            break;
+                        }
+                    }
+                    captured = false;
+                    tOutside = lateChange;
+                }
+            }
         }
 
         // A one-sample "patch" is just the crossing; not enough to draw.
@@ -506,6 +586,9 @@ public static class ForwardOrbitPath
                 continue;
             var d0 = (state0.Position - c0).Magnitude;
             var d1 = (state1.Position - c1).Magnitude;
+            // A child the path starts inside of (a patch begins at the edge of the sphere it came out of) is not one it is about to enter.
+            if (d0 < soi)
+                continue;
             // The two close at no more than the craft's fastest speed on this conic (its periapsis speed) plus the child's speed about the current body. The distance is then at least
             // (d0 + d1 - v * dt) / 2 inside the interval; an interval that bound clears is dropped, any other is halved (the earliest half first) until a sample is inside the sphere.
             var vChild = System.Math.Max((VelAt(vel0, child.Id) - VelAt(vel0, current.Id)).Magnitude, (VelAt(vel1, child.Id) - VelAt(vel1, current.Id)).Magnitude);
