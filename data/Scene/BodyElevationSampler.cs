@@ -312,7 +312,7 @@ public sealed class BodyElevationSampler
             w.Write(shaper.Tag);
         if (_floors.TryGetValue(bodyId, out var floor))
         {
-            w.Write(floor.Level ? "surface-level-1411" : "surface-floor-763");
+            w.Write(floor.Level ? FlatsEdgeProfile.Tag : "surface-floor-763");
             w.Write(floor.LevelMetres);
         }
         for (int di = 0; di < _decals.Count; di++) // indexed: foreach over the interface allocates

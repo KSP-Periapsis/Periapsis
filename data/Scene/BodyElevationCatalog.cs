@@ -106,7 +106,23 @@ public sealed class BodyElevationCatalog
                 flats.Add(i);
         if (flats.Count == 0)
             return;
-        sampler.SetSurfaceLevel(SmallMoonBodyId, BlurredWeight(map, flats), FlatsLevelMetres);
+        var blurred = BlurredWeight(map, flats, 1, 1);
+        PlanetNoiseTerm? planet = null;
+        foreach (var t in ProceduralTerrains[SmallMoonBodyId].Terms)
+            if (t is PlanetNoiseTerm p) planet = p;
+        if (planet == null)
+            sampler.SetSurfaceLevel(SmallMoonBodyId, BlurredWeight(map, flats), FlatsLevelMetres);
+        else
+        {
+            // Plan 1564: the ramp is a distance from the biome border; its width varies with the stored term's own ruggedness (FlatsEdgeProfile).
+            var distance = FlatsEdgeProfile.SignedDistance(blurred);
+            sampler.SetSurfaceLevel(SmallMoonBodyId, (lat, lon) =>
+            {
+                var cl = Math.Cos(lat);
+                var r = planet.RuggednessUnit(cl * Math.Cos(lon), cl * Math.Sin(lon), Math.Sin(lat));
+                return FlatsEdgeProfile.Weight(distance(lat, lon), FlatsEdgeProfile.WidthMetres(r));
+            }, FlatsLevelMetres);
+        }
         RegisterSmallMoonTopography(sampler, map);
     }
 

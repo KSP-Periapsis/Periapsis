@@ -30,10 +30,6 @@ Owner, 2026-11-07: clicking the planned path where it lies inside another body's
 
 Owner, 2026-11-07: when the map is zoomed out far enough to see several planets, hide every vessel (marker and orbit line) that is not in orbit of the star. Vessels around a planet or moon crowd the planet's marker at that scale. Pick the threshold by the camera distance relative to the focused body's sphere of influence (a vessel's parent sphere smaller than a few pixels), and keep the active vessel and the target visible.
 
-### The flats on the home body's minor moon have sides of one uniform slope — [reported]
-
-Owner, 2026-11-07: the sides of the flats (the flat plains on the home body's minor moon) are the same angle everywhere. Most should be less steep and some could be steeper, as in the original. Start from plan 349 (flats) and plan 343 (biome terrain): find what shapes the transition from flat to surrounding terrain (a fixed blend width or slope) and take its variation from the install's terrain data, not an invented noise.
-
 ### Sound that is still missing - [data or sim missing]
 
 No data file names a clip for crew and EVA (jetpack, footsteps; observation Q-29-clips) or the 104 `EFFECTS` groups no module names (`docs/29` section 8 question 2; observation Q-29-unnamed-groups); `docs/observations/OBS-2026-11-03-embedded-audio-clip-bindings.md` found no jetpack or footstep clip anywhere in the data (`[P]`) and nothing that binds the 104 groups; those stay undone because the install holds no data to take them from. No occlusion. Plan 620 did the listener effects (a low-pass on the effects bus by air density, a further cut and -6 dB in the cockpit view; values `[H]`, the install holds none). Plans 504 and 617 did the ambience beds (hub day and night, editors, menu, four space tracks) and Doppler.

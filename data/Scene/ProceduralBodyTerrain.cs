@@ -263,6 +263,13 @@ public sealed class PlanetNoiseTerm : ProceduralHeightTerm
 
     public override double MaximumMetres => AmplitudeMetres * NormalisedPeakFraction;
 
+    /// <summary>
+    /// Plan 1564: the ruggedness field of this term (the one made from the stored frequency and persistence at +124/+100, 0 to 1) at a unit direction, for what needs the stored term's own variation without its height
+    /// (the steepness of the flats' sides, <see cref="FlatsEdgeProfile"/>). The field's shape is this project's <c>[H]</c> like the rest of the noise.
+    /// </summary>
+    public double RuggednessUnit(double x, double y, double z) =>
+        ProceduralNoise.Unit(ProceduralNoise.Fbm(x, y, z, RuggedFrequency, 5, RuggedPersistence, 2.0, Seed + 17));
+
     public override double Metres(double x, double y, double z)
     {
         var broad = ProceduralNoise.Unit(ProceduralNoise.Fbm(x, y, z, BroadFrequency * BroadFrequencyScale, 5, BroadPersistence, 2.0, Seed));
