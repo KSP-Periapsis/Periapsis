@@ -119,6 +119,18 @@ public static class ManoeuvreEditing
         return true;
     }
 
+    /// <summary>
+    /// Plan 1583: the time a drag adds to the point it finds on a looping path so the node stays on the revolution it was on: whole periods, the number of revolutions
+    /// <paramref name="nodeUt"/> lies after <paramref name="pathStartUt"/> (a sampled loop covers one revolution from its start). Zero for a node in the first revolution or a bad period.
+    /// </summary>
+    public static double RevolutionShift(double nodeUt, double pathStartUt, double periodSeconds)
+    {
+        if (!double.IsFinite(periodSeconds) || periodSeconds <= 0.0 || !double.IsFinite(nodeUt) || !double.IsFinite(pathStartUt))
+            return 0.0;
+        var revolutions = System.Math.Floor((nodeUt - pathStartUt) / periodSeconds + 1e-9);
+        return revolutions > 0.0 ? revolutions * periodSeconds : 0.0;
+    }
+
     /// <summary>A retimed node's time: never before the present.</summary>
     public static double ClampRetimeUt(double ut, double nowUt) => System.Math.Max(ut, nowUt);
 

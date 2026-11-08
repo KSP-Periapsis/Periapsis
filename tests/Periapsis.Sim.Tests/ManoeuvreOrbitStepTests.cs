@@ -10,6 +10,26 @@ namespace Periapsis.Sim.Tests;
 /// <summary>Plan 791: moving a manoeuvre node one orbit later or earlier, by numbers worked out by hand.</summary>
 public class ManoeuvreOrbitStepTests
 {
+    [Theory]
+    [InlineData(1000.0, 1000.0, 300.0, 0.0)]   // at the loop's start: first revolution
+    [InlineData(1250.0, 1000.0, 300.0, 0.0)]   // inside the first revolution
+    [InlineData(1300.0, 1000.0, 300.0, 300.0)] // exactly one period on (a node stepped one orbit later)
+    [InlineData(1699.0, 1000.0, 300.0, 600.0)] // third revolution
+    [InlineData(900.0, 1000.0, 300.0, 0.0)]    // before the start: never negative
+    [InlineData(1500.0, 1000.0, 0.0, 0.0)]     // no period
+    public void Revolution_shift_keeps_a_dragged_node_on_its_revolution(double nodeUt, double pathStart, double period, double expected)
+    {
+        Assert.Equal(expected, ManoeuvreEditing.RevolutionShift(nodeUt, pathStart, period), 6);
+    }
+
+    [Fact]
+    public void A_drag_after_a_step_later_lands_in_the_same_revolution()
+    {
+        // The pick hit is in [start, start + period]; the node was stepped one orbit later from 1100 to 1400 (start 1000, period 300).
+        var shift = ManoeuvreEditing.RevolutionShift(1400.0, 1000.0, 300.0);
+        Assert.Equal(1150.0 + 300.0, 1150.0 + shift, 6);
+    }
+
     [Fact]
     public void Step_adds_or_subtracts_the_period()
     {

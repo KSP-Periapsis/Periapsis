@@ -44,6 +44,8 @@ public sealed class ManoeuvreEditor
     private bool _haveMouse;
     private int _retimeIndex = -1;
     private double _preDragUt;
+    private PickPath? _retimePatch;
+    private double _retimeShift;
     private bool _leftHeld;
 
     public ManoeuvreEditor(MapView map, DemoFreePlaySession session, Action<string> log)
@@ -132,7 +134,7 @@ public sealed class ManoeuvreEditor
     /// The point of the sampled paths nearest the pointer on screen, within the pick distance: the path's index (0 the vessel's own, i + 1 the planned orbit after node i), the hit,
     /// and the pointer's distance to it in pixels. <paramref name="onlyIndex"/> limits it to one path index (a retime), -1 for all.
     /// </summary>
-    public bool TryFindOnLines(Vector2 screen, int onlyIndex, out int pathIndex, out PathHit hit, out double pixels)
+    public bool TryFindOnLines(Vector2 screen, int onlyIndex, out int pathIndex, out PathHit hit, out double pixels, PickPath? onlyPatchOf = null)
     {
         pathIndex = -1;
         hit = default;
@@ -147,6 +149,9 @@ public sealed class ManoeuvreEditor
         foreach (var path in _map.LastSet.PickPaths)
         {
             if (onlyIndex >= 0 && path.Index != onlyIndex)
+                continue;
+            // Plan 1583: a retime stays on the patch the node was grabbed on (the first segment, or a later patch about the same body).
+            if (onlyPatchOf is not null && (path.Later != onlyPatchOf.Later || path.AttractorId != onlyPatchOf.AttractorId))
                 continue;
             if (!ManoeuvreEditing.TryClosestOnPath(path.Points, path.Centre, ToMapSpace, rayOrigin, rayDirection, out var candidate))
                 continue;
@@ -203,6 +208,7 @@ public sealed class ManoeuvreEditor
                 {
                     _retimeIndex = _session.ManoeuvrePlan.SelectedIndex;
                     _preDragUt = node.UniversalTime;
+                    BeginRetimePatch(node.UniversalTime);
                 }
             }
         }
@@ -337,16 +343,45 @@ public sealed class ManoeuvreEditor
         }
     }
 
+    /// <summary>
+    /// Plan 1583: which patch of its path the grabbed node is on (a later patch that covers its time, else the path's own first segment) and how many whole revolutions
+    /// it is past the start of that loop, so the drag keeps both (the node used to fall back into the first revolution when it was dragged).
+    /// </summary>
+    private void BeginRetimePatch(double nodeUt)
+    {
+        _retimePatch = null;
+        _retimeShift = 0.0;
+        PickPath? main = null;
+        foreach (var path in _map.LastSet.PickPaths)
+        {
+            if (path.Index != _retimeIndex || path.Points.Count < 2)
+                continue;
+            if (path.Later)
+            {
+                if (path.Points[0].Ut <= nodeUt && nodeUt <= path.Points[path.Points.Count - 1].Ut)
+                {
+                    _retimePatch = path;
+                    return;
+                }
+            }
+            else
+                main = path;
+        }
+        _retimePatch = main;
+        if (main is { Loop: true } && _session.ManoeuvreNodeOrbitPeriod() is { } period)
+            _retimeShift = ManoeuvreEditing.RevolutionShift(nodeUt, main.Points[0].Ut, period);
+    }
+
     private void Retime(Vector2 position)
     {
         // The path the node starts from: index i is the pre-burn orbit of node i (0 the vessel's own).
         RetimeCalls++;
-        if (!TryFindOnLines(position, _retimeIndex, out _, out var hit, out var hitPixels))
+        if (!TryFindOnLines(position, _retimeIndex, out _, out var hit, out var hitPixels, _retimePatch))
             return;
         RetimeHits++;
-        LastRetimeUt = hit.Ut;
+        LastRetimeUt = hit.Ut + _retimeShift;
         LastRetimePixels = hitPixels;
-        _session.SetManoeuvreNodeTime(ManoeuvreEditing.ClampRetimeUt(hit.Ut, _session.UniversalTime));
+        _session.SetManoeuvreNodeTime(ManoeuvreEditing.ClampRetimeUt(hit.Ut + _retimeShift, _session.UniversalTime));
         // The plan keeps its nodes sorted by time; the selection follows the moved node.
         _retimeIndex = _session.ManoeuvrePlan.SelectedIndex;
     }
