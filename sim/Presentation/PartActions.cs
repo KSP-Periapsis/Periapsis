@@ -1571,6 +1571,16 @@ public sealed partial class DemoFreePlaySession
         && _partCatalogueByName.TryGetValue(partName, out var def)
         && PartStagingEligibility.IsDeployableAntenna(def);
 
+    /// <summary>
+    /// Plan 1571: true when the part's antenna works only while the part is deployed: a stock deployable antenna, or a mod part whose transmitter is tied to its deploy clip
+    /// (<c>DeployFxModules</c> beside a module that drives the animation, such as DMagic's SIGINT dish). The deploy toggle itself stays with <see cref="IsAntennaName"/>.
+    /// </summary>
+    private bool IsDeployGatedAntenna(string partName) =>
+        IsAntennaName(partName)
+        || _partCatalogueByName is not null
+        && _partCatalogueByName.TryGetValue(partName, out var def)
+        && Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.TransmitterFollowsPartAnimation(def);
+
     /// <summary>True when the part carries a <c>ModuleAnimateGeneric</c> block (plan 193).</summary>
     private bool IsAnimateGenericName(string partName) =>
         _partCatalogueByName is not null

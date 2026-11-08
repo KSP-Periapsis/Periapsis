@@ -47,6 +47,9 @@ public sealed partial class DemoFreePlaySession
     {
         if (!ExperimentOpensPart(partName))
             return;
+        // Plan 1571: a one-shot clip (a SIGINT dish: "cannot be retracted") stays out when its experiment is reset.
+        if (!open && partName is not null && IsAnimateGenericOneShotName(partName))
+            return;
         SetDeployState(vesselIndex, partId, extending: open);
     }
 }

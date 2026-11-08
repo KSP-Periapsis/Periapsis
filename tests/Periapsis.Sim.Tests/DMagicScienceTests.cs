@@ -138,8 +138,58 @@ public class DMagicScienceTests
         // The mod's defaults: the end event is shown, the toggle is not.
         Assert.True(Periapsis.Sim.Craft.AnimateGenericDeploy.IsToggleable(PartCatalogue.FromText(BoomText("")).ByName["dm_boom"], null));
         Assert.False(Periapsis.Sim.Craft.AnimateGenericDeploy.IsToggleable(PartCatalogue.FromText(BoomText("showEndEvent = false")).ByName["dm_boom"], null));
-        Assert.False(Periapsis.Sim.Craft.AnimateGenericDeploy.IsToggleable(PartCatalogue.FromText(BoomText("oneWayAnimation = true")).ByName["dm_boom"], null));
-        Assert.False(Periapsis.Sim.Craft.AnimateGenericDeploy.IsToggleable(PartCatalogue.FromText(BoomText("oneShot = true")).ByName["dm_boom"], null));
+    }
+
+    /// <summary>Plan 1571: a one-way or one-shot clip with the Deploy button shown (the SIGINT dishes, the drills) is deployed by hand in flight, once, and is spent after; with showStartEvent off it is not.</summary>
+    [Fact]
+    public void A_one_shot_animate_module_is_deployed_by_hand_once_and_never_retracted()
+    {
+        foreach (var rule in new[] { "oneShot = true", "oneWayAnimation = true" })
+        {
+            var part = PartCatalogue.FromText(BoomText(rule + "\nstartEventGUIName = Deploy Dish")).ByName["dm_boom"];
+            Assert.True(Periapsis.Sim.Craft.AnimateGenericDeploy.IsToggleable(part, null), rule);
+            Assert.True(Periapsis.Sim.Craft.AnimateGenericDeploy.IsOneShot(part), rule);
+            Assert.Equal("Deploy Dish", Periapsis.Sim.Craft.AnimateGenericDeploy.ButtonLabel(part, atFullTime: false));
+            var hidden = PartCatalogue.FromText(BoomText(rule + "\nshowStartEvent = false")).ByName["dm_boom"];
+            Assert.False(Periapsis.Sim.Craft.AnimateGenericDeploy.IsToggleable(hidden, null), rule);
+            Assert.False(Periapsis.Sim.Craft.AnimateGenericDeploy.IsOneShot(hidden), rule);
+        }
+        // A part that goes both ways is not one-shot.
+        Assert.False(Periapsis.Sim.Craft.AnimateGenericDeploy.IsOneShot(PartCatalogue.FromText(BoomText("")).ByName["dm_boom"]));
+    }
+
+    private static string DishText(string transmitterExtra) => $$"""
+        PART
+        {
+            name = dm.dish
+            title = Dish
+            category = Science
+            mass = 0.1
+            MODULE
+            {
+                name = DMSIGINT
+                animationName = dishDeploy
+                oneShot = true
+                experimentID = dmSIGINT
+            }
+            MODULE
+            {
+                name = ModuleDataTransmitter
+                antennaType = RELAY
+                packetInterval = 0.1
+                packetSize = 2
+                packetResourceCost = 25
+                {{transmitterExtra}}
+            }
+        }
+        """;
+
+    /// <summary>Plan 1571: an antenna tied to the part's deploy clip (DeployFxModules beside a module that drives the animation) works only while deployed; one with no such key always works.</summary>
+    [Fact]
+    public void A_transmitter_that_names_a_deploy_module_follows_the_parts_animation()
+    {
+        Assert.True(ModuleBehaviourRegistry.TransmitterFollowsPartAnimation(PartCatalogue.FromText(DishText("DeployFxModules = 0")).ByName["dm_dish"]));
+        Assert.False(ModuleBehaviourRegistry.TransmitterFollowsPartAnimation(PartCatalogue.FromText(DishText("")).ByName["dm_dish"]));
     }
 
     private static string? AnimateGenericDeployClip(PartDefinition part) =>
@@ -304,6 +354,72 @@ public class DMagicScienceTests
         Assert.Equal(Periapsis.Sim.Craft.DeployPhase.Retracted, s.World.Vessels[0].DeployStates![boom].Phase);
         Assert.Equal(0.0, s.LastEcDrawRate - stowedDraw, 0.005);
         Assert.DoesNotContain(s.GetAvailableActions(0, boom), a => a.ActionId.StartsWith(DemoFreePlaySession.ActionModulePrefix, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Plan 1571: the SIGINT dish (modded copy) offers Deploy Dish in flight; stowed it relays nothing and cannot send; once out it relays, and the one-shot button is spent (no retract).
+    /// </summary>
+    [InstallFact]
+    [Trait("Tier", "Install")]
+    public void Install_the_sigint_dish_deploys_in_flight_and_relays_only_when_out()
+    {
+        var s = Pad("dmSIGINT.Small", above: false);
+        if (s is null)
+            return;
+        Run(s, 2);
+        var dish = PartOf(s, "dmSIGINT_Small"); // a part name's dot is an underscore once the craft is built
+        var phase = () => s.World.Vessels[0].DeployStates![dish].Phase;
+        Assert.Equal(Periapsis.Sim.Craft.DeployPhase.Retracted, phase());
+        var stowed = s.AntennaSummaryOf(0);
+        var stowedDish = Assert.Single(stowed.Antennas, a => a.PartId == dish);
+        _out.WriteLine("stowed: " + stowed.DebugLine + " active " + stowedDish.Active);
+        Assert.False(stowedDish.Active);
+        Assert.Equal(0, stowed.Relay.Count);
+        var data = new Periapsis.Sim.Science.ScienceData("dmSIGINT@KerbinInSpaceLow", "dmSIGINT", "x", 1.0, 1.0, 1.0, "r", "Kerbin", ScienceSituation.InSpaceLow);
+        Assert.Equal("the antenna is not extended", s.TransmitRefusal(0, data, dish));
+
+        var toggle = Assert.Single(s.GetAvailableActions(0, dish), a => a.ActionId == DemoFreePlaySession.ActionToggleAnimation);
+        Assert.Equal("Deploy Dish", toggle.Label);
+        Assert.True(toggle.Enabled);
+        Assert.Null(s.ExecuteAction(0, dish, DemoFreePlaySession.ActionToggleAnimation));
+        Run(s, 12);
+        Assert.Equal(Periapsis.Sim.Craft.DeployPhase.Extended, phase());
+        var deployed = s.AntennaSummaryOf(0);
+        _out.WriteLine("deployed: " + deployed.DebugLine);
+        Assert.True(Assert.Single(deployed.Antennas, a => a.PartId == dish).Active);
+        Assert.True(deployed.HasRelay);
+        Assert.True(deployed.Relay.CombinedMetres > 1e9);
+        var after = Assert.Single(s.GetAvailableActions(0, dish), a => a.ActionId == DemoFreePlaySession.ActionToggleAnimation);
+        Assert.False(after.Enabled); // "cannot be retracted"
+        Assert.NotNull(s.ExecuteAction(0, dish, DemoFreePlaySession.ActionToggleAnimation));
+        Assert.Equal(Periapsis.Sim.Craft.DeployPhase.Extended, phase());
+    }
+
+    /// <summary>Plan 1571, the census of the gap: every DMagic part whose Deploy button the mod shows for a one-way clip has a flight toggle now; the three SIGINT dishes also tie their relay to it, and the recon scopes need none (their button is hidden).</summary>
+    [InstallFact]
+    [Trait("Tier", "Install")]
+    public void Install_every_dmagic_one_way_deploy_part_has_a_flight_toggle()
+    {
+        if (ModRoot() is not { } root)
+            return;
+        var catalogue = PartCatalogue.FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(root)).Catalogue;
+        var oneWay = new List<string>();
+        foreach (var part in catalogue.Parts.Where(IsDMagicPart))
+        {
+            var animate = Periapsis.Sim.Craft.AnimateGenericDeploy.FindModule(part);
+            if (animate is null || !Periapsis.Sim.Craft.AnimateGenericDeploy.IsOneShot(part))
+                continue;
+            oneWay.Add(part.Name);
+            Assert.True(Periapsis.Sim.Craft.AnimateGenericDeploy.IsToggleable(part, null), part.Name);
+        }
+        _out.WriteLine("one-way deploy parts: " + string.Join(", ", oneWay));
+        foreach (var name in new[] { "dmSIGINT", "dmSIGINT.End", "dmSIGINT.Small" })
+        {
+            Assert.Contains(name, oneWay);
+            Assert.True(ModuleBehaviourRegistry.TransmitterFollowsPartAnimation(catalogue.ByName[name.Replace('.', '_')]), name);
+        }
+        Assert.DoesNotContain("dmReconSmall", oneWay);
+        Assert.DoesNotContain("dmReconLarge", oneWay);
     }
 
     /// <summary>The recon scope counts five times the body's space threshold as "in space low": a place that is in space high for any other experiment.</summary>

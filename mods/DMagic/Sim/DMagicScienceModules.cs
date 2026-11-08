@@ -39,7 +39,7 @@ public sealed class DMagicMod : IPeriapsisMod
         ["DMBioDrill"] = new(Pack, "As DMModuleScienceAnimate, refused over an airless body unless it is one of seven the mod's code names; the doubling of the value at one of them is not applied", SameKeys),
         ["DMBathymetry"] = new(Pack, "As DMModuleScienceAnimate with the mod's situation: splashed in the sea, in space high elsewhere, the biome with a Shallow suffix (part depth is not simulated)", SameKeys),
         ["DMReconScope"] = new(Pack, "As DMModuleScienceAnimate with in space low reaching five times the body's space threshold; the planet scan for contracts is not applied", SameKeys),
-        ["DMSIGINT"] = new(Pack, "As DMModuleScienceAnimate with in space low reaching ten times the body's space threshold; breaking of the dish and the survey contracts are not applied", SameKeys),
+        ["DMSIGINT"] = new(Pack, "As DMModuleScienceAnimate with in space low reaching ten times the body's space threshold; the Deploy Dish button works in flight once (a one-shot clip is never retracted, a reset leaves it out) and the part's relay (`DeployFxModules`) works only while it is out; breaking of the dish and the survey contracts are not applied", SameKeys),
         ["DMMagBoomModule"] = new(Pack, "Takes its ElectricCharge RESOURCE rate only while the boom is deployed and runMagnetometer is true; nothing while it is stowed. The field readout has no behaviour here; the boom's experiment is a DMModuleScienceAnimate", "runMagnetometer, RESOURCE (ElectricCharge rate)"),
         ["DMEnviroSensor"] = new(Pack, "Accepted: the gauge needle animation of a stock-style sensor has no behaviour here; the sensor's experiment is a DMModuleScienceAnimate", "sensorType"),
     };
@@ -119,6 +119,13 @@ public sealed class DMagicScienceModuleDefinition : ModuleBehaviourDefinition
             var shown = ModuleBehaviourRegistry.Bool(module, "showEndEvent", true) || ModuleBehaviourRegistry.Bool(module, "showToggleEvent", false);
             if (!oneWay && shown)
                 animation.Add(new ConfigPair("periapsisManualToggle", "true")); // the key AnimateGenericDeploy.ManualToggleKey reads (the mod project does not reference sim)
+            // Plan 1571: a one-way or one-shot clip is still deployed by hand while showStartEvent (default true) shows the Deploy button; it plays once and never reverses
+            // (the stock one-shot rule, disableAfterPlaying: the press is spent once the clip is out). The SIGINT dishes, the bio drill, the X-ray drill, DAN and the laser are such parts.
+            else if (oneWay && ModuleBehaviourRegistry.Bool(module, "showStartEvent", true))
+            {
+                animation.Add(new ConfigPair("periapsisManualToggle", "true"));
+                animation.Add(new ConfigPair("disableAfterPlaying", "true"));
+            }
             if (ModuleBehaviourRegistry.Text(module, "toggleEventGUIName") is { } toggleName)
                 animation.Add(new ConfigPair("actionGUIName", toggleName));
             animation.SourceFile = module.SourceFile;

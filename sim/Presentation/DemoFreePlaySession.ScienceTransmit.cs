@@ -70,7 +70,7 @@ public sealed partial class DemoFreePlaySession
                 why = "the antenna is broken";
                 continue;
             }
-            if (IsAntennaName(part.PartName ?? "") && !DeployStateOf(entry, part.PartInstanceId).IsExtended)
+            if (IsDeployGatedAntenna(part.PartName ?? "") && !DeployStateOf(entry, part.PartInstanceId).IsExtended)
             {
                 why = "the antenna is not extended";
                 continue;

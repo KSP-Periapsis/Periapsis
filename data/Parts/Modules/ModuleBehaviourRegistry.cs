@@ -202,7 +202,13 @@ public static class ModuleBehaviourRegistry
     /// </summary>
     public static IReadOnlySet<string>? DeployGatedModules(PartDefinition part) => GatedCache.GetValue(part, BuildGated).Set;
 
-    private sealed class GatedBox { public IReadOnlySet<string>? Set; }
+    /// <summary>
+    /// Plan 1571: true when the part's antenna (<c>ModuleDataTransmitter</c>) is tied to the part's deploy animation: the transmitter names a <c>DeployFxModules</c> index and the part carries a module that
+    /// drives the animation (<see cref="ModuleBehaviourDefinition.DrivesPartAnimation"/>). Such an antenna relays and transmits only while the part is deployed. Read once per definition.
+    /// </summary>
+    public static bool TransmitterFollowsPartAnimation(PartDefinition part) => GatedCache.GetValue(part, BuildGated).TransmitterGated;
+
+    private sealed class GatedBox { public IReadOnlySet<string>? Set; public bool TransmitterGated; }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, GatedBox> GatedCache = new();
 
@@ -216,10 +222,17 @@ public static class ModuleBehaviourRegistry
         if (!driven)
             return new GatedBox();
         HashSet<string>? set = null;
+        var transmitterGated = false;
         foreach (var child in part.SourceNode.Nodes)
-            if (ModuleName(child) is { } name && table.TryGetValue(name, out var definition) && definition.FollowsPartAnimation)
+        {
+            if (ModuleName(child) is not { } name)
+                continue;
+            if (table.TryGetValue(name, out var definition) && definition.FollowsPartAnimation)
                 (set ??= new HashSet<string>(StringComparer.Ordinal)).Add(name);
-        return new GatedBox { Set = set };
+            if (string.Equals(name, "ModuleDataTransmitter", StringComparison.Ordinal) && child.GetValues("DeployFxModules").Count > 0)
+                transmitterGated = true;
+        }
+        return new GatedBox { Set = set, TransmitterGated = transmitterGated };
     }
 
     private static IReadOnlyList<IModuleBehaviour> Build(PartDefinition part)

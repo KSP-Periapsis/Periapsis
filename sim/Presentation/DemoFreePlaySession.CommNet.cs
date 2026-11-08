@@ -65,7 +65,7 @@ public sealed partial class DemoFreePlaySession
             var modules = WithFeedBonus(TransmitterModulesOf(part.PartName), part.PartInstanceId, feedHits);
             if (modules.Count == 0)
                 continue;
-            var deployable = IsAntennaName(part.PartName ?? "");
+            var deployable = IsDeployGatedAntenna(part.PartName ?? ""); // plan 1571: a dish tied to its deploy clip relays only when out
             antennaParts.Add(new VesselAntennaPart(part.PartInstanceId, part.PartName ?? "", modules, deployable, deployable && DeployStateOf(entry, part.PartInstanceId).IsExtended && !IsBroken(entry, part.PartInstanceId)));
         }
         return VesselAntennas.Summarise(antennaParts);
