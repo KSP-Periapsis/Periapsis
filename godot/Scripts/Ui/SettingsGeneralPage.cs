@@ -170,6 +170,26 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         AddChild(UiKit.FormRow(Txt.Get("#PERI_set_physics_low"), physicsLow));
         AddChild(Note(Txt.Get("#PERI_set_physics_note")));
 
+        // Plan 1573: the conic patch limit (how many sphere changes the predicted and planned paths follow).
+        var conic = new OptionButton { Name = "ConicPatchLimit", FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        foreach (var option in SettingsService.ConicPatchLimitOptions)
+            conic.AddItem(option.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var storedLimit = _settings.ConicPatchLimit;
+        var shown = Array.IndexOf(SettingsService.ConicPatchLimitOptions, storedLimit);
+        if (shown < 0)
+        {
+            conic.AddItem(storedLimit.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            shown = conic.ItemCount - 1;
+        }
+        conic.Select(shown);
+        conic.ItemSelected += index =>
+        {
+            if (index >= 0 && index < SettingsService.ConicPatchLimitOptions.Length)
+                _settings.SetConicPatchLimit(SettingsService.ConicPatchLimitOptions[index]);
+        };
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_conic_limit"), conic));
+        AddChild(Note(Txt.Get("#PERI_set_conic_limit_note")));
+
         if (_openDebug is not null)
         {
             AddChild(UiKit.HorizontalDivider());

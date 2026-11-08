@@ -49,7 +49,9 @@ public sealed class SettingsService
         {
             explicitPath = System.IO.Path.Combine(harnessOutputDirectory, GameSettingsStore.FileName);
         }
-        return new SettingsService(GameSettingsStore.ResolveSettingsPath(explicitPath));
+        var service = new SettingsService(GameSettingsStore.ResolveSettingsPath(explicitPath));
+        service.ApplyConicPatchLimit(); // plan 1573: the path builder's limit comes from the settings from the first time they are opened
+        return service;
     }
 
     /// <summary>Re-reads the file.</summary>
@@ -166,6 +168,31 @@ public sealed class SettingsService
     /// <summary>Stores the map's network overlay mode, carrying the head's other keys across.</summary>
     public void SetNetworkOverlayMode(Periapsis.Sim.CommNet.NetworkOverlayMode mode) =>
         Update(file => file.WithHead(GodotGraphicsSettings.HeadName, (file.HeadSection(GodotGraphicsSettings.HeadName) ?? HeadSettings.Empty).With(NetworkOverlayKey, ((int)mode).ToString(System.Globalization.CultureInfo.InvariantCulture))));
+
+    private const string ConicPatchLimitKey = "conicPatchLimit";
+
+    /// <summary>The values the settings window offers for the conic patch limit.</summary>
+    public static readonly int[] ConicPatchLimitOptions = { 1, 2, 3, 4, 5, 6, 8, 10, 15, 20 };
+
+    /// <summary>
+    /// Plan 1573: how many sphere changes a predicted or planned path follows after the craft's own orbit (the original's "Conic Patch Limit"; owner's default 3). A setting of the player, kept in the
+    /// Godot head's own section; applied to <see cref="Periapsis.Sim.Orbit.ForwardOrbitPath.PatchLimit"/> by <see cref="ApplyConicPatchLimit"/>.
+    /// </summary>
+    public int ConicPatchLimit =>
+        int.TryParse(Current.HeadSection(GodotGraphicsSettings.HeadName)?.Get(ConicPatchLimitKey), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var limit)
+        && limit >= 1 && limit <= Periapsis.Sim.Orbit.ForwardOrbitPath.MaxPatches
+            ? limit
+            : Periapsis.Sim.Orbit.ForwardOrbitPath.DefaultPatchLimit;
+
+    /// <summary>Stores the conic patch limit and applies it at once.</summary>
+    public void SetConicPatchLimit(int limit)
+    {
+        Update(file => file.WithHead(GodotGraphicsSettings.HeadName, (file.HeadSection(GodotGraphicsSettings.HeadName) ?? HeadSettings.Empty).With(ConicPatchLimitKey, limit.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+        ApplyConicPatchLimit();
+    }
+
+    /// <summary>Gives the path builder the stored limit.</summary>
+    public void ApplyConicPatchLimit() => Periapsis.Sim.Orbit.ForwardOrbitPath.PatchLimit = ConicPatchLimit;
 
     /// <summary>The volumes (the defaults when the player never set any), plan 315.</summary>
     public SoundSettings Sound => Current.Sound ?? SoundSettings.CreateDefault();

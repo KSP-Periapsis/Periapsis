@@ -128,8 +128,21 @@ public sealed partial class MapCheck
             {
                 var home = Home();
                 var radius = home.EquatorialRadius ?? 0;
-                SetEllipse(radius + 100_000.0, radius + 200_000.0, 0.3);
                 _session.ManoeuvrePlan.Restore(Array.Empty<ManoeuvreNode>(), -1);
+                if (EncounterPlanet)
+                {
+                    // Plan 1573: the owner's case: a 150 km circular orbit and the Transfer planner's node to the innermost planet, the map on the vessel.
+                    SetEllipse(radius + 150_000.0, radius + 150_000.0, 0.3);
+                    _session.TransferWaitsForInPlaneWindow = System.Environment.GetEnvironmentVariable("PERIAPSIS_MAP_INPLANE") == "1";
+                    _targetId = InnermostPlanet().Id;
+                    _map.FocusVessel(DemoFreePlaySession.PrimaryVesselIndex);
+                    _map.Camera.OrbitMetres = 4.0e7;
+                    _map.Camera.Pitch = 1.3;
+                    _nextAt = t + 0.5;
+                    _step = 71;
+                    break;
+                }
+                SetEllipse(radius + 100_000.0, radius + 200_000.0, 0.3);
                 _targetId = Moon(home.Id).Id;
                 _map.FocusBody(home.Id);
                 _map.Camera.OrbitMetres = 4.0e7;
@@ -153,6 +166,12 @@ public sealed partial class MapCheck
                     _done = true;
                     _finish();
                     return;
+                }
+                if (EncounterPlanet)
+                {
+                    // Wide enough to see the heliocentric path between the planets, the vessel in the middle.
+                    _map.Camera.OrbitMetres = 2.5e10;
+                    _map.Camera.Pitch = 1.3;
                 }
                 _nextAt = t + 0.8;
                 _step = 72;
@@ -251,6 +270,25 @@ public sealed partial class MapCheck
             return;
         switch (_step)
         {
+            case 72 when EncounterPlanet:
+            {
+                ReadPlanetEncounter("vesselFocus");
+                _saveShot(System.IO.Path.Combine(_outDir, "encounter-planet-vessel-focus.png"));
+                _map.FocusBody(_targetId);
+                _map.Camera.OrbitMetres = 4.0e7;
+                _map.Camera.Pitch = 1.2;
+                _nextAt = t + 0.8;
+                _step = 73;
+                break;
+            }
+            case 73 when EncounterPlanet:
+            {
+                ReadPlanetEncounter("targetFocus");
+                _saveShot(System.IO.Path.Combine(_outDir, "encounter-planet-target-focus.png"));
+                _done = true;
+                _finish();
+                break;
+            }
             case 72:
             {
                 ReadEncounterMarkers();
@@ -359,6 +397,107 @@ public sealed partial class MapCheck
         }
         _done = true;
         _finish();
+    }
+
+    /// <summary>Plan 1573: <c>PERIAPSIS_MAP_ENCOUNTER=planet</c> runs the encounter phase for the Transfer planner's node from a 150 km orbit to the innermost planet (<c>PERIAPSIS_MAP_INPLANE=1</c> with the in-plane window option on).</summary>
+    private static bool EncounterPlanet => System.Environment.GetEnvironmentVariable("PERIAPSIS_MAP_ENCOUNTER") == "planet";
+
+    private Periapsis.Sim.Bodies.BodyRecord InnermostPlanet()
+    {
+        Periapsis.Sim.Bodies.BodyRecord? best = null;
+        var star = _session.World.Bodies[0];
+        foreach (var b in _session.World.Bodies)
+        {
+            if (b.ParentId is null)
+                star = b;
+        }
+        foreach (var b in _session.World.Bodies)
+        {
+            if (b.ParentId == star.Id && b.Ephemeris is { } eph && (best is null || eph.Elements.SemiMajorAxis < best.Value.Ephemeris!.Value.Elements.SemiMajorAxis))
+                best = b;
+        }
+        return best ?? throw new InvalidOperationException("the star has no planet");
+    }
+
+    /// <summary>
+    /// Plan 1573: what the map holds for the planned transfer to a planet, against what the sim path holds: the planned lines by kind and the body they are about, the pick paths, the patch markers,
+    /// the Encounter marker's place on the line and on the screen, and the Pe marker's height against the planner's closest approach. All of it is written to the report under <paramref name="tag"/>.
+    /// </summary>
+    private void ReadPlanetEncounter(string tag)
+    {
+        var set = _map.LastSet;
+        var section = new Dictionary<string, object?>();
+        var target = default(Periapsis.Sim.Bodies.BodyRecord);
+        foreach (var b in _session.World.Bodies)
+        {
+            if (b.Id == _targetId)
+                target = b;
+        }
+        var size = Viewport.GetVisibleRect().Size;
+        var lines = new List<string>();
+        var targetLines = 0;
+        foreach (var line in set.Lines)
+        {
+            if (line.Kind is OrbitLineKind.GhostCurrent or OrbitLineKind.GhostPatch or OrbitLineKind.GhostPatchLater or OrbitLineKind.GhostTransfer)
+            {
+                lines.Add($"{line.Kind} owner {line.OwnerId} about {line.AttractorId}: {line.Count} points");
+                if (line.AttractorId == _targetId && line.Count >= 2)
+                    targetLines++;
+            }
+        }
+        section["ghostLines"] = lines;
+        var paths = new List<string>();
+        foreach (var path in set.PickPaths)
+        {
+            if (path.Index == 1 && path.Points.Count > 0)
+                paths.Add($"index {path.Index} later {path.Later} about {path.AttractorId}: {path.Points.Count} points UT {path.Points[0].Ut:F0} to {path.Points[path.Points.Count - 1].Ut:F0}");
+        }
+        section["planPickPaths"] = paths;
+        var markers = new List<string>();
+        OrbitMarker? encounter = null, pe = null;
+        foreach (var m in set.PatchMarkers)
+        {
+            if (m.NodeIndex != 0)
+                continue;
+            var screen = SetScreen(m.Position);
+            markers.Add($"{m.Kind} patch {m.PatchIndex}: {m.Label} at screen ({screen.X:F0}, {screen.Y:F0}) of {size.X:F0}x{size.Y:F0}");
+            if (m.Kind == OrbitMarkerKind.Encounter && m.PatchIndex >= 1) encounter = m;
+            if (m.Kind == OrbitMarkerKind.Periapsis && m.PatchIndex >= 1) pe = m;
+        }
+        section["patchMarkers"] = markers;
+        section["planner"] = new Dictionary<string, object?>
+        {
+            ["node"] = _session.ManoeuvrePlan.Count > 0 ? _session.ManoeuvrePlan.Nodes[0] : null,
+            ["predictedClosestApproachMetres"] = _session.LastHohmannPlan?.PredictedClosestApproachMetres,
+            ["targetSphereMetres"] = target.SphereOfInfluenceRadius,
+        };
+        // The sim's own chain for the same node.
+        var vessel = _session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Vessel;
+        if (_session.ManoeuvrePlan.Count > 0
+            && _session.ManoeuvrePlan.GetChainedStates(vessel, _session.World.Bodies, _session.World.BodyPositions, _session.World.BodyVelocities) is { } states
+            && _session.ManoeuvrePlan.GetChainedSegments(states, _session.World.Bodies, _session.World.BodyPositions, _session.World.BodyVelocities, OrbitLines.GhostSamplesPerSegment) is { } segments)
+        {
+            var simPatches = new List<string>();
+            foreach (var p in segments[0].Patches)
+                simPatches.Add($"body {p.BodyId} UT {p.EntryUt:F0} to {p.ExitUt?.ToString("F0") ?? "-"}: {p.Points.Count} points");
+            section["simPatches"] = simPatches;
+            if (!System.Linq.Enumerable.Any(segments[0].Patches, p => p.BodyId == _targetId))
+                Fail($"{tag}: the sim path after the node has no patch about the target");
+        }
+        _report["planetEncounter-" + tag] = section;
+        if (targetLines == 0) Fail($"{tag}: no planned line about the target planet");
+        if (encounter is not { } e)
+        {
+            Fail($"{tag}: no Encounter marker on a patch after the star's");
+        }
+        else
+        {
+            var screen = SetScreen(e.Position);
+            var onScreen = screen.X >= 0 && screen.Y >= 0 && screen.X <= size.X && screen.Y <= size.Y;
+            section["encounterOnScreen"] = onScreen;
+            if (tag == "targetFocus" && !onScreen) Fail($"{tag}: the Encounter marker is off the screen at ({screen.X:F0}, {screen.Y:F0})");
+        }
+        if (pe is null) Fail($"{tag}: no Pe marker on the encounter patch");
     }
 
     private void ReadEncounterMarkers()

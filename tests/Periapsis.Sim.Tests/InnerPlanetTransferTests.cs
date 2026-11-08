@@ -105,6 +105,85 @@ public class InnerPlanetTransferTests
     }
 
     [Fact]
+    public void The_in_plane_window_option_waits_for_a_departure_nearer_the_targets_line_of_nodes()
+    {
+        var bodies = SmallSystem(innerInclination: 7.0 * System.Math.PI / 180.0, innerEccentricity: 0.1);
+        var chaser = Parking(0.0);
+        Assert.True(HohmannPlanner.TryPlanToBody(chaser, bodies, InnerId, out var soon, out var failure, waitForInPlaneWindow: false), failure);
+        Assert.True(HohmannPlanner.TryPlanToBody(chaser, bodies, InnerId, out var inPlane, out failure, waitForInPlaneWindow: true), failure);
+        var home = bodies.First(b => b.Id == HomeId).Ephemeris!.Value.Elements;
+        var inner = bodies.First(b => b.Id == InnerId).Ephemeris!.Value.Elements;
+        double OutOfPlane(HohmannPlanToBodyResult plan)
+        {
+            var departure = plan.Node1.UniversalTime + 35_000.0;
+            var h = TwoBody.StateFromElements(StarMu, home, departure);
+            var normal = Vec3.Cross(h.Position, h.Velocity).Normalized;
+            var arrival = TwoBody.StateFromElements(StarMu, inner, departure + plan.Transfer.TransferTime).Position.Normalized;
+            return System.Math.Abs(Vec3.Dot(arrival, normal));
+        }
+        _output.WriteLine($"soon: wait {soon!.Value.WaitTime:F0} s out of plane {OutOfPlane(soon.Value):F3}; in plane: wait {inPlane!.Value.WaitTime:F0} s out of plane {OutOfPlane(inPlane.Value):F3}");
+        Assert.NotEqual(soon.Value.Node1.UniversalTime, inPlane.Value.Node1.UniversalTime, 0);
+        Assert.True(OutOfPlane(inPlane.Value) <= OutOfPlane(soon.Value) + 1e-9);
+        Assert.True(OutOfPlane(inPlane.Value) < 0.05, "the in-plane window leaves the target within about three degrees of the plane");
+        // And it still reaches the planet.
+        Assert.NotNull(EncounterPatch(bodies, inPlane.Value, chaser, InnerId));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(6)]
+    public void A_drawn_patch_ends_at_a_sphere_change_or_closes_and_the_patch_limit_is_kept(int limit)
+    {
+        var bodies = SmallSystem();
+        var chaser = Parking(0.0);
+        Assert.True(HohmannPlanner.TryPlanToBody(chaser, bodies, InnerId, out var result, out var failure), failure);
+        var node = result!.Value.Node1;
+        var (pos, vel) = BodyPropagator.ComputeAll(bodies, node.UniversalTime);
+        var after = RailsPropagator.ApplyImpulsiveDeltaVLocal(new RailsVessel(HomeId, chaser.Elements, node.UniversalTime), bodies, pos, node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial, vel);
+        var path = ForwardOrbitPath.Sample(after, bodies, pos, vel, node.UniversalTime, 512, 6.0e5, patchLimit: limit);
+        Assert.NotEmpty(path.Patches);
+        Assert.True(path.Patches.Count <= limit, $"{path.Patches.Count} patches with a limit of {limit}");
+        foreach (var patch in path.Patches)
+        {
+            var body = bodies.First(b => b.Id == patch.BodyId);
+            var first = patch.Points[0];
+            var last = patch.Points[^1];
+            var closes = patch.Elements.Eccentricity < 1.0 && patch.Elements.SemiMajorAxis > 0.0
+                && last.Ut - patch.EntryUt >= 0.98 * TwoBody.Period(body.Mu, patch.Elements.SemiMajorAxis);
+            var atSphereChange = patch.ExitUt is not null;
+            _output.WriteLine($"patch body {patch.BodyId}: a={patch.Elements.SemiMajorAxis:E3} e={patch.Elements.Eccentricity:F2} M={patch.Elements.MeanAnomaly:F2} epoch {patch.Elements.Epoch:F0} entry {patch.EntryUt:F0} points {patch.Points.Count} to {last.Ut:F0} exit {patch.ExitUt}");
+            Assert.True(closes || atSphereChange, $"patch about body {patch.BodyId} ends in space: {last.Ut - first.Ut:F0} s drawn, exit {patch.ExitUt}, last radius {last.Relative.Magnitude:E3} of a sphere of {body.SphereOfInfluenceRadius:E3}");
+        }
+    }
+
+    [Theory]
+    [InlineData(130.18, -610.0)]
+    [InlineData(130.18, 300.0)]
+    [InlineData(130.18, 673.0)]
+    [InlineData(1.5, 5.0)]
+    public void The_hyperbolic_kepler_solution_satisfies_the_equation_for_a_fast_flyby(double e, double m)
+    {
+        var f = TwoBody.SolveKeplerHyperbolic(m, e);
+        Assert.InRange(System.Math.Abs(e * System.Math.Sinh(f) - f - m), 0.0, 1e-6 * System.Math.Max(1.0, System.Math.Abs(m)));
+    }
+
+    [Fact]
+    public void A_flyby_patch_is_drawn_to_the_edge_of_the_sphere_it_flies_through()
+    {
+        // The encounter patch of the transfer to the inner planet was a stub that stopped inside the sphere (twice the straight crossing time at the arrival speed).
+        var bodies = SmallSystem();
+        var chaser = Parking(0.0);
+        Assert.True(HohmannPlanner.TryPlanToBody(chaser, bodies, InnerId, out var result, out var failure), failure);
+        var patch = EncounterPatch(bodies, result!.Value, chaser, InnerId);
+        Assert.NotNull(patch);
+        var inner = bodies.First(b => b.Id == InnerId);
+        Assert.True(patch!.ExitUt is not null, "the encounter patch has no exit");
+        Assert.True(patch.Points[^1].Relative.Magnitude > 0.9 * inner.SphereOfInfluenceRadius, $"the patch stops at {patch.Points[^1].Relative.Magnitude:E3} m of a sphere of {inner.SphereOfInfluenceRadius:E3} m");
+    }
+
+    [Fact]
     public void A_closed_orbit_far_ahead_and_a_plan_with_the_transfer_cost_little_to_ask_for()
     {
         var bodies = SmallSystem();
@@ -155,6 +234,42 @@ public class InnerPlanetTransferTests
         Assert.True(sw.Elapsed.TotalMilliseconds < 150.0);
         var set = new OrbitLines().Sample(session.World, Query(session, homeId));
         Assert.Contains(set.PatchMarkers, m => m.Kind == OrbitMarkerKind.Encounter && m.NodeIndex == 0);
+    }
+
+    [Trait("Tier", "Install")]
+    [InstallFact]
+    public void Stock_home_to_the_innermost_planet_has_an_encounter_for_most_start_times()
+    {
+        var data = KspCorpus.KspDataDirectory;
+        if (data == null)
+            return;
+        var catalogue = InstallCache.BodiesFromInstall(data);
+        var text = Periapsis.Data.Scene.StockBodyConfigGenerator.Generate(catalogue, data);
+        var all = Periapsis.Sim.Config.BodyCatalogueConfig.Parse(text).ToList();
+        var star = all.First(b => b.ParentId is null);
+        var planets = all.Where(b => b.ParentId == star.Id && b.Ephemeris is not null).OrderBy(b => b.Ephemeris!.Value.Elements.SemiMajorAxis).ToList();
+        var innerId = planets[0].Id;
+        var home = planets.OrderBy(b => System.Math.Abs(b.Ephemeris!.Value.Elements.SemiMajorAxis - 1.36e10)).First();
+        var miss = 0;
+        var total = 0;
+        for (var ut = 0.0; ut < 4.0e7; ut += 1.3e6)
+        {
+            var chaser = new RailsVessel(home.Id, new OrbitalElements(home.EquatorialRadius!.Value + 150_000.0, 0.0, 0.0, 0.0, 0.0, 0.3, ut, home.Id), ut);
+            var sw = Stopwatch.StartNew();
+            if (!HohmannPlanner.TryPlanToBody(chaser, all, innerId, out var result, out var failure))
+            {
+                _output.WriteLine($"UT {ut:F0}: refused {failure}");
+                continue;
+            }
+            total++;
+            var patch = EncounterPatch(all, result!.Value, chaser, innerId);
+            if (patch is null)
+                miss++;
+            _output.WriteLine($"UT {ut:F0}: {(patch is null ? "NO ENCOUNTER" : "encounter")} miss {InterplanetaryAim.Last.MissMetres:F0} m after {InterplanetaryAim.Last.Evaluations} paths ({sw.Elapsed.TotalMilliseconds:F0} ms), wait {result.Value.WaitTime:F0}, normal {result.Value.Node1.DeltaVNormal:F0}");
+        }
+        _output.WriteLine($"{miss} of {total} without an encounter");
+        // The planet's orbit is tilted 7 degrees and eccentric 0.2: some start times have no window the search reaches (3 of 31 here); before plan 1573 it was 23 of 31.
+        Assert.True(miss <= total / 5, $"{miss} of {total} start times have no encounter");
     }
 
     private static OrbitLineQuery Query(DemoFreePlaySession session, int focusBodyId)

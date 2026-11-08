@@ -60,7 +60,22 @@ public static class ForwardOrbitPath
     }
 
     /// <summary>The most patches chained after the vessel own orbit (the encounter, then what follows it).</summary>
-    public const int MaxPatches = 4;
+    public const int MaxPatches = 20;
+
+    /// <summary>The default of the player's "Conic patch limit" setting (owner, 2026-11-08; the original's is 3).</summary>
+    public const int DefaultPatchLimit = 3;
+
+    private static int _patchLimit = DefaultPatchLimit;
+
+    /// <summary>
+    /// Plan 1573: how many patches after the vessel's own orbit a path follows (the setting "Conic patch limit"), 1 to <see cref="MaxPatches"/>. The last one is not cut: a closed orbit is drawn for its
+    /// revolution, an open one to the edge of its sphere. Set once by the head from the settings.
+    /// </summary>
+    public static int PatchLimit
+    {
+        get => _patchLimit;
+        set => _patchLimit = System.Math.Clamp(value, 1, MaxPatches);
+    }
 
     public sealed class Result
     {
@@ -115,7 +130,8 @@ public static class ForwardOrbitPath
         IReadOnlyDictionary<int, Vec3>? velocitiesNow,
         double startUt,
         int maxSamples,
-        double surfaceRadius = 0)
+        double surfaceRadius = 0,
+        int? patchLimit = null)
     {
         Guard.ThrowIfNull(vessel);
         Guard.ThrowIfNull(bodies);
@@ -291,7 +307,7 @@ public static class ForwardOrbitPath
         var chain = new List<Patch>();
         var next = BuildChain(
             bodies, newBodyId.Value, tCross, inertialCross,
-            positionsNow, velocitiesNow, maxSamples / 2, chain);
+            positionsNow, velocitiesNow, maxSamples / 2, chain, System.Math.Clamp(patchLimit ?? PatchLimit, 1, MaxPatches));
         return new Result(currentPts, next, newBodyId, loop: false, patches: chain);
     }
 
@@ -307,11 +323,12 @@ public static class ForwardOrbitPath
         IReadOnlyDictionary<int, Vec3> positionsNow,
         IReadOnlyDictionary<int, Vec3>? velocitiesNow,
         int samples,
-        List<Patch> chain)
+        List<Patch> chain,
+        int limit)
     {
         IReadOnlyList<Point> first = Array.Empty<Point>();
         var bodyId = firstBodyId;
-        for (var k = 0; k < MaxPatches; k++)
+        for (var k = 0; k < limit; k++)
         {
             var body = FindBody(bodies, bodyId);
             var pts = TryBuildPatch(
@@ -393,39 +410,31 @@ public static class ForwardOrbitPath
         if (!TrySpan(newBody.Mu, elNew, newBody.SphereOfInfluenceRadius, out var span, out var bound))
             return Array.Empty<Point>();
 
-        // A captured ellipse (apoapsis inside the new SOI) is limited to half the
-        // period — showing a full orbit is visually misleading (the "transfer arc"
-        // should indicate where the vessel is heading, not a complete loop).
-        // A fly-by would leave again — walk a chord-scale span and cut at the exit
-        // so the orange stub is actually visible instead of one sample then gone.
+        // A captured ellipse (apoapsis inside the new SOI). Plan 1573: a path never ends in empty space, so it is drawn for the whole revolution (it was half a period, or the next periapsis,
+        // plans 384 and 435) or up to the sphere it meets, found below. An open path (a fly-by) is walked to the radius cap just outside the sphere.
         var soi = newBody.SphereOfInfluenceRadius;
         captured = bound
             && soi > 0
             && TwoBody.ApoapsisRadius(elNew.SemiMajorAxis, elNew.Eccentricity) < soi;
-        if (captured)
+
+        // Plan 970: even steps in true anomaly (a flyby's bend at periapsis got one or two chords with even time steps). Plan 1573: an open path is walked to the radius cap just outside the
+        // sphere (the walk ends at the cap), not to twice the straight crossing time: a fast flyby that bends and slows at periapsis was still inside its sphere when the line stopped.
+        var haveCap = false;
+        if (!captured && !bound && soi > 0 && TryHyperbolicSecondsToRadius(newBody.Mu, elNew, tCross, soi * 1.1, out var untilCap) && untilCap > 0.0)
         {
-            // Limit to half the orbital period for a transfer arc preview, or (plan 435) as far as the next periapsis if that is later: the periapsis marker
-            // is on the drawn arc, not a point off its end (a patch entered past apoapsis reaches its periapsis more than half a period on).
-            var meanMotion = TwoBody.MeanMotion(newBody.Mu, elNew.SemiMajorAxis);
-            var untilPeriapsis = span;
-            if (meanMotion > 0 && double.IsFinite(meanMotion))
-            {
-                var m = OrbitalMath.WrapTwoPi(elNew.MeanAnomaly + meanMotion * (tCross - elNew.Epoch));
-                untilPeriapsis = OrbitalMath.WrapTwoPi(-m) / meanMotion;
-            }
-            span = System.Math.Min(span, System.Math.Max(span * 0.5, untilPeriapsis * 1.001));
+            // The end of the walk is the radius cap. (The span of an open path assumes it starts at periapsis, 1.5 times the time out to the sphere's edge: a path that enters the sphere
+            // and has all of that still to go, a fast flyby, was cut at twice the way in.)
+            span = untilCap * 1.001;
+            haveCap = true;
         }
-        else
+        var patchTimes = TimesByTrueAnomaly(newBody.Mu, elNew, tCross, tCross + span, samples, captured ? 0 : soi * 1.1);
+        if (patchTimes is null && !captured && !haveCap)
         {
             var vRel = (inertial.Velocity - VelAt(vel0, newBodyId)).Magnitude;
-            // Twice the straight-line crossing time: a bent path inside the sphere takes longer than the chord, and the radius cap ends the walk at the exit.
             var chord = 4.0 * soi / System.Math.Max(vRel, 1.0);
             if (chord > 0 && double.IsFinite(chord))
                 span = System.Math.Min(span, chord);
         }
-
-        // Plan 970: even steps in true anomaly (a flyby's bend at periapsis got one or two chords with even time steps).
-        var patchTimes = TimesByTrueAnomaly(newBody.Mu, elNew, tCross, tCross + span, samples, captured ? 0 : soi * 1.1);
         var pts = new List<Point>(samples);
         var denom = samples - 1;
         var pos = new Dictionary<int, Vec3>(bodies.Count);
@@ -848,6 +857,31 @@ public static class ForwardOrbitPath
         }
         result[samples - 1] = times[m - 1];
         return result;
+    }
+
+    /// <summary>Plan 1573: the seconds from <paramref name="tFrom"/> until a hyperbola leaves (outbound) the radius <paramref name="radius"/>; false when it cannot be told or the path is already beyond it.</summary>
+    private static bool TryHyperbolicSecondsToRadius(double mu, OrbitalElements el, double tFrom, double radius, out double seconds)
+    {
+        seconds = 0.0;
+        var e = el.Eccentricity;
+        var a = el.SemiMajorAxis;
+        if (!(e > 1.0) || !(a < 0.0) || !(radius > 0.0))
+            return false;
+        var n = TwoBody.MeanMotion(mu, a);
+        if (!(n > 0.0) || !double.IsFinite(n))
+            return false;
+        var p = a * (1.0 - e * e);
+        var cosNu = (p / radius - 1.0) / e;
+        if (!(cosNu > -1.0 && cosNu < 1.0))
+            return false;
+        var coshF = (e + cosNu) / (1.0 + e * cosNu);
+        if (!(coshF >= 1.0))
+            return false;
+        var f = System.Math.Acosh(coshF);
+        var mCap = e * System.Math.Sinh(f) - f;
+        var m0 = el.MeanAnomaly + n * (tFrom - el.Epoch);
+        seconds = (mCap - m0) / n;
+        return double.IsFinite(seconds);
     }
 
     private static double Turn(Vec3 a, Vec3 b) =>

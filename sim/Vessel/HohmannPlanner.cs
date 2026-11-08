@@ -333,7 +333,7 @@ public static class HohmannPlanner
         // component are adjusted until the path passes inside the target's sphere of influence.
         if (targetBody.Value.ParentId != chaser.DominantBodyId
             && FindBody(bodies, chaser.DominantBodyId) is var homeBody && homeBody.ParentId is int starId
-            && InterplanetaryAim.TryAim(chaser, bodies, homeBody, FindBody(bodies, starId), targetBody.Value, chaser.UniversalTime + wait, transfer.DeltaV1Prograde, burnDeltaV, out var planetAim))
+            && InterplanetaryAim.TryAim(chaser, bodies, homeBody, FindBody(bodies, starId), targetBody.Value, chaser.UniversalTime + wait, transfer.DeltaV1Prograde, burnDeltaV, transfer.TransferTime, waitForInPlaneWindow ? InterplanetaryAim.InPlaneWindows : InterplanetaryAim.DefaultWindows, out var planetAim))
         {
             node1 = planetAim.Node;
             wait = node1.UniversalTime - chaser.UniversalTime;

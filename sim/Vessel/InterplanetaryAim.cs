@@ -24,7 +24,7 @@ public static class InterplanetaryAim
     public const double GoodShareOfSphere = 0.25;
 
     /// <summary>The most paths the refinement flies.</summary>
-    public const int MaxRefinements = 160;
+    public const int MaxRefinements = 300;
 
     /// <summary>Diagnostics of the last search: the paths flown and the miss it ended with (metres from the target's centre).</summary>
     public static (int Evaluations, double MissMetres) Last { get; private set; }
@@ -48,6 +48,8 @@ public static class InterplanetaryAim
         double firstGuessUt,
         double heliocentricDeltaV,
         double burnDeltaV,
+        double transferSeconds,
+        int windows,
         out Aim aim)
     {
         aim = default;
@@ -126,85 +128,121 @@ public static class InterplanetaryAim
             }
         }
 
-        // First look: the aligned burn at the phase time, then the times round it (the phase is only right for circular, coplanar orbits).
-        double bestT;
-        double bestMiss;
-        var anchor = firstGuessUt - exitSeconds;
+        var soi = target.SphereOfInfluenceRadius;
+        var good = GoodShareOfSphere * soi;
+
+        // One departure window: the aligned burn at the phase time, the times round it (the phase is only right for circular, coplanar orbits), then the time, the prograde burn and a normal
+        // component stepped (a step that helps is widened, one that does not is halved) until the path passes inside the sphere.
+        Aim? Window(double anchor)
+        {
+            double TimeOf(double tau) => Aligned(anchor + tau);
+            bool Usable(double tau) => anchor + tau >= nowUt + 60.0 + 0.5 * parkingPeriod;
+            var bestTau = 0.0;
+            var bestMiss = Miss(TimeOf(0.0), burnDeltaV, 0.0);
+            if (!(bestMiss < good))
+            {
+                for (var j = -CoarseSteps; j <= CoarseSteps; j++)
+                {
+                    var tau = j * CoarseStepSeconds;
+                    if (!Usable(tau))
+                        continue;
+                    var m = Miss(TimeOf(tau), burnDeltaV, 0.0);
+                    if (m < bestMiss)
+                    {
+                        bestMiss = m;
+                        bestTau = tau;
+                    }
+                }
+            }
+
+            var steps = new[] { CoarseStepSeconds, 0.01 * System.Math.Abs(burnDeltaV), 0.02 * System.Math.Abs(burnDeltaV) };
+            var minimum = new[] { 30.0, 0.02, 0.02 };
+            var value = new[] { bestTau, burnDeltaV, 0.0 };
+            var stalled = 0;
+            var budget = evaluations + MaxRefinements;
+            for (var turn = 0; !(bestMiss < good) && evaluations < budget && stalled < 4 * steps.Length; turn++)
+            {
+                var v = turn % steps.Length;
+                var moved = false;
+                foreach (var direction in new[] { 1.0, -1.0 })
+                {
+                    var trial = (double[])value.Clone();
+                    trial[v] += direction * steps[v];
+                    if (!Usable(trial[0]))
+                        continue;
+                    var m = Miss(TimeOf(trial[0]), trial[1], trial[2]);
+                    if (m < bestMiss)
+                    {
+                        bestMiss = m;
+                        value = trial;
+                        moved = true;
+                        break;
+                    }
+                }
+                if (moved)
+                {
+                    steps[v] *= 1.6;
+                    stalled = 0;
+                }
+                else
+                {
+                    steps[v] = System.Math.Max(minimum[v], steps[v] * 0.5);
+                    stalled++;
+                }
+            }
+            return double.IsFinite(bestMiss) ? new Aim(new ManoeuvreNode(TimeOf(value[0]), value[1], value[2], 0.0), bestMiss) : null;
+        }
+
+        // The windows: the first anchor is the Hohmann phase, the next ones one synodic period apart. A target whose orbit is tilted is out of the home body's plane at most arrivals, and the plane
+        // change that costs is proportional to how far: the windows are tried from the one where the target is nearest the plane at arrival, the first that gets there is taken.
         var synodic = TwoBody.MeanMotion(star.Mu, planetEph.Elements.SemiMajorAxis) is var n1 && TwoBody.MeanMotion(star.Mu, targetEph.Elements.SemiMajorAxis) is var n2 && System.Math.Abs(n1 - n2) > 1e-18
             ? OrbitalMath.TwoPi / System.Math.Abs(n1 - n2)
             : 0.0;
-        while (anchor < nowUt + 60.0 + 0.5 * parkingPeriod && synodic > 0.0)
-            anchor += synodic;
-        // The departure time is the aligned burn time near anchor + tau (the escape keeps its direction while the planets move on as tau changes).
-        double TimeOf(double tau) => Aligned(anchor + tau);
-        bool Usable(double tau) => anchor + tau >= nowUt + 60.0 + 0.5 * parkingPeriod;
-        bestT = TimeOf(0.0);
-        bestMiss = Miss(bestT, burnDeltaV, 0.0);
-        var soi = target.SphereOfInfluenceRadius;
-        var good = GoodShareOfSphere * soi;
-        var bestTau = 0.0;
-        if (!(bestMiss < good))
+        var firstAnchor = firstGuessUt - exitSeconds;
+        while (firstAnchor < nowUt + 60.0 + 0.5 * parkingPeriod && synodic > 0.0)
+            firstAnchor += synodic;
+        var candidates = new List<(double Anchor, double OutOfPlane)>();
+        for (var k = 0; k < (synodic > 0.0 ? System.Math.Max(1, windows) : 1); k++)
         {
-            for (var j = -CoarseSteps; j <= CoarseSteps; j++)
-            {
-                var tau = j * CoarseStepSeconds;
-                if (!Usable(tau))
-                    continue;
-                var m = Miss(TimeOf(tau), burnDeltaV, 0.0);
-                if (m < bestMiss)
-                {
-                    bestMiss = m;
-                    bestTau = tau;
-                }
-            }
+            var anchor = firstAnchor + k * synodic;
+            var departure = anchor + exitSeconds;
+            var homeState = TwoBody.StateFromElements(star.Mu, planetEph.Elements, departure);
+            var normal = Vec3.Cross(homeState.Position, homeState.Velocity).Normalized;
+            var arrival = TwoBody.StateFromElements(star.Mu, targetEph.Elements, departure + transferSeconds).Position.Normalized;
+            // Out of plane (the sine of the target's latitude at arrival) with a small price on each window waited.
+            candidates.Add((anchor, System.Math.Abs(Vec3.Dot(arrival, normal)) + (windows >= InPlaneWindows ? 0.0 : WaitPricePerWindow) * k));
+        }
+        candidates.Sort((a, b) => a.OutOfPlane.CompareTo(b.OutOfPlane));
+
+        Aim? best = null;
+        for (var c = 0; c < System.Math.Min(candidates.Count, MaxWindowsTried); c++)
+        {
+            var found = Window(candidates[c].Anchor);
+            if (found is not { } f)
+                continue;
+            if (best is not { } b || (f.MissMetres < good && !(b.MissMetres < good)) || (f.MissMetres < good == b.MissMetres < good && f.MissMetres < b.MissMetres && !(f.MissMetres < good)))
+                best = f;
+            if (f.MissMetres < good)
+                break;
         }
 
-        // Refinement: the time, the prograde burn and a normal component, each stepped; a step that helps is widened, one that does not is halved.
-        var steps = new[] { CoarseStepSeconds, 0.01 * System.Math.Abs(burnDeltaV), 0.02 * System.Math.Abs(burnDeltaV) };
-        var minimum = new[] { 30.0, 0.02, 0.02 };
-        var value = new[] { bestTau, burnDeltaV, 0.0 };
-        var stalled = 0;
-        var budget = evaluations + MaxRefinements;
-        for (var turn = 0; !(bestMiss < good) && evaluations < budget && stalled < 4 * steps.Length; turn++)
-        {
-            var v = turn % steps.Length;
-            var moved = false;
-            foreach (var direction in new[] { 1.0, -1.0 })
-            {
-                var trial = (double[])value.Clone();
-                trial[v] += direction * steps[v];
-                if (!Usable(trial[0]))
-                    continue;
-                var m = Miss(TimeOf(trial[0]), trial[1], trial[2]);
-                if (m < bestMiss)
-                {
-                    bestMiss = m;
-                    value = trial;
-                    moved = true;
-                    break;
-                }
-            }
-            if (moved)
-            {
-                steps[v] *= 1.6;
-                stalled = 0;
-            }
-            else
-            {
-                steps[v] = System.Math.Max(minimum[v], steps[v] * 0.5);
-                stalled++;
-            }
-        }
-        bestT = TimeOf(value[0]);
-        var dvPro = value[1];
-        var dvNor = value[2];
-
-        Last = (evaluations, bestMiss);
-        if (!double.IsFinite(bestMiss))
+        Last = (evaluations, best?.MissMetres ?? double.PositiveInfinity);
+        if (best is not { } chosen)
             return false;
-        aim = new Aim(new ManoeuvreNode(bestT, dvPro, dvNor, 0.0), bestMiss);
+        aim = chosen;
         return true;
     }
+
+    /// <summary>Departure windows looked at by default (about eight synodic periods) and with the "wait for an in-plane window" option.</summary>
+    public const int DefaultWindows = 8;
+
+    public const int InPlaneWindows = 30;
+
+    /// <summary>How many departure windows (best first) are flown before the best of them is taken.</summary>
+    public const int MaxWindowsTried = 6;
+
+    /// <summary>What a window later costs against being out of plane (sine of latitude): 0.01 is about half a degree of the target's latitude.</summary>
+    public const double WaitPricePerWindow = 0.01;
 
     /// <summary>
     /// The smallest distance between a craft on <paramref name="craft"/> and a body on <paramref name="body"/> (both about a body of <paramref name="mu"/>) from <paramref name="fromUt"/> over a little more

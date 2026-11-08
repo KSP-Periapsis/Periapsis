@@ -1798,17 +1798,17 @@ public sealed partial class DemoFreePlaySession
                 reason = "This path never leaves a sphere of influence it can be measured in.";
                 return false;
             }
-            nodeUt = vessel.UniversalTime + (exit - vessel.UniversalTime) * 0.25;
+            nodeUt = World.UniversalTime + (exit - World.UniversalTime) * 0.25;
         }
         else
         {
             var period = TwoBody.Period(body.Mu, vessel.Elements.SemiMajorAxis);
-            nodeUt = vessel.UniversalTime + period * 0.25;
+            nodeUt = World.UniversalTime + period * 0.25;
         }
 
         return ManoeuvrePlan.TryAddNode(
             nodeUt, deltaVPrograde, deltaVNormal, deltaVRadial,
-            vessel.UniversalTime, vessel.Elements, out reason, exitUt);
+            World.UniversalTime, vessel.Elements, out reason, exitUt);
     }
 
     /// <summary>Plan 435: when a hyperbolic path leaves the sphere of influence it is in (the last point of the sampled path), or null when it cannot be told.</summary>
@@ -1816,7 +1816,7 @@ public sealed partial class DemoFreePlaySession
     {
         try
         {
-            var path = ForwardOrbitPath.Sample(vessel, World.Bodies, World.BodyPositions, World.BodyVelocities, vessel.UniversalTime, 64);
+            var path = ForwardOrbitPath.Sample(vessel, World.Bodies, World.BodyPositions, World.BodyVelocities, World.UniversalTime, 64);
             return path.Current.Count >= 2 ? path.Current[path.Current.Count - 1].Ut : null;
         }
         catch (ArgumentException)
@@ -1855,7 +1855,7 @@ public sealed partial class DemoFreePlaySession
             // about the next body (an orbit of the star after an escape), and a node on that patch is carried to by the walk over the sphere changes.
             return ManoeuvrePlan.TryAddNode(
                 universalTime, deltaVPrograde: 0, deltaVNormal: 0, deltaVRadial: 0,
-                vessel.UniversalTime, vessel.Elements, out reason);
+                World.UniversalTime, vessel.Elements, out reason);
         }
         if (situation != OrbitSituation.BoundEllipse)
         {
@@ -1863,20 +1863,21 @@ public sealed partial class DemoFreePlaySession
             return false;
         }
 
-        // On a closed orbit the sampling window wraps: points visually just behind the
-        // craft have UTs from the previous pass.  Add one period so the node lands on
-        // the NEXT pass rather than being rejected as "in the past."
-        if (universalTime < vessel.UniversalTime)
+        // On a closed orbit the sampling window wraps: points visually just behind the craft have UTs from the previous pass. Whole periods are added until the time is not before now, so the
+        // node lands on the NEXT pass rather than being rejected as "in the past". Plan 1573: "now" is the clock, not the time of the vessel's record (a craft that has been in orbit for
+        // days keeps the time of its last update, and a click time worked out against that was a past one, so every click was refused).
+        var now = World.UniversalTime;
+        if (universalTime < now)
         {
             var body = FindBody(World, vessel.DominantBodyId);
             var period = TwoBody.Period(body.Mu, vessel.Elements.SemiMajorAxis);
             if (period > 0 && double.IsFinite(period))
-                universalTime += period;
+                universalTime += System.Math.Ceiling((now - universalTime) / period) * period;
         }
 
         return ManoeuvrePlan.TryAddNode(
             universalTime, deltaVPrograde: 0, deltaVNormal: 0, deltaVRadial: 0,
-            vessel.UniversalTime, vessel.Elements, out reason);
+            now, vessel.Elements, out reason);
     }
 
     /// <summary>
@@ -1887,8 +1888,7 @@ public sealed partial class DemoFreePlaySession
     {
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return;
-        var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
-        ManoeuvrePlan.AdjustSelectedTime(deltaSeconds, vessel.UniversalTime);
+        ManoeuvrePlan.AdjustSelectedTime(deltaSeconds, World.UniversalTime);
     }
 
     /// <summary>
@@ -1900,8 +1900,7 @@ public sealed partial class DemoFreePlaySession
     {
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return;
-        var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
-        ManoeuvrePlan.SetSelectedTime(universalTime, vessel.UniversalTime);
+        ManoeuvrePlan.SetSelectedTime(universalTime, World.UniversalTime);
     }
 
     /// <summary>
@@ -1929,7 +1928,7 @@ public sealed partial class DemoFreePlaySession
     {
         if (ManoeuvrePlan.SelectedNode is not { } node || World.Vessels.Count <= PrimaryVesselIndex || ManoeuvreNodeOrbitPeriod() is not { } period)
             return null;
-        return ManoeuvreEditing.OrbitStepUt(node.UniversalTime, period, direction, World.Vessels[PrimaryVesselIndex].Vessel.UniversalTime);
+        return ManoeuvreEditing.OrbitStepUt(node.UniversalTime, period, direction, World.UniversalTime);
     }
 
     /// <summary>Plan 791: moves the selected node one orbit later or earlier. False when the step is disabled (nothing selected, an escape path, or before now).</summary>
