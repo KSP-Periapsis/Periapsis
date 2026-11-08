@@ -101,6 +101,13 @@ public sealed partial class DemoFreePlaySession
             var planChanged = planHash != _landingAidsPlanHash || (plan is { Count: > 0 }) != _landingAidsHavePlan;
             if (_landingAidsStamp != 0 && !planChanged && (elapsed < LandingAidsMinRealSeconds || UniversalTime == _landingAidsUt))
                 return _landingAids;
+            // Plan 1574: the same orbit, plan and body as at the last look, with no landing on this path: nothing there to move (a coasting vessel on the star's orbit with a transfer node cost
+            // 220 ms a look, twice a second). It is looked at again when the orbit changes or a hundredth of its period has passed.
+            if (_landingAidsStamp != 0 && !planChanged && LandingAidsStillHold())
+            {
+                _landingAidsStamp = now;
+                return _landingAids;
+            }
             _landingAidsStamp = now;
             _landingAidsPlanHash = planHash;
             _landingAidsHavePlan = plan is { Count: > 0 };
@@ -139,8 +146,47 @@ public sealed partial class DemoFreePlaySession
         return _landingViewLatched;
     }
 
+    private bool _landingAidsOrbitKnown;
+    private int _landingAidsBodyId;
+    private OrbitalElements _landingAidsElements;
+
+    /// <summary>Plan 1574: seconds of game time (a hundredth of the orbit's period, within these limits) a landing-aids result with no landing in it is kept for an unchanged orbit.</summary>
+    private static double LandingAidsHoldSeconds(BodyRecord body, OrbitalElements elements)
+    {
+        var period = elements.SemiMajorAxis > 0 && elements.Eccentricity < 1.0 ? TwoBody.Period(body.Mu, elements.SemiMajorAxis) : 1000.0;
+        return double.IsFinite(period) ? System.Math.Clamp(0.01 * period, 30.0, 36000.0) : 30.0;
+    }
+
+    /// <summary>
+    /// Plan 1574: true when the last landing aids are still what a new look would give: no landing on the present path (so no burn cue whose thrust and mass could change without the
+    /// orbit changing), the vessel about the same body on the same conic, and less than <see cref="LandingAidsHoldSeconds"/> of game time since it was made.
+    /// </summary>
+    private bool LandingAidsStillHold()
+    {
+        if (!_landingAidsOrbitKnown || _landingAids.Current is { InPatch: false } || IsLanded || IsCrashed || IsSplashed || World.Vessels.Count <= PrimaryVesselIndex
+            || !TryGetPrimaryRelativeState(out var state, out var body) || body.Id != _landingAidsBodyId || body.Mu <= 0
+            || state.Velocity.SqrMagnitude <= 0 || state.Position.SqrMagnitude <= 0)
+            return false;
+        OrbitalElements elements;
+        try
+        {
+            elements = TwoBody.ElementsFromState(body.Mu, state, UniversalTime, body.Id);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        var age = UniversalTime - _landingAidsUt;
+        return age >= 0.0 && age < LandingAidsHoldSeconds(body, elements) && ChainedStateCache.SameOrbit(_landingAidsElements, elements);
+    }
+
+    /// <summary>Plan 1574: how many times the landing aids were worked out (not served from the kept result); the harness and the tests read it.</summary>
+    public int LandingAidsComputes { get; private set; }
+
     private LandingAidsState ComputeLandingAids()
     {
+        LandingAidsComputes++;
+        _landingAidsOrbitKnown = false;
         if (IsLanded || IsCrashed || IsSplashed || World.Vessels.Count <= PrimaryVesselIndex || !TryGetPrimaryRelativeState(out var state, out var body))
             return LandingAidsState.None;
         if (state.Velocity.SqrMagnitude <= 0 || state.Position.SqrMagnitude <= 0 || body.Mu <= 0)
@@ -156,6 +202,9 @@ public sealed partial class DemoFreePlaySession
         {
             return LandingAidsState.None;
         }
+        _landingAidsOrbitKnown = true;
+        _landingAidsBodyId = body.Id;
+        _landingAidsElements = elements;
         var live = new RailsVessel(body.Id, elements, ut);
         var bodies = World.Bodies;
 
@@ -176,7 +225,7 @@ public sealed partial class DemoFreePlaySession
             IReadOnlyList<RailsVessel>? chain = null;
             try
             {
-                chain = plan.GetChainedStates(live, bodies, World.BodyPositions, World.BodyVelocities, PinnedBurnPlannedState); // plan 710: as planned while the first node is burned
+                chain = _chainCache.States(plan, live, bodies, World.BodyPositions, World.BodyVelocities, PinnedBurnPlannedState); // plan 710: as planned while the first node is burned; plan 1574: kept
             }
             catch (ArgumentException)
             {

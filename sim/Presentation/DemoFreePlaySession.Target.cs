@@ -375,7 +375,7 @@ public sealed partial class DemoFreePlaySession
                 _plannedEncounter = false;
                 try
                 {
-                    var states = ManoeuvrePlan.GetChainedStates(vessel, World.Bodies, World.BodyPositions, World.BodyVelocities, PinnedBurnPlannedState); // plan 710: as planned while the first node is burned
+                    var states = _chainCache.States(ManoeuvrePlan, vessel, World.Bodies, World.BodyPositions, World.BodyVelocities, PinnedBurnPlannedState); // plan 710: as planned while the first node is burned; plan 1574: kept
                     if (states is { Count: > 0 })
                     {
                         var last = states[states.Count - 1];

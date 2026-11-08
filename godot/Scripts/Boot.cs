@@ -1085,6 +1085,17 @@ public partial class Boot : Node3D
             _rateCheck = new PhysicsRateCheck(_session, outDir, ReadArg(args, "-rate-script") ?? "launch",
                 double.TryParse(ReadArg(args, "-rate-seconds"), NumberStyles.Float, CultureInfo.InvariantCulture, out var rateSeconds) ? rateSeconds : 16.0,
                 SaveShot, () => GetTree().Quit(_rateCheck!.Failed ? 1 : 0), Log);
+        if (_rateCheck is not null && ReadArg(args, "-rate-script") == "star-node")
+        {
+            // Plan 1574: the craft on the star's orbit with a transfer node, the map open on it.
+            var targetRank = int.TryParse(ReadArg(args, "-rate-target"), out var rank) ? rank : 0;
+            _rateCheck.Setup = () =>
+            {
+                Log("[Periapsis.Godot] star-node: " + PhysicsRateCheck.PlaceOnStarOrbit(_session, targetRank));
+                if (_map is { Active: false })
+                    _map.Toggle();
+            };
+        }
         if (Request?.StartMessage is { } startMessage)
             _hud.Messages?.Show(startMessage);
         if (harnessScenario is Harness.GimbalScenario or Harness.WheelsScenario or Harness.PadIdleScenario)

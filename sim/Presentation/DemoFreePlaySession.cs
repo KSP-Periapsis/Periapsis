@@ -1913,7 +1913,7 @@ public sealed partial class DemoFreePlaySession
         if (plan.SelectedNode is null || World.Vessels.Count <= PrimaryVesselIndex)
             return null;
         var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
-        var states = plan.GetChainedStates(vessel, World.Bodies, World.BodyPositions, World.BodyVelocities, PinnedBurnPlannedState);
+        var states = _chainCache.States(plan, vessel, World.Bodies, World.BodyPositions, World.BodyVelocities, PinnedBurnPlannedState); // plan 1574: the node panel asks every frame
         if (states is null || plan.SelectedIndex >= states.Count)
             return null;
         var origin = states[plan.SelectedIndex];
@@ -4290,10 +4290,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             && _burnExecution.BurnDirection.SqrMagnitude > 1e-18)
             return _burnExecution.BurnDirection.Normalized;
 
+        // Plan 1574: the navball and the hold ask for this twice a frame; a coasting vessel's nodes have the same basis from one frame to the next (the fold is kept).
         if (World.Vessels.Count > PrimaryVesselIndex
-            && ManoeuvrePlan.GetNodeBasisAtEpoch(
-                nodeIndex, World.Vessels[PrimaryVesselIndex].Vessel,
-                World.Bodies, World.BodyPositions, World.BodyVelocities) is { } basis)
+            && _chainCache.Bases(ManoeuvrePlan, World.Vessels[PrimaryVesselIndex].Vessel, World.Bodies, World.BodyPositions, World.BodyVelocities) is { } bases
+            && nodeIndex < bases.Length && bases[nodeIndex] is { } basis)
         {
             var burn = basis.ToInertial(node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial);
             if (burn.SqrMagnitude > 0)
@@ -4309,6 +4309,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// <summary>Last good burn direction per node (keyed by the node value, so an edit is a new
     /// key); see <see cref="NodeBurnDirection"/>. Pruned to the plan's current nodes.</summary>
     private readonly Dictionary<ManoeuvreNode, Vec3> _lastNodeBurnDirection = new();
+
+    private readonly ChainedStateCache _chainCache = new();
+
+    /// <summary>Plan 1574: the kept fold of the manoeuvre plan the node panel, the navball, the landing aids and the target's approaches share (a test and the harness read its hits and misses).</summary>
+    public ChainedStateCache ChainCache => _chainCache;
 
     /// <summary>
     /// True when RCS is on and the player is commanding a translation or a rotation. Plan 142: RCS thrusters push the

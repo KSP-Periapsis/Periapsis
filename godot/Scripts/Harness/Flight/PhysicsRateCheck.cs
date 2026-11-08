@@ -70,6 +70,43 @@ public sealed class PhysicsRateCheck
         _log = log;
     }
 
+    /// <summary>Plan 1574: run once at the first tick (the <c>star-node</c> script puts the craft on the star's orbit with a transfer node and opens the map).</summary>
+    public Action? Setup { get; set; }
+
+    /// <summary>
+    /// Plan 1574: the craft on the star's orbit just outside the home body's sphere (the home body's own orbit, a little wider and ahead of it), coasting, with the transfer node
+    /// to the planet of order <paramref name="targetRank"/> from the inside (0 = the innermost) planned by the transfer tool, or a retrograde node when the tool declines.
+    /// Returns a line saying what was set up.
+    /// </summary>
+    public static string PlaceOnStarOrbit(DemoFreePlaySession session, int targetRank)
+    {
+        var world = session.World;
+        var star = world.Bodies.First(b => b.ParentId is null);
+        var planets = world.Bodies.Where(b => b.ParentId == star.Id && b.Ephemeris is not null)
+            .OrderBy(b => b.Ephemeris!.Value.Elements.SemiMajorAxis).ToList();
+        var home = world.Bodies.First(b => b.Id == session.PadBodyId);
+        var homeElements = home.Ephemeris!.Value.Elements;
+        var ut = session.UniversalTime;
+        // 1.2 sphere radii behind the home body along its orbit, so its sphere is just left.
+        var behind = 1.2 * home.SphereOfInfluenceRadius / homeElements.SemiMajorAxis;
+        var el = new Periapsis.Sim.Orbit.OrbitalElements(homeElements.SemiMajorAxis * 1.0005, 0.001, homeElements.Inclination, homeElements.ArgumentOfPeriapsis,
+            homeElements.LongitudeOfAscendingNode, homeElements.MeanAnomaly - behind, homeElements.Epoch, star.Id);
+        var state = Periapsis.Sim.Orbit.TwoBody.StateFromElements(star.Mu, el, ut);
+        var rails = new Periapsis.Sim.Vessel.RailsVessel(star.Id, Periapsis.Sim.Orbit.TwoBody.ElementsFromState(star.Mu, state, ut, star.Id), ut, "Solar");
+        world.ReplaceVessel(DemoFreePlaySession.PrimaryVesselIndex, rails);
+        var target = planets[Math.Min(targetRank, planets.Count - 1)];
+        string how;
+        if (session.TryPlanHohmannTo(target.Id, out var why, out var wait, out var dv))
+            how = $"transfer tool: wait {wait:F0} s, dv {dv:F0}";
+        else
+        {
+            session.TryAddManoeuvreNodeAtUt(ut + 2.0e6, out _);
+            session.SetManoeuvreNodeDeltaV(-1500.0, 0.0, 0.0);
+            how = "tool declined (" + why + "), retrograde node 2e6 s ahead";
+        }
+        return $"star orbit a={rails.Elements.SemiMajorAxis:E3}, target {target.Name} ({target.Id}), {how}";
+    }
+
     /// <summary>The keys of this frame, from the script.</summary>
     public FlightKeyState Keys()
     {
@@ -81,6 +118,7 @@ public sealed class PhysicsRateCheck
                     keys.PitchNoseUp = true;
                 break;
             case "idle":
+            case "star-node":
                 break;
             case "runway":
                 // The launch keys, and the nose up from 150 m/s so that the plane leaves the runway.
@@ -126,6 +164,7 @@ public sealed class PhysicsRateCheck
             _started = true;
             _startUt = _session.UniversalTime;
             _startTicks = _session.PhysicsTicksTotal;
+            Setup?.Invoke();
             return;
         }
         _elapsed += realDelta;
@@ -255,6 +294,12 @@ public sealed class PhysicsRateCheck
             transitions = transitions.Select(t => new { ut = Math.Round(t.UniversalTime - _startUt, 3), hz = t.Hz, reasons = t.Reasons.ToString() }).ToArray(),
             transitionCount = _session.PhysicsRateTransitionCount,
             runway = RunwayReport(),
+            starNode = _script != "star-node" ? null : new
+            {
+                chainHits = _session.ChainCache.Hits,
+                chainMisses = _session.ChainCache.Misses,
+                landingAidsComputes = _session.LandingAidsComputes,
+            },
             profileMsPerFrame = PerfLog.Profiling ? PerfLog.ProfileReport() : null,
             profileTotalMs = PerfLog.Profiling ? PerfLog.ProfileReportCumulative() : null,
         };
