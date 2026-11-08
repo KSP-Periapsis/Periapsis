@@ -330,24 +330,87 @@ public class InnerPlanetTransferTests
         Assert.True(problems.Count == 0, string.Join("; ", problems));
     }
 
+    private static double Dv(ManoeuvreNode n) => System.Math.Sqrt(n.DeltaVPrograde * n.DeltaVPrograde + n.DeltaVNormal * n.DeltaVNormal + n.DeltaVRadial * n.DeltaVRadial);
+
+    [Theory]
+    [InlineData(1.0, 0.0)]
+    [InlineData(3.0, 0.0)]
+    [InlineData(2.0, 4.0)]
+    [InlineData(5.0, 7.0)]
+    public void A_star_orbit_close_to_the_planets_is_planned_as_a_cheap_phasing_transfer_and_asap_is_not_later(double anomalyOffset, double tiltDegrees)
+    {
+        // Plan 1584: an orbit of about 4.3 by 6.4 Gm beside the innermost planet's: a phasing transfer (a turn or more) costs hundreds of m/s, not thousands.
+        var bodies = SmallSystem(innerInclination: tiltDegrees * System.Math.PI / 180.0, innerEccentricity: 0.2);
+        var planet = bodies.First(b => b.Id == InnerId).Ephemeris!.Value.Elements;
+        var craft = planet with { SemiMajorAxis = planet.SemiMajorAxis + 5.0e7, Inclination = 0.0, MeanAnomaly = planet.MeanAnomaly + anomalyOffset, Epoch = 0.0, BodyRefId = StarId };
+        var chaser = new RailsVessel(StarId, craft, 0.0);
+        var sw = Stopwatch.StartNew();
+        Assert.True(HohmannPlanner.TryPlanToBody(chaser, bodies, InnerId, out var cheapest, out var failure, asap: false), failure);
+        var planMs = sw.Elapsed.TotalMilliseconds;
+        Assert.True(HohmannPlanner.TryPlanToBody(chaser, bodies, InnerId, out var asap, out failure, asap: true), failure);
+        _output.WriteLine($"anomaly +{anomalyOffset} tilt {tiltDegrees}: default wait {cheapest!.Value.WaitTime / 86400.0:F1} d dv {Dv(cheapest.Value.Node1):F0}; asap wait {asap!.Value.WaitTime / 86400.0:F1} d dv {Dv(asap.Value.Node1):F0}; planned in {planMs:F0} ms");
+        Assert.True(Dv(cheapest.Value.Node1) < 1000.0, $"default dv {Dv(cheapest.Value.Node1):F0}");
+        Assert.True(Dv(asap.Value.Node1) <= CheapestTransfer.AsapCostFactor * 1.05 * Dv(cheapest.Value.Node1) + 1.0);
+        Assert.True(asap.Value.WaitTime <= cheapest.Value.WaitTime + 1.0);
+        Assert.True(ArrivalDistance(bodies, cheapest.Value, chaser, InnerId) < bodies.First(b => b.Id == InnerId).SphereOfInfluenceRadius);
+    }
+
+    [Fact]
+    public void A_planned_to_planet_shows_the_asap_option_however_it_was_chosen_and_a_moon_shows_in_plane()
+    {
+        Assert.Equal((true, false), TransferToolModel.VisibleOptions(hasBody: true, bodyIsPlanet: true));
+        Assert.Equal((false, true), TransferToolModel.VisibleOptions(hasBody: true, bodyIsPlanet: false));
+        Assert.Equal((false, true), TransferToolModel.VisibleOptions(hasBody: false, bodyIsPlanet: false));
+        var bodies = SmallSystem();
+        Assert.True(HohmannPlanner.IsPlanetOfStar(bodies, bodies.First(b => b.Id == InnerId)));
+        Assert.False(HohmannPlanner.IsPlanetOfStar(bodies, bodies.First(b => b.Id == StarId)));
+        var moon = new BodyRecord(9, 1e10, 1e6, HomeId, 1e5, new BodyEphemeris(About(1e7, 0.0, 0.0, 0.0, HomeId)));
+        Assert.False(HohmannPlanner.IsPlanetOfStar(bodies.Append(moon).ToArray(), moon));
+    }
+
+    /// <summary>How far the target is from the craft at the plan's arrival time when the craft flies the planned burn (two-body about the star, no sphere changes on the way).</summary>
+    private static double ArrivalDistance(IReadOnlyList<BodyRecord> bodies, HohmannPlanToBodyResult plan, RailsVessel chaser, int targetId)
+    {
+        var node = plan.Node1;
+        var (pos, vel) = BodyPropagator.ComputeAll(bodies, node.UniversalTime);
+        var atBurn = new RailsVessel(chaser.DominantBodyId, TwoBody.ElementsFromState(bodies.First(b => b.Id == chaser.DominantBodyId).Mu, TwoBody.StateFromElements(bodies.First(b => b.Id == chaser.DominantBodyId).Mu, chaser.Elements, node.UniversalTime), node.UniversalTime, chaser.DominantBodyId), node.UniversalTime);
+        var after = RailsPropagator.ApplyImpulsiveDeltaVLocal(atBurn, bodies, pos, node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial, vel);
+        var star = bodies.First(b => b.Id == chaser.DominantBodyId);
+        var target = bodies.First(b => b.Id == targetId);
+        var arrival = plan.Node2.UniversalTime;
+        return (TwoBody.StateFromElements(star.Mu, after.Elements, arrival).Position - TwoBody.StateFromElements(star.Mu, target.Ephemeris!.Value.Elements, arrival).Position).Magnitude;
+    }
+
     [Trait("Tier", "Install")]
-    [InstallFact]
-    public void Stock_star_orbit_overlapping_the_innermost_planets_orbit_plans_a_transfer()
+    [InstallTheory]
+    [InlineData(1.0, 0.0)]
+    [InlineData(3.0, 0.0)]
+    [InlineData(1.0, 0.3)]
+    [InlineData(4.0, 0.12)]
+    public void Stock_star_orbit_overlapping_the_innermost_planets_orbit_plans_a_cheap_transfer(double anomalyOffset, double craftInclinationRadians)
     {
         if (KspCorpus.KspDataDirectory == null)
             return;
         var (all, home, inner) = StockInnerSystem();
         var star = all.First(b => b.ParentId is null);
         var planet = inner.Ephemeris!.Value.Elements;
-        // The owner's craft: a star orbit of about 4 by 6 Gm, nearly the planet's own but a little outside it (100 Mm in semi-major axis), elsewhere along it.
-        var craft = planet with { SemiMajorAxis = planet.SemiMajorAxis + 1.0e8, MeanAnomaly = planet.MeanAnomaly + 1.0, Epoch = 0.0, BodyRefId = star.Id };
+        // The owner's craft: a star orbit of about 4.3 by 6.4 Gm, nearly the planet's own but a little outside it (100 Mm in semi-major axis), elsewhere along it, in its plane or tilted to it.
+        var craft = planet with { SemiMajorAxis = planet.SemiMajorAxis + 1.0e8, MeanAnomaly = planet.MeanAnomaly + anomalyOffset, Epoch = 0.0, BodyRefId = star.Id };
+        if (craftInclinationRadians > 0.0)
+            craft = craft with { Inclination = craftInclinationRadians };
         var chaser = new RailsVessel(star.Id, craft, 0.0);
-        Assert.True(HohmannPlanner.TryPlanToBody(chaser, all, inner.Id, out var plan, out var failure), failure);
-        var node = plan!.Value.Node1;
-        var dv = System.Math.Sqrt(node.DeltaVPrograde * node.DeltaVPrograde + node.DeltaVNormal * node.DeltaVNormal + node.DeltaVRadial * node.DeltaVRadial);
-        var encounter = EncounterPatch(all, plan.Value, chaser, inner.Id);
-        _output.WriteLine($"star-orbit craft (peri {craft.SemiMajorAxis * (1 - craft.Eccentricity) / 1e9:F2} Gm, apo {craft.SemiMajorAxis * (1 + craft.Eccentricity) / 1e9:F2} Gm): node +{node.UniversalTime / 86400.0:F1} d, dv {dv:F0} m/s, arrival +{plan.Value.Node2.UniversalTime / 86400.0:F1} d, closest approach {plan.Value.PredictedClosestApproachMetres:F0} m, encounter {encounter is not null}");
-        Assert.NotNull(encounter);
+        foreach (var asap in new[] { false, true })
+        {
+            var sw = Stopwatch.StartNew();
+            Assert.True(HohmannPlanner.TryPlanToBody(chaser, all, inner.Id, out var plan, out var failure, asap: asap), failure);
+            var ms = sw.Elapsed.TotalMilliseconds;
+            var node = plan!.Value.Node1;
+            var dv = Dv(node);
+            var miss = ArrivalDistance(all, plan.Value, chaser, inner.Id);
+            _output.WriteLine($"anomaly +{anomalyOffset} incl {craftInclinationRadians} asap {asap}: node +{node.UniversalTime / 86400.0:F1} d, dv {dv:F0} m/s, arrival +{plan.Value.Node2.UniversalTime / 86400.0:F1} d, miss at arrival {miss:F0} m (sphere {inner.SphereOfInfluenceRadius:F0}), {ms:F0} ms");
+            Assert.True(dv < 1000.0, $"dv {dv:F0} m/s");
+            Assert.True(miss < inner.SphereOfInfluenceRadius, $"miss {miss:F0} m");
+        }
     }
 
     private static OrbitLineQuery Query(DemoFreePlaySession session, int focusBodyId)

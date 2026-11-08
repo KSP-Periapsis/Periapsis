@@ -136,11 +136,13 @@ public sealed partial class TransferPanel : DraggablePanel
         if (TargetRowButton.ButtonPressed != _useTarget)
             TargetRowButton.SetPressedNoSignal(_useTarget);
         // Plan 1581: the option that fits the chosen target (a planet: ASAP; otherwise: in-plane).
-        var planet = !_useTarget && _selected >= 0 && _session.IsInterplanetaryTarget(_selected);
-        if (AsapCheck.Visible != planet)
-            AsapCheck.Visible = planet;
-        if (InPlaneCheck.Visible == planet)
-            InPlaneCheck.Visible = !planet;
+        // Plan 1584: whichever way the body was chosen (list or Target row), and wherever the craft orbits.
+        var planBody = _session.TransferPlanBodyId(_useTarget, _selected);
+        var (showAsap, showInPlane) = TransferToolModel.VisibleOptions(planBody.HasValue, planBody.HasValue && _session.IsInterplanetaryTarget(planBody.Value));
+        if (AsapCheck.Visible != showAsap)
+            AsapCheck.Visible = showAsap;
+        if (InPlaneCheck.Visible != showInPlane)
+            InPlaneCheck.Visible = showInPlane;
         var targets = _session.GetEligibleHohmannTargets();
         var emptyText = targets.Count > 0 ? "" : TransferToolModel.NoTargets;
         if (_empty.Text != emptyText)

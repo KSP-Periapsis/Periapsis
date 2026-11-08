@@ -8,38 +8,57 @@ namespace Periapsis.Sim.Vessel;
 /// <summary>
 /// Plan 1581: the transfer from any closed orbit about a body to a target body that orbits the same centre, with no "circular orbit" precondition. The Hohmann-style aim needs the target's orbit radius
 /// outside or inside everything the craft's orbit reaches; a craft in a 4 by 6 Gm star orbit beside a planet whose orbit lies in that range has neither. Here the departure point on the craft's own orbit and
-/// the flight time are searched (Lambert from the craft's position to where the target will be, a little off its centre so the path does not run into it), minimising the burn, then the best cell polished.
+/// the flight time are searched (Lambert from the craft's position to where the target will be, a little off its centre so the path does not run into it), minimising the burn, then the best cells polished.
+/// Plan 1584: the flight time may span several turns (<see cref="MaxRevolutions"/>): from an orbit close to the target's the cheap transfer is a phasing one, a slightly different orbit for a turn or more
+/// until the planet is where the craft arrives, a few hundred m/s where a one-turn transfer costs thousands. The default looks over a whole synodic period of departures (the owner's rule: the cheapest
+/// plan, however long the wait; only ASAP trades cost for time).
 /// </summary>
 public static class OrbitOverlapTransfer
 {
     /// <summary>The result: the burn, the arrival time, the cost and how near the new orbit passes the target's centre.</summary>
     public readonly record struct Result(ManoeuvreNode Node, double DeltaV, double ArrivalUt, double MissMetres, double DepartureRadius, double ArrivalRadius, double TransferSemiMajorAxis);
 
-    private const int DepartureSteps = 120;
-    private const int FlightSteps = 80;
+    private const int FlightSteps = 120;
+
+    /// <summary>Departure rows of the search per craft period.</summary>
+    private const double RowsPerPeriod = 14.0;
+
+    /// <summary>The departures searched span the synodic period of the two orbits, but at most this many craft periods.</summary>
+    public const double MaxHorizonPeriods = 16.0;
+
+    /// <summary>The most whole turns a flight may take about the centre body.</summary>
+    public const int MaxRevolutions = 4;
 
     /// <summary>The aim point is this share of the target's sphere radius outside its centre (away from the centre body).</summary>
     public const double AimOffsetShare = 0.1;
 
     /// <summary>
     /// The cheapest burn from <paramref name="craft"/> (about a body of <paramref name="mu"/>) at or after <paramref name="startUt"/> plus <paramref name="leadSeconds"/> that brings it to
-    /// <paramref name="target"/>'s sphere of influence (<paramref name="targetSoi"/>), looking <paramref name="horizonSeconds"/> ahead for the departure (the craft's period when zero).
+    /// <paramref name="target"/>'s sphere of influence (<paramref name="targetSoi"/>), looking <paramref name="horizonSeconds"/> ahead for the departure (when zero: the synodic period of the two
+    /// orbits, at least the craft's period and at most <see cref="MaxHorizonPeriods"/> of them). With <paramref name="asap"/> the earliest departure that costs within
+    /// <see cref="CheapestTransfer.AsapCostFactor"/> of the cheapest instead.
     /// </summary>
     public static bool TryPlan(
-        double mu, OrbitalElements craft, OrbitalElements target, double startUt, double leadSeconds, double targetSoi, double horizonSeconds, out Result result)
+        double mu, OrbitalElements craft, OrbitalElements target, double startUt, double leadSeconds, double targetSoi, double horizonSeconds, out Result result, bool asap = false)
     {
         result = default;
         if (!(mu > 0.0) || !(craft.SemiMajorAxis > 0.0) || craft.Eccentricity >= 1.0 || !(target.SemiMajorAxis > 0.0) || target.Eccentricity >= 1.0)
             return false;
         var craftPeriod = TwoBody.Period(mu, craft.SemiMajorAxis);
         var targetPeriod = TwoBody.Period(mu, target.SemiMajorAxis);
+        var minPeriod = System.Math.Min(craftPeriod, targetPeriod);
         var t0 = startUt + System.Math.Max(0.0, leadSeconds);
-        var horizon = horizonSeconds > 0.0 ? horizonSeconds : craftPeriod;
+        var rate = System.Math.Abs(1.0 / craftPeriod - 1.0 / targetPeriod);
+        var synodic = rate > 1e-18 ? 1.0 / rate : double.PositiveInfinity;
+        var horizon = horizonSeconds > 0.0
+            ? horizonSeconds
+            : System.Math.Clamp(synodic, craftPeriod, MaxHorizonPeriods * craftPeriod);
+        var departureSteps = (int)System.Math.Clamp(System.Math.Ceiling(RowsPerPeriod * horizon / craftPeriod), 40.0, 260.0);
         var offset = AimOffsetShare * targetSoi;
-        var tofLo = 0.05 * System.Math.Min(craftPeriod, targetPeriod);
-        var tofHi = 1.2 * System.Math.Max(craftPeriod, targetPeriod);
+        var tofLo = 0.05 * minPeriod;
+        var tofHi = (MaxRevolutions + 1.2) * System.Math.Max(craftPeriod, targetPeriod);
 
-        double Cost(double td, double tof, out Vec3 burn)
+        double Cost(double td, double tof, int revolutions, bool upper, out Vec3 burn)
         {
             burn = default;
             if (td < t0 || tof < tofLo * 0.5)
@@ -48,57 +67,148 @@ public static class OrbitOverlapTransfer
             var tp = TwoBody.StateFromElements(mu, target, td + tof).Position;
             var aim = tp + tp.Normalized * offset;
             var normal = Vec3.Cross(c.Position, c.Velocity).Normalized;
-            if (!Lambert.TrySolve(mu, c.Position, aim, tof, normal, out var v1, out _))
+            if (!Lambert.TrySolve(mu, c.Position, aim, tof, normal, revolutions, upper, out var v1, out _))
                 return double.PositiveInfinity;
             burn = v1 - c.Velocity;
             return burn.Magnitude;
         }
 
-        var best = double.PositiveInfinity;
-        var bestTd = t0;
-        var bestTof = tofLo;
-        for (var i = 0; i <= DepartureSteps; i++)
+        var grid = new double[departureSteps + 1, FlightSteps + 1];
+        var gridCode = new byte[departureSteps + 1, FlightSteps + 1];
+        System.Threading.Tasks.Parallel.For(0, departureSteps + 1, i =>
         {
-            var td = t0 + horizon * i / DepartureSteps;
+            var td = t0 + horizon * i / departureSteps;
             for (var j = 0; j <= FlightSteps; j++)
             {
                 var tof = tofLo + (tofHi - tofLo) * j / FlightSteps;
-                var cost = Cost(td, tof, out _);
-                if (cost < best)
+                var cell = double.PositiveInfinity;
+                byte cellCode = 0;
+                var maxRev = System.Math.Min(MaxRevolutions, (int)(tof / (0.5 * minPeriod)));
+                for (var n = 0; n <= maxRev; n++)
                 {
-                    best = cost;
-                    bestTd = td;
-                    bestTof = tof;
+                    for (var u = 0; u < (n == 0 ? 1 : 2); u++)
+                    {
+                        var cost = Cost(td, tof, n, u == 1, out _);
+                        if (cost < cell)
+                        {
+                            cell = cost;
+                            cellCode = (byte)(n * 2 + u);
+                        }
+                    }
                 }
+                grid[i, j] = cell;
+                gridCode[i, j] = cellCode;
             }
-        }
+        });
+        var best = double.PositiveInfinity;
+        for (var i = 0; i <= departureSteps; i++)
+            for (var j = 0; j <= FlightSteps; j++)
+                best = System.Math.Min(best, grid[i, j]);
         if (!double.IsFinite(best))
             return false;
-        var stepT = horizon / DepartureSteps;
-        var stepF = (tofHi - tofLo) / FlightSteps;
-        for (var iteration = 0; iteration < 80 && (stepT > 1.0 || stepF > 1.0); iteration++)
+        var stepT0 = horizon / departureSteps;
+        var stepF0 = (tofHi - tofLo) / FlightSteps;
+
+        // Polishes a cell: a pattern search over the departure and the flight time (the flight time only when the departure is held, ASAP).
+        (double Cost, double Td, double Tof) Polish(int i, int j, bool holdDeparture)
         {
-            var moved = false;
-            foreach (var (dt, df) in new[] { (stepT, 0.0), (-stepT, 0.0), (0.0, stepF), (0.0, -stepF) })
+            var td = t0 + horizon * i / departureSteps;
+            var tof = tofLo + (tofHi - tofLo) * j / FlightSteps;
+            var rev = gridCode[i, j] / 2;
+            var upper = gridCode[i, j] % 2 == 1;
+            var cost = grid[i, j];
+            var stepT = holdDeparture ? 0.0 : stepT0;
+            var stepF = stepF0;
+            for (var iteration = 0; iteration < 80 && (stepT > 1.0 || stepF > 1.0); iteration++)
             {
-                var cost = Cost(bestTd + dt, bestTof + df, out _);
-                if (cost < best)
+                var moved = false;
+                foreach (var (dt, df) in new[] { (stepT, 0.0), (-stepT, 0.0), (0.0, stepF), (0.0, -stepF) })
                 {
-                    best = cost;
-                    bestTd += dt;
-                    bestTof += df;
-                    moved = true;
-                    break;
+                    if (System.Math.Abs(dt) < 1e-9 && System.Math.Abs(df) < 1e-9)
+                        continue;
+                    var trial = Cost(td + dt, tof + df, rev, upper, out _);
+                    if (trial < cost)
+                    {
+                        cost = trial;
+                        td += dt;
+                        tof += df;
+                        moved = true;
+                        break;
+                    }
+                }
+                if (!moved)
+                {
+                    stepT *= 0.5;
+                    stepF *= 0.5;
                 }
             }
-            if (!moved)
-            {
-                stepT *= 0.5;
-                stepF *= 0.5;
-            }
+            return (cost, td, tof);
         }
 
-        Cost(bestTd, bestTof, out var burnVector);
+        (double Cost, double Td, double Tof, int Rev, bool Upper) pick;
+        if (asap)
+        {
+            // Plan 1584: ASAP takes the earliest departure row that has a flight within AsapCostFactor of the cheapest cell, and polishes only the flight time there.
+            pick = (double.PositiveInfinity, t0, tofLo, 0, false);
+            for (var i = 0; i <= departureSteps && !double.IsFinite(pick.Cost); i++)
+            {
+                var rowBest = -1;
+                for (var j = 0; j <= FlightSteps; j++)
+                {
+                    if (grid[i, j] <= CheapestTransfer.AsapCostFactor * best && (rowBest < 0 || grid[i, j] < grid[i, rowBest]))
+                        rowBest = j;
+                }
+                if (rowBest >= 0)
+                {
+                    var p = Polish(i, rowBest, holdDeparture: true);
+                    pick = (p.Cost, p.Td, p.Tof, gridCode[i, rowBest] / 2, gridCode[i, rowBest] % 2 == 1);
+                }
+            }
+        }
+        else
+        {
+            // The cheapest: the few best local minima of the grid, each polished, the lowest kept.
+            var minima = new List<(int I, int J, double Cost)>();
+            for (var i = 0; i <= departureSteps; i++)
+                for (var j = 0; j <= FlightSteps; j++)
+                {
+                    var c = grid[i, j];
+                    if (!double.IsFinite(c) || c > 3.0 * best)
+                        continue;
+                    var isMin = true;
+                    for (var di = -1; di <= 1 && isMin; di++)
+                        for (var dj = -1; dj <= 1; dj++)
+                        {
+                            int ii = i + di, jj = j + dj;
+                            if ((di == 0 && dj == 0) || ii < 0 || jj < 0 || ii > departureSteps || jj > FlightSteps)
+                                continue;
+                            if (grid[ii, jj] < c)
+                            {
+                                isMin = false;
+                                break;
+                            }
+                        }
+                    if (isMin)
+                        minima.Add((i, j, c));
+                }
+            minima.Sort((x, y) => x.Cost.CompareTo(y.Cost));
+            if (minima.Count > 6)
+                minima.RemoveRange(6, minima.Count - 6);
+            pick = (double.PositiveInfinity, t0, tofLo, 0, false);
+            foreach (var (i, j, _) in minima)
+            {
+                var p = Polish(i, j, holdDeparture: false);
+                if (p.Cost < pick.Cost)
+                    pick = (p.Cost, p.Td, p.Tof, gridCode[i, j] / 2, gridCode[i, j] % 2 == 1);
+            }
+        }
+        if (!double.IsFinite(pick.Cost))
+            return false;
+        best = pick.Cost;
+        var bestTd = pick.Td;
+        var bestTof = pick.Tof;
+
+        Cost(bestTd, bestTof, pick.Rev, pick.Upper, out var burnVector);
         var state = TwoBody.StateFromElements(mu, craft, bestTd);
         var basis = OrbitalBasis.FromState(state.Position, state.Velocity);
         var node = new ManoeuvreNode(bestTd, Vec3.Dot(burnVector, basis.Prograde), Vec3.Dot(burnVector, basis.Normal), Vec3.Dot(burnVector, basis.Radial));
@@ -109,8 +219,9 @@ public static class OrbitOverlapTransfer
         if (afterElements.Eccentricity < 1.0 && afterElements.SemiMajorAxis > 0.0)
         {
             const int samples = 2000;
-            var from = bestTd + 0.8 * bestTof;
-            var span = 0.4 * bestTof;
+            var window = 0.2 * System.Math.Min(bestTof, TwoBody.Period(mu, afterElements.SemiMajorAxis));
+            var from = bestTd + bestTof - window;
+            var span = 2.0 * window;
             for (var s = 0; s <= samples + 1; s++)
             {
                 // The last sample is the planned arrival itself (the scan's step can be wider than the target's sphere).

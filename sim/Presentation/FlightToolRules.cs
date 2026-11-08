@@ -132,6 +132,12 @@ public static class TransferToolModel
     /// <summary>The planet-to-planet transfer's "ASAP" option (plan 1581): off plans the cheapest transfer at the next window, on the earliest burn that costs about as much.</summary>
     public static string AsapOptionLabel => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_asap_label");
 
+    /// <summary>
+    /// Plan 1584: which option shows for the body being planned to. A planet (a body of the star) takes ASAP; a moon takes "in-plane"; none planned to shows neither ASAP.
+    /// Whether the planner chose it from the list or the Target row, and whether the craft orbits a planet or the star, does not matter.
+    /// </summary>
+    public static (bool Asap, bool InPlane) VisibleOptions(bool hasBody, bool bodyIsPlanet) => (hasBody && bodyIsPlanet, !(hasBody && bodyIsPlanet));
+
     /// <summary>The ASAP option's tooltip.</summary>
     public static string AsapOptionHint => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_asap_hint");
 

@@ -273,8 +273,32 @@ public sealed partial class MapCheck
         {
             case 72 when EncounterPlanet:
             {
-                ReadPlanetEncounter("vesselFocus");
-                _saveShot(System.IO.Path.Combine(_outDir, "encounter-planet-vessel-focus.png"));
+                var panel = _map.GetTree().Root.FindChild("TransferPanel", true, false) as Periapsis.GodotHead.Ui.TransferPanel;
+                if (!_panelOpened)
+                {
+                    ReadPlanetEncounter("vesselFocus");
+                    _saveShot(System.IO.Path.Combine(_outDir, "encounter-planet-vessel-focus.png"));
+                    // Plan 1584: the Transfer panel open with the Target row in use: the ASAP option shows for the planet (and in-plane does not), a picture of it.
+                    if (panel is not null)
+                    {
+                        _panelOpened = true;
+                        panel.Visible = true;
+                        panel.TargetRowButton.EmitSignal(BaseButton.SignalName.Pressed);
+                        _nextAt = t + 0.6;
+                        break;
+                    }
+                }
+                else if (panel is not null)
+                {
+                    _report["transferPanelOptions"] = new Dictionary<string, object?>
+                    {
+                        ["targetRowInUse"] = panel.TargetRowSelected, ["asapVisible"] = panel.AsapCheck.Visible, ["inPlaneVisible"] = panel.InPlaneCheck.Visible,
+                    };
+                    if (!panel.AsapCheck.Visible || panel.InPlaneCheck.Visible)
+                        Fail("the Transfer panel does not show ASAP (and hide in-plane) for a planet planned to through the Target row");
+                    _saveShot(System.IO.Path.Combine(_outDir, "transfer-panel-asap.png"));
+                    panel.Visible = false;
+                }
                 _map.FocusBody(_targetId);
                 _map.Camera.OrbitMetres = 4.0e7;
                 _map.Camera.Pitch = 1.2;
@@ -403,6 +427,8 @@ public sealed partial class MapCheck
     }
 
     /// <summary>Plan 1573: <c>PERIAPSIS_MAP_ENCOUNTER=planet</c> runs the encounter phase for the Transfer planner's node from a 150 km orbit to the innermost planet (<c>PERIAPSIS_MAP_INPLANE=1</c> with the in-plane window option on).</summary>
+    private bool _panelOpened;
+
     private static bool EncounterPlanet => System.Environment.GetEnvironmentVariable("PERIAPSIS_MAP_ENCOUNTER") == "planet";
 
     private Periapsis.Sim.Bodies.BodyRecord InnermostPlanet()

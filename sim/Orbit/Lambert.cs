@@ -15,6 +15,14 @@ public static class Lambert
     /// (the transfer angle is under 180 degrees when <c>r1 x r2</c> points along it, over otherwise). False when no such conic exists or the geometry is degenerate (the two on a line through the centre).
     /// </summary>
     public static bool TrySolve(double mu, Vec3 r1, Vec3 r2, double seconds, Vec3 normal, out Vec3 v1, out Vec3 v2)
+        => TrySolve(mu, r1, r2, seconds, normal, 0, false, out v1, out v2);
+
+    /// <summary>
+    /// Plan 1584: as above for a conic that goes <paramref name="revolutions"/> whole turns about the centre before it arrives (zero: the direct one). A multi-turn flight time has two conics
+    /// (a flatter and a rounder one): <paramref name="upperBranch"/> picks the one with the larger universal variable (the rounder, shorter-period one).
+    /// A phasing transfer between near-equal orbits is one of these.
+    /// </summary>
+    public static bool TrySolve(double mu, Vec3 r1, Vec3 r2, double seconds, Vec3 normal, int revolutions, bool upperBranch, out Vec3 v1, out Vec3 v2)
     {
         v1 = default;
         v2 = default;
@@ -45,27 +53,78 @@ public static class Lambert
             return System.Math.Pow(y / c, 1.5) * s + a * System.Math.Sqrt(y) - sqrtMu * seconds;
         }
 
-        var hi = 4.0 * System.Math.PI * System.Math.PI - 1e-6;
-        var lo = -40.0;
-        // y must be positive: raise the lower end until it is (it is already for a transfer angle under 180 degrees).
-        var guard = 0;
-        while (Y(lo) <= 0.0 && guard++ < 400)
-            lo += 0.25 * System.Math.Max(1.0, System.Math.Abs(lo));
-        if (guard >= 400 || Y(lo) <= 0.0)
-            return false;
-        var flo = F(lo);
-        var fhi = F(hi);
-        if (!double.IsFinite(flo) || !double.IsFinite(fhi) || flo > 0.0 || fhi < 0.0)
-            return false;
+        double hi, lo;
+        var increasing = true; // F rises through zero between lo and hi (the direct conic and a multi-turn one's upper branch)
+        if (revolutions <= 0)
+        {
+            hi = 4.0 * System.Math.PI * System.Math.PI - 1e-6;
+            lo = -40.0;
+            // y must be positive: raise the lower end until it is (it is already for a transfer angle under 180 degrees).
+            var guard = 0;
+            while (Y(lo) <= 0.0 && guard++ < 400)
+                lo += 0.25 * System.Math.Max(1.0, System.Math.Abs(lo));
+            if (guard >= 400 || Y(lo) <= 0.0)
+                return false;
+        }
+        else
+        {
+            var twoPi = 2.0 * System.Math.PI;
+            var zLo = twoPi * revolutions * twoPi * revolutions * (1.0 + 1e-9) + 1e-9;
+            var zHi = twoPi * (revolutions + 1) * twoPi * (revolutions + 1) * (1.0 - 1e-9) - 1e-9;
+            // The flight time as a function of z falls to a minimum and rises again; the conics of a longer time lie either side of it.
+            double Ft(double z)
+            {
+                var y = Y(z);
+                if (!(y > 0.0))
+                    return double.PositiveInfinity;
+                var f = F(z);
+                return double.IsFinite(f) ? f : double.PositiveInfinity;
+            }
+            double a0 = zLo, b0 = zHi;
+            for (var i = 0; i < 80; i++)
+            {
+                var m1z = a0 + (b0 - a0) / 3.0;
+                var m2z = b0 - (b0 - a0) / 3.0;
+                if (Ft(m1z) < Ft(m2z))
+                    b0 = m2z;
+                else
+                    a0 = m1z;
+            }
+            var zMin = 0.5 * (a0 + b0);
+            if (!(Ft(zMin) < 0.0))
+                return false;
+            if (upperBranch)
+            {
+                lo = zMin;
+                hi = zHi;
+            }
+            else
+            {
+                lo = zLo;
+                hi = zMin;
+                increasing = false;
+            }
+            if (!(Ft(increasing ? hi : lo) > 0.0))
+                return false;
+        }
+        if (revolutions <= 0)
+        {
+            var flo = F(lo);
+            var fhi = F(hi);
+            if (!double.IsFinite(flo) || !double.IsFinite(fhi) || flo > 0.0 || fhi < 0.0)
+                return false;
+        }
         for (var i = 0; i < 200; i++)
         {
             var mid = 0.5 * (lo + hi);
-            var fm = F(mid);
-            if (fm < 0.0)
+            var fm = revolutions <= 0 ? F(mid) : (Y(mid) > 0.0 ? F(mid) : double.PositiveInfinity);
+            // Where F rises, a negative value is below the root; where it falls (the lower branch), a positive one is.
+            var below = increasing ? fm < 0.0 : fm > 0.0;
+            if (below)
                 lo = mid;
             else
                 hi = mid;
-            if (hi - lo < 1e-12 * System.Math.Max(1.0, System.Math.Abs(mid)))
+            if (hi - lo < 1e-11 * System.Math.Max(1.0, System.Math.Abs(mid)))
                 break;
         }
         var z = 0.5 * (lo + hi);

@@ -227,19 +227,35 @@ public static class HohmannPlanner
         if (targetBody.Value.ParentId == chaser.DominantBodyId)
         {
             var soi = targetBody.Value.SphereOfInfluenceRadius;
+            // Plan 1581: an orbit that overlaps the target's radius range (no circular parking orbit to plan from) is planned by the Lambert search over the departure point and flight time.
+            // Plan 1584: so is every orbit about the star towards a planet (the search also finds a phasing transfer over several turns, the cheapest or, with ASAP, the soonest at about that cost).
+            bool TryOverlap(out HohmannPlanToBodyResult? overlapPlan)
+            {
+                overlapPlan = null;
+                if (!OrbitOverlapTransfer.TryPlan(centerMu, chaserElementsAboutCenter, targetElementsAboutCenter, chaser.UniversalTime, MinimumDepartureLeadSeconds, soi, 0.0, out var overlap, asap)
+                    || !(overlap.MissMetres < 0.5 * System.Math.Max(soi, 1.0)))
+                    return false;
+                var overlapTransfer = new HohmannTransferResult(
+                    overlap.Node.DeltaVPrograde, 0.0, overlap.TransferSemiMajorAxis, overlap.ArrivalUt - overlap.Node.UniversalTime, overlap.DepartureRadius, overlap.ArrivalRadius, centerMu);
+                var overlapArrive = new ManoeuvreNode(overlap.ArrivalUt, 0.0, DeltaVNormal: 0, DeltaVRadial: 0);
+                overlapPlan = new HohmannPlanToBodyResult(
+                    overlap.Node, overlapArrive, overlapTransfer, overlap.Node.UniversalTime - chaser.UniversalTime, targetBodyId, relativeInclination, overlap.MissMetres);
+                return true;
+            }
+            var nearChaserOrbit = targetElementsAboutCenter.SemiMajorAxis > 0.75 * TwoBody.PeriapsisRadius(chaserElementsAboutCenter.SemiMajorAxis, chaserElementsAboutCenter.Eccentricity)
+                && targetElementsAboutCenter.SemiMajorAxis < 1.33 * TwoBody.ApoapsisRadius(chaserElementsAboutCenter.SemiMajorAxis, chaserElementsAboutCenter.Eccentricity);
+            if (IsPlanetOfStar(bodies, targetBody.Value) && nearChaserOrbit && TryOverlap(out var starPlan))
+            {
+                result = starPlan;
+                return true;
+            }
             if (!TransferAim.TryAim(
                     centerMu, chaserElementsAboutCenter, targetElementsAboutCenter,
                     chaser.UniversalTime, MinimumDepartureLeadSeconds, soi, 0.0, out var aim, out var aimFailure, 0.0, waitForInPlaneWindow))
             {
-                // Plan 1581: an orbit that overlaps the target's radius range (no circular parking orbit to plan from) is planned by the Lambert search over the departure point and flight time.
-                if (OrbitOverlapTransfer.TryPlan(centerMu, chaserElementsAboutCenter, targetElementsAboutCenter, chaser.UniversalTime, MinimumDepartureLeadSeconds, soi, 0.0, out var overlap)
-                    && overlap.MissMetres < 0.5 * System.Math.Max(soi, 1.0))
+                if (TryOverlap(out var overlapPlan))
                 {
-                    var overlapTransfer = new HohmannTransferResult(
-                        overlap.Node.DeltaVPrograde, 0.0, overlap.TransferSemiMajorAxis, overlap.ArrivalUt - overlap.Node.UniversalTime, overlap.DepartureRadius, overlap.ArrivalRadius, centerMu);
-                    var overlapArrive = new ManoeuvreNode(overlap.ArrivalUt, 0.0, DeltaVNormal: 0, DeltaVRadial: 0);
-                    result = new HohmannPlanToBodyResult(
-                        overlap.Node, overlapArrive, overlapTransfer, overlap.Node.UniversalTime - chaser.UniversalTime, targetBodyId, relativeInclination, overlap.MissMetres);
+                    result = overlapPlan;
                     return true;
                 }
                 failureReason = aimFailure;
@@ -378,6 +394,19 @@ public static class HohmannPlanner
 
         result = new HohmannPlanToBodyResult(node1, node2, transfer, wait, targetBodyId, relativeInclination, predicted);
         return true;
+    }
+
+    /// <summary>True when <paramref name="body"/> orbits a body that orbits nothing (a planet of the star, not a moon).</summary>
+    public static bool IsPlanetOfStar(IReadOnlyList<BodyRecord> bodies, BodyRecord body)
+    {
+        if (!body.ParentId.HasValue)
+            return false;
+        foreach (var b in bodies)
+        {
+            if (b.Id == body.ParentId.Value)
+                return !b.ParentId.HasValue;
+        }
+        return false;
     }
 
     /// <summary>The elements of an orbit with the mean anomaly it has at <paramref name="ut"/> (epoch moved to it).</summary>

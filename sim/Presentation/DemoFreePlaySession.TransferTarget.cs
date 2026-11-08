@@ -76,18 +76,25 @@ public sealed partial class DemoFreePlaySession
         return (current * 180.0 / System.Math.PI, ideal * 180.0 / System.Math.PI, AlarmBodyName(targetId));
     }
 
-    /// <summary>True when planning to <paramref name="bodyId"/> is a planet-to-planet transfer (the target orbits the star, not the craft's own body): the ASAP option applies, not "in-plane".</summary>
+    /// <summary>
+    /// True when <paramref name="bodyId"/> is a planet (it orbits the star, not another planet): the ASAP option applies, not "in-plane". Plan 1584: independent of what the craft orbits (a planet or the star itself).
+    /// </summary>
     public bool IsInterplanetaryTarget(int bodyId)
     {
-        if (World.Vessels.Count <= PrimaryVesselIndex)
-            return false;
-        var dominant = World.Vessels[PrimaryVesselIndex].Vessel.DominantBodyId;
         foreach (var b in World.Bodies)
         {
             if (b.Id == bodyId)
-                return b.ParentId.HasValue && b.ParentId.Value != dominant && b.Id != dominant;
+                return HohmannPlanner.IsPlanetOfStar(World.Bodies, b);
         }
         return false;
+    }
+
+    /// <summary>Plan 1584: the body the planner would plan to now: the Target row's body when it is in use (<paramref name="useTargetRow"/>), else the list's selection (<paramref name="selected"/>, negative: none).</summary>
+    public int? TransferPlanBodyId(bool useTargetRow, int selected)
+    {
+        if (useTargetRow)
+            return TargetKind == TargetKind.Body ? TargetBodyId : null;
+        return selected >= 0 ? selected : null;
     }
 
     /// <summary>Takes the departure node of the last planned transfer out of the manoeuvre plan (so the other option's plan can replace it). True when a node went.</summary>
