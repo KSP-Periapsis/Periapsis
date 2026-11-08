@@ -244,6 +244,17 @@ public static class TrackingStationModel
         ? T("#PERI_sim_ts_term_crew_now", crewCount.ToString(Inv))
         : TerminateText(crewCount, respawnHours);
 
+    /// <summary>Plan 1582: the clear-all-debris confirm's question.</summary>
+    public static string ClearDebrisTitle() => T("#PERI_sim_ts_clear_title");
+
+    /// <summary>Plan 1582: what the clear-all-debris confirm says: how many vessels go (none: nothing to clear).</summary>
+    public static string ClearDebrisText(int count) => count <= 0
+        ? T("#PERI_sim_ts_clear_none")
+        : T("#PERI_sim_ts_clear_text", count.ToString(Inv));
+
+    /// <summary>Plan 1582: the notice after a clear.</summary>
+    public static string ClearDebrisDone(int count) => T("#PERI_sim_ts_clear_done", count.ToString(Inv));
+
     /// <summary>The terminate confirm's question.</summary>
     public static string TerminateTitle(string name) => T("#PERI_sim_ts_term_title", name);
 

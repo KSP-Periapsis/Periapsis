@@ -120,6 +120,7 @@ public sealed partial class TrackingStationController : Node
         _view.BodyTargetPressed += ToggleBodyTarget;
         _view.RecoverPressed += () => AskToRemove(VesselRemoval.Recover);
         _view.TerminatePressed += () => AskToRemove(VesselRemoval.Terminate);
+        _view.ClearDebrisPressed += AskToClearDebris; // plan 1582
         _view.WarpRequested += rate => WarpRequested?.Invoke(rate);
         _view.RenameSubmitted += Rename;
         _view.RenameRequested += OpenRenameDialog;
@@ -795,6 +796,38 @@ public sealed partial class TrackingStationController : Node
         _confirm.Confirmed += ConfirmRemoval;
         _confirm.Cancelled += CloseConfirm;
         _modalLayer.AddChild(_confirm);
+    }
+
+    /// <summary>Plan 1582: Clear debris: opens the confirm naming how many vessels will go (none: a notice). Nothing is removed before it is answered.</summary>
+    public void AskToClearDebris()
+    {
+        if (_confirm is not null)
+            return;
+        var count = _session.DebrisToClear().Count;
+        if (count == 0)
+        {
+            _view.ShowNotice(TrackingStationModel.ClearDebrisText(0));
+            return;
+        }
+        _confirm = new ConfirmDialog(TrackingStationModel.ClearDebrisTitle(), TrackingStationModel.ClearDebrisText(count), Periapsis.Data.Localization.OwnText.Get("#PERI_ts_clear_debris"));
+        _confirm.Confirmed += ConfirmClearDebris;
+        _confirm.Cancelled += CloseConfirm;
+        _modalLayer.AddChild(_confirm);
+    }
+
+    private void ConfirmClearDebris()
+    {
+        CloseConfirm();
+        var removed = _session.ClearDebris();
+        _view.ShowNotice(TrackingStationModel.ClearDebrisDone(removed));
+        _selectedKey = null;
+        if (!_autosave("tracking station"))
+            GD.Print("[Periapsis.Godot] tracking station: nothing saved (the flight belongs to no game)");
+        Refresh(force: true);
+        if (_visible.Count > 0)
+            Select(_keys[_visible[0].Index]);
+        else
+            FocusBody(_session.PadBodyId);
     }
 
     private RecoverySummaryWindow? _recoverySummary;

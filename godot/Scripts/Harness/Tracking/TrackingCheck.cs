@@ -536,6 +536,17 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         WaitUntil(StationUp, 30, "the station for the home-body check");
         Do(CheckOpenOnHomeWithAsteroids);
 
+        // Plan 1582: Clear debris. Three pieces made of a lone tank (no command part) are typed Debris, one more has a pod (kept, as the station's own debris is); the button's tooltip, the
+        // confirm naming how many go, and the removal through the Terminate remover (count, rows and vessel list, a save written).
+        Do(AddFixtureTankDebris);
+        WaitFrames(3);
+        Do(() => Shot("tracking-clear-debris-button"));
+        DoThenWait(() => Press(T.View.ClearDebrisButton), 4);
+        Do(CheckClearDebrisConfirm);
+        Do(() => Shot("tracking-clear-debris-confirm"));
+        DoThenWait(() => Press(T.OpenConfirm?.ConfirmButton), 5);
+        Do(CheckDebrisCleared);
+
         // O. Back: the hub works again, and the flight resumes from the pad.
         DoThenWait(() => Press(T.View.BackButton), 3);
         Do(CheckBackToHub);
@@ -543,6 +554,57 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         WaitUntil(() => Flight is { HubActive: false }, 10, "the flight from the pad click");
         Do(() => _report["flightResumedFromPad"] = !Flight.HubActive && !S.Frozen);
         Do(() => Check(!Flight.HubActive && !S.Frozen, "a click on the pad must still resume the flight after the station"));
+    }
+
+    // ---- plan 1582: clear all debris ---------------------------------------------------------------------------------------------
+
+    private int _clearExpected;
+    private int _clearVesselsBefore;
+
+    private void AddFixtureTankDebris()
+    {
+        var path = Path.Combine(_outDir, "lone-tank.craft");
+        File.WriteAllText(path, "ship = lone-tank\nversion = Periapsis 0.1\ntype = VAB\nrot = 0,0,0,1\nPART\n{\n\tpart = fuelTank_3\n\tpos = 0,0,0\n\trot = 0,0,0,1\n\tistg = -1\n\tdstg = 0\n\tsqor = -1\n}\n");
+        var kept = 0;
+        for (var i = 0; i < 3; i++)
+        {
+            var index = Flight.AddOrbitalFixture(path, S.PadBodyId, 180_000 + 4000 * i, 100 + 7 * i);
+            Check(index > 0, "a lone-tank fixture must be added");
+            if (index <= 0)
+                continue;
+            S.World.RenameVessel(index, "Tank piece " + i.ToString(CultureInfo.InvariantCulture));
+            S.World.SetVesselType(index, "Debris");
+        }
+        var podded = Flight.AddOrbitalFixture(InstallCraft("VAB", PadCraft), S.PadBodyId, 200_000, 140);
+        if (podded > 0)
+        {
+            S.World.RenameVessel(podded, "Pod typed debris");
+            S.World.SetVesselType(podded, "Debris");
+            kept++;
+        }
+        T.Refresh(force: true);
+        _clearExpected = S.DebrisToClear().Count;
+        _clearVesselsBefore = S.VesselCount;
+        Check(_clearExpected >= 3, "at least the three lone tanks must be up for clearing");
+        Check(!S.DebrisToClear().Any(i => S.World.Vessels[i].Vessel.Name == "Pod typed debris") || kept == 0, "a debris vessel that kept its pod must not be selected");
+    }
+
+    private void CheckClearDebrisConfirm()
+    {
+        _report["clearDebrisConfirm"] = new Dictionary<string, object?> { ["text"] = T.OpenConfirm?.Message, ["expected"] = _clearExpected, ["tip"] = T.View.ClearDebrisButton.TooltipText };
+        Check(T.OpenConfirm is not null, "Clear debris must open a confirm");
+        Check(T.OpenConfirm?.Message.Contains(_clearExpected.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal) == true, "the confirm must name how many vessels go");
+        Check(S.VesselCount == _clearVesselsBefore, "nothing is removed before the confirm is answered");
+    }
+
+    private void CheckDebrisCleared()
+    {
+        _report["clearDebrisDone"] = new Dictionary<string, object?> { ["before"] = _clearVesselsBefore, ["after"] = S.VesselCount, ["notice"] = T.View.Notice.Current, ["left"] = S.DebrisToClear().Count };
+        Check(S.VesselCount == _clearVesselsBefore - _clearExpected, "the confirm removes exactly the vessels it named");
+        Check(S.DebrisToClear().Count == 0, "no clearable debris is left");
+        Check(T.OpenConfirm is null, "the confirm closes");
+        Check(!S.World.Vessels.Any(v => v.Vessel.Name?.StartsWith("Tank piece", StringComparison.Ordinal) == true), "the lone tanks are gone");
+        Check(S.World.Vessels.Any(v => v.Vessel.Name == "Pod typed debris"), "the vessel with a pod stays");
     }
 
     // ---- the hub click -----------------------------------------------------------------------------------------------------------

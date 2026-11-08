@@ -50,6 +50,7 @@ public sealed partial class TrackingStationView : CanvasLayer
     private readonly Button _back;
     private readonly PanelContainer _listPanel;
     private readonly HBoxContainer _filters;
+    private readonly Button _clearDebris;
     private readonly ScrollContainer _scroll;
     private readonly VBoxContainer _rows;
     private readonly Label _empty;
@@ -163,7 +164,16 @@ public sealed partial class TrackingStationView : CanvasLayer
         // Left: filters and the list.
         var listColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         listColumn.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        listColumn.AddChild(UiKit.Section(Txt.Get("#PERI_tool_vessels")));
+        // Plan 1582: the heading row carries the compact "clear all debris" control (an icon with a tooltip, not a word).
+        var headingRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        var vesselsHeading = UiKit.Section(Txt.Get("#PERI_tool_vessels"));
+        vesselsHeading.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        headingRow.AddChild(vesselsHeading);
+        _clearDebris = UiKit.GlyphButton("ClearDebris", Txt.Get("#PERI_ts_clear_debris_tip"), false, (icon, _, s, tint) => UiKit.DrawTrash(icon, s, tint));
+        _clearDebris.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        _clearDebris.Pressed += () => ClearDebrisPressed?.Invoke();
+        headingRow.AddChild(_clearDebris);
+        listColumn.AddChild(headingRow);
         _filters = UiKit.Segmented(FilterLabels(new int[TrackingStationModel.FilterCount]), 0, index => FilterChosen?.Invoke((TrackingFilter)index));
         _filters.Name = "Filters";
         _filters.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
@@ -387,6 +397,12 @@ public sealed partial class TrackingStationView : CanvasLayer
 
     /// <summary>Raised with the id of the body pressed.</summary>
     public event Action<int>? BodyPressed;
+
+    /// <summary>Plan 1582: raised when the clear-all-debris button is pressed.</summary>
+    public event Action? ClearDebrisPressed;
+
+    /// <summary>Plan 1582: the clear-all-debris button (the harness presses it).</summary>
+    public Button ClearDebrisButton => _clearDebris;
 
     /// <summary>Raised with the text typed when a rename is saved (Enter or a click away); the controller decides whether it changes anything.</summary>
     public event Action<string>? RenameSubmitted;
