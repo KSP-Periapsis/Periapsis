@@ -352,6 +352,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, EditorCheck.PartModsScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, EditorCheck.MissingPartsScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, EditorCheck.SubassemblyScenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, EditorCheck.ToolbarScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, SettingsMenuCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ModsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
@@ -440,6 +441,8 @@ public partial class BootFlow : Node
             return EditorCheck.Create(this, _args, partMods: true);
         if (string.Equals(harness, EditorCheck.MissingPartsScenario, StringComparison.OrdinalIgnoreCase))
             return EditorCheck.Create(this, _args, missingParts: true);
+        if (string.Equals(harness, EditorCheck.ToolbarScenario, StringComparison.OrdinalIgnoreCase))
+            return EditorCheck.Create(this, _args, toolbar: true);
         if (string.Equals(harness, EditorCheck.SubassemblyScenario, StringComparison.OrdinalIgnoreCase))
             return EditorCheck.Create(this, _args, subassembly: true);
         if (string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase))

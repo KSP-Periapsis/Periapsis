@@ -148,7 +148,7 @@ public sealed partial class EditorToolStrip : Control
     }
 
     private PanelContainer? _panel;
-    private double _lastTop = double.NaN, _lastWidth = double.NaN, _lastX = double.NaN;
+    private double _lastTop = double.NaN, _lastWidth = double.NaN;
     private Container? _strip;
 
     /// <summary>Plan 716: the controls the row must not cover (the craft summary pill, the career bar); where it would, the row drops below them.</summary>
@@ -178,32 +178,39 @@ public sealed partial class EditorToolStrip : Control
                 clearBottom = Math.Max(clearBottom, r.End.Y + gap);
         }
         var dropped = clearBottom > 0;
-        // Dropped below them, the row sits between the catalogue and the staging column, wrapping to two rows when that is narrower than one line.
-        var sideLeft = UiTheme.Px(UiTheme.Margin + UiTheme.EditorCatalogueWidth) + gap;
-        var sideRight = screen - UiTheme.Px(UiTheme.Margin + UiTheme.EditorStagingWidth) - gap;
-        var width = dropped ? Math.Min(natural, sideRight - sideLeft) : natural; // a flow container is as narrow as its widest child unless told
-        var x = dropped ? sideLeft + (sideRight - sideLeft - width) * 0.5 : 0;
+        // Plan 1597: the row is always centred on the window (plan 716 put a dropped row between the side panels, which is off to one side when the two are not the same width).
+        // Dropped, it goes on one line when that fits above the side panels' tops (the pill's bottom plus a small gap), otherwise it wraps between the panels, symmetric about the centre.
+        var width = natural; // a flow container is as narrow as its widest child unless told
         if (dropped)
+        {
+            var oneLine = _panel.GetThemeStylebox("panel").GetMinimumSize().Y;
+            foreach (var child in _strip!.GetChildren())
+                if (child is Control { Visible: true } c)
+                    oneLine = Math.Max(oneLine, _panel.GetThemeStylebox("panel").GetMinimumSize().Y + c.GetCombinedMinimumSize().Y);
+            var panelsTop = UiTheme.Px(UiTheme.EditorCatalogueTop);
             top = clearBottom;
-        if (Math.Abs(top - _lastTop) < 0.01 && Math.Abs(width - _lastWidth) < 0.01 && Math.Abs(x - _lastX) < 0.01)
+            if (top + oneLine > panelsTop)
+                top = Math.Max(baseTop, clearBottom - gap + 2); // the gap shrinks to 2 px before the row wraps
+            if (top + oneLine > panelsTop)
+            {
+                var centre = screen * 0.5;
+                var sideLeft = UiTheme.Px(UiTheme.Margin + UiTheme.EditorCatalogueWidth) + gap;
+                var sideRight = screen - UiTheme.Px(UiTheme.Margin + UiTheme.EditorStagingWidth) - gap;
+                var half = Math.Min(centre - sideLeft, sideRight - centre);
+                width = Math.Min(natural, Math.Max(2 * half, 0));
+                top = clearBottom;
+            }
+        }
+        width = Math.Min(width, screen);
+        if (Math.Abs(top - _lastTop) < 0.01 && Math.Abs(width - _lastWidth) < 0.01)
             return;
-        (_lastTop, _lastWidth, _lastX) = (top, width, x);
-        if (dropped)
-        {
-            _panel.SetAnchorsPreset(LayoutPreset.TopLeft);
-            _panel.GrowHorizontal = GrowDirection.End;
-            _panel.OffsetLeft = x;
-            _panel.CustomMinimumSize = new Vector2(width, 0);
-        }
-        else
-        {
-            _panel.SetAnchorsPreset(LayoutPreset.CenterTop);
-            _panel.GrowHorizontal = GrowDirection.Both;
-            _panel.CustomMinimumSize = new Vector2(width, 0);
-        }
+        (_lastTop, _lastWidth) = (top, width);
+        _panel.SetAnchorsPreset(LayoutPreset.CenterTop);
+        _panel.GrowHorizontal = GrowDirection.Both;
+        _panel.CustomMinimumSize = new Vector2(width, 0);
         _panel.OffsetTop = top;
         if (_offsetPanel is not null)
-            _offsetPanel.OffsetTop = top + UiTheme.Px(UiTheme.SettingsRowHeight) * (dropped ? 2 : 1) + UiTheme.Px(UiTheme.Gap) * 4;
+            _offsetPanel.OffsetTop = top + UiTheme.Px(UiTheme.SettingsRowHeight) * (width < natural - 0.5 ? 2 : 1) + UiTheme.Px(UiTheme.Gap) * 4;
     }
 
     private Label? _offsetLabel;
@@ -236,6 +243,7 @@ public sealed partial class EditorToolStrip : Control
     private static void StripStyle(Button button)
     {
         button.ClipText = false;
+        button.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming; // plan 1597: ActionButton's ellipsis let the Subassembly button shrink to a 6 px stub
         button.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.SettingsRowHeight));
         button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton + 2));
     }
