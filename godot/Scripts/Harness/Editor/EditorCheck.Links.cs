@@ -209,7 +209,15 @@ public sealed partial class EditorCheck
         });
 
         // 5. A strut on the core that reaches a booster: it goes when the booster does. Cancelling a pick-up leaves every line as it was.
-        AddLine("strutConnector", "core strut", () => Entry(1).AssemblyPose.Position + new Vec3(0, -0.4, 0), () => Boosters()[0].AssemblyPose.Position,
+        // The start is a little to the first booster's side of the core's front: the Radial 2x twin is the reflection across the plane through the core's axis (plan 560), so a start dead
+        // centre in that plane is its own twin and gets none (the primary on the mirror plane is not a copy, MinTwinSeparationSquared). Off the plane the twin is on the other side and
+        // its line reaches the other booster (plan 1589, SweepEnd's reflection).
+        AddLine("strutConnector", "core strut", () =>
+            {
+                var toBooster = Boosters()[0].AssemblyPose.Position - Entry(1).AssemblyPose.Position;
+                var sideways = new Vec3(toBooster.X, 0, toBooster.Z).Normalized * 0.45; // far enough that the surface snap (8 directions) picks the 45 degree one, not the one dead ahead
+                return Entry(1).AssemblyPose.Position + new Vec3(0, -0.4, 0) + sideways;
+            }, () => Boosters()[0].AssemblyPose.Position,
             () => Boosters()[0].EntryId, () => Entry(1).EntryId, "editor-links-corestrut");
         Do(() =>
         {
