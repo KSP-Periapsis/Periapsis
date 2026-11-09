@@ -254,7 +254,7 @@ public class PlannedPathDuringBurn705Tests
     [Fact]
     public void The_planned_closest_approach_stays_where_it_was_planned_while_the_node_is_burned()
     {
-        var distances = BurnAndSample(820, s => Assert.Null(s.SetTargetBody(30)),
+        var distances = BurnAndSample(780, s => Assert.Null(s.SetTargetBody(30)), // plan 1591: 820 sits on the edge of the crossing threshold (plan 1585), 780 is a clear case
             s => s.MapTargetApproaches.Count > 0 ? s.MapTargetApproaches[0].DistanceMetres : null);
         _out.WriteLine($"{distances.Count} readings, {distances.Min():F0}..{distances.Max():F0}");
         Assert.True(distances.Count > 100, "the node's approach was predicted through the burn");
