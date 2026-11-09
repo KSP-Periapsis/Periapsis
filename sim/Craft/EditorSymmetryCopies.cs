@@ -31,6 +31,7 @@ public static class EditorSymmetryCopies
     /// <param name="keepForward">The twin keeps the part's fore/aft direction by reflecting its frame (<see cref="EditorSymmetry.MirrorTwin"/>); false for a part symmetric about its own lateral plane (wheels, gear, legs), whose twin keeps its orientation.</param>
     /// <param name="nodeDirLocal">The part's surface-node direction in its own numbers (<see cref="EditorPlacement.SurfaceNodeDirection"/>), or null.</param>
     /// <param name="renderedPoseOf">The pose a head draws an entry at (assembly frame), or null to use the stored poses. A head whose drawn frame is shifted from the stored one passes it so the copies sit where the ghost is.</param>
+    /// <param name="keepCoincidentTwin">Plan 1594: keep a two-image twin that lands on the primary (a compound link whose start is on the mirror plane; its far end differs).</param>
     public static IReadOnlyList<EditorSymmetryCopy> Collect(
         EditorAssemblyDraft draft,
         string? candidateParentId,
@@ -40,7 +41,8 @@ public static class EditorSymmetryCopies
         Func<string, Pose?>? renderedPoseOf = null,
         bool keepForward = false,
         Vec3? nodeDirLocal = null,
-        int? negatedAxis = null)
+        int? negatedAxis = null,
+        bool keepCoincidentTwin = false)
     {
         var copies = new List<EditorSymmetryCopy>();
         if (string.IsNullOrEmpty(candidateParentId) || draft.RadialCount <= 1)
@@ -74,7 +76,8 @@ public static class EditorSymmetryCopies
         var twoImages = images.Count == 2 && (draft.ToolMethod == EditorSymmetryMethod.Mirror || draft.RadialCount == 2);
         for (var i = 1; i < images.Count; i++)
         {
-            if (twoImages && (images[i].Pose.Position - primary.Position).SqrMagnitude < MinTwinSeparationSquared)
+            // Plan 1594: a fuel line or strut whose start is on the mirror plane still has a twin: the start is shared but the far end is not (EditorCompoundLink.LinkLanded drops it when it is too).
+            if (twoImages && !keepCoincidentTwin && (images[i].Pose.Position - primary.Position).SqrMagnitude < MinTwinSeparationSquared)
                 continue;
             copies.Add(new EditorSymmetryCopy(images[i].Pose, candidateParentId!, images[i].FlipAxis));
         }

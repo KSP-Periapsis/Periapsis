@@ -474,7 +474,7 @@ public sealed partial class EditorPlacementController : Node
         }
 
         _copies = _candidate is { } cand
-            ? EditorSymmetryCopies.Collect(draft, cand.ParentEntryId, cand.Surface, _ghostPose, frames.Up, PoseOf, EditorPlacement.KeepsForwardWhenMirrored(hand), EditorPlacement.SurfaceNodeDirection(hand), EditorPlacement.MirrorNegatedAxis(hand))
+            ? EditorSymmetryCopies.Collect(draft, cand.ParentEntryId, cand.Surface, _ghostPose, frames.Up, PoseOf, EditorPlacement.KeepsForwardWhenMirrored(hand), EditorPlacement.SurfaceNodeDirection(hand), EditorPlacement.MirrorNegatedAxis(hand), EditorCompoundLink.IsCompound(hand))
             : Array.Empty<EditorSymmetryCopy>();
         // Plan 1001: a stack mount on a part with several matching nodes (an engine plate) puts the copies on its other free nodes.
         if (_copies.Count == 0 && _candidate is { Surface: false } stackCand)

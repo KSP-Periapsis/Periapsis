@@ -773,7 +773,7 @@ public static class EditorPlacement
         if (candidate is null || hand.WasRoot)
             return landed;
 
-        var copies = EditorSymmetryCopies.Collect(draft, candidate.ParentEntryId, candidate.Surface, primaryPose, hangarUp, drawnPoseOf, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part), MirrorNegatedAxis(hand.Part));
+        var copies = EditorSymmetryCopies.Collect(draft, candidate.ParentEntryId, candidate.Surface, primaryPose, hangarUp, drawnPoseOf, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part), MirrorNegatedAxis(hand.Part), EditorCompoundLink.IsCompound(hand.Part));
         if (copies.Count == 0 && !candidate.Surface)
             copies = EditorSymmetryCopies.CollectStackNodes(draft, lookup, hand.Part, candidate, primaryPose, drawnPoseOf); // plan 1001: the other free nodes of a multi-node part
         if (draft.RadialCount > 1 && candidate.Surface && copies.Count == 0)

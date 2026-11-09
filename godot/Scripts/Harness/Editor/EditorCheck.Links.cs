@@ -209,9 +209,8 @@ public sealed partial class EditorCheck
         });
 
         // 5. A strut on the core that reaches a booster: it goes when the booster does. Cancelling a pick-up leaves every line as it was.
-        // The start is a little to the first booster's side of the core's front: the Radial 2x twin is the reflection across the plane through the core's axis (plan 560), so a start dead
-        // centre in that plane is its own twin and gets none (the primary on the mirror plane is not a copy, MinTwinSeparationSquared). Off the plane the twin is on the other side and
-        // its line reaches the other booster (plan 1589, SweepEnd's reflection).
+        // The start is a little to the first booster's side of the core's front, off the Radial 2x mirror plane (plan 560, the plane through the core's axis): the twin is on the other side and
+        // its line reaches the other booster (plan 1589, SweepEnd's reflection). The case after it starts dead centre in the plane (plan 1594).
         AddLine("strutConnector", "core strut", () =>
             {
                 var toBooster = Boosters()[0].AssemblyPose.Position - Entry(1).AssemblyPose.Position;
@@ -219,9 +218,30 @@ public sealed partial class EditorCheck
                 return Entry(1).AssemblyPose.Position + new Vec3(0, -0.4, 0) + sideways;
             }, () => Boosters()[0].AssemblyPose.Position,
             () => Boosters()[0].EntryId, () => Entry(1).EntryId, "editor-links-corestrut");
+        // Plan 1594 (the original's behaviour, owner): a strut started dead centre on the core's mirror plane still makes two struts. Its start is shared, its end is not: the twin's end is on the
+        // second booster. (The start is a little above the first case's, so the two do not sit on one spot.)
+        var linesBeforePlane = 0;
+        Do(() => linesBeforePlane = LinkEntries(Editor.Draft).Count);
+        AddLine("strutConnector", "plane strut", () => Entry(1).AssemblyPose.Position + new Vec3(0, 0.3, 0), () => Boosters()[0].AssemblyPose.Position,
+            () => Boosters()[0].EntryId, () => Entry(1).EntryId, "editor-links-planestrut");
         Do(() =>
         {
-            Check(LinkEntries(Editor.Draft).Count == 6, $"the build must hold 6 lines, got {LinkEntries(Editor.Draft).Count}");
+            var planeStruts = LinkEntries(Editor.Draft).Where(l => l.StrutTargetEntryId is not null && l.ParentEntryId == Entry(1).EntryId).TakeLast(2).ToList();
+            Check(LinkEntries(Editor.Draft).Count == linesBeforePlane + 2, $"plane strut: two struts expected, lines {linesBeforePlane} -> {LinkEntries(Editor.Draft).Count}");
+            Check(planeStruts.Count == 2, $"plane strut: two struts on the core, got {planeStruts.Count}");
+            if (planeStruts.Count == 2)
+            {
+                var boosters = Boosters();
+                var targets = planeStruts.Select(s => s.StrutTargetEntryId).ToHashSet();
+                Check(targets.Contains(boosters[0].EntryId) && targets.Contains(boosters[1].EntryId), "plane strut: the twin's end must be on the second booster, the primary's on the first");
+                var gap = (planeStruts[0].AssemblyPose.Position - planeStruts[1].AssemblyPose.Position).Magnitude;
+                _report["planeStrutStartGapMetres"] = Math.Round(gap, 6);
+                Check(gap < 1e-3, $"plane strut: both starts are at the same point, gap {gap:0.0000} m");
+            }
+        });
+        Do(() =>
+        {
+            Check(LinkEntries(Editor.Draft).Count == 8, $"the build must hold 8 lines, got {LinkEntries(Editor.Draft).Count}");
             Aim(Boosters()[0].AssemblyPose.Position + new Vec3(0, -0.3, 0), _linkFrom);
         });
         Do(() => ClickAim());
@@ -240,7 +260,7 @@ public sealed partial class EditorCheck
                 _log.Add($"after cancel: {l.PartName} {l.EntryId} on {(Editor.Draft.TryGetEntry(l.ParentEntryId ?? "", out var lp) ? lp.PartName + " " + lp.EntryId : "?")} -> {(Editor.Draft.TryGetEntry(l.LinkTargetEntryId ?? "", out var lt) ? lt.PartName + " " + lt.EntryId : "gone " + l.LinkTargetEntryId)}");
             // Plan 393: picking one of a symmetric pair takes the others of its set off while it is in hand, and a cancel puts the whole branch back (the twin and every line that sat on it or
             // reached it), so the build holds the 6 lines it held before the pick-up.
-            Check(lines.Count == 6, $"cancelling the pick-up must put everything back: 6 lines, got {lines.Count}");
+            Check(lines.Count == 8, $"cancelling the pick-up must put everything back: 8 lines, got {lines.Count}");
             CheckLineGaps("after cancel");
             Aim(Boosters()[0].AssemblyPose.Position + new Vec3(0, -0.3, 0), _linkFrom);
         });

@@ -101,7 +101,7 @@ public sealed partial class EditorPlacementController
             draft, _models.Definition, new EditorInHand(hand, _subtree, WasRoot: false), start.Candidate, start.Pose,
             drawnParentPose: null, _scene.Frames.Up, PoseOf);
         var warnings = new List<string>(result.Warnings);
-        EditorCompoundLink.LinkLanded(draft, hand, result.LandedRoots, end, normal, targetId, CastSegment, warnings);
+        EditorCompoundLink.LinkLanded(draft, hand, result.LandedRoots, end, normal, targetId, CastSegment, warnings, _scene.Frames.Up);
         foreach (var warning in warnings)
             GD.PushWarning("[Periapsis.Godot] editor placement: " + warning);
         Clear();
@@ -192,7 +192,8 @@ public sealed partial class EditorPlacementController
             var end = _compoundEnd;
             var normal = _compoundEndNormal;
             if (i > 0 && _compoundTarget is { } targetId && draft.TryGetEntry(EditorCompoundLink.SweepCentre(draft, start.Candidate.ParentEntryId, start.Copies[i - 1].DestParentId, targetId), out var centre))
-                (end, normal) = EditorCompoundLink.SweepEnd(centre.AssemblyPose, start.Pose.Position, poses[i].Position, _compoundEnd, _compoundEndNormal, start.Copies.Count == 1);
+                (end, normal) = EditorCompoundLink.SweepEnd(centre.AssemblyPose, start.Pose.Position, poses[i].Position, _compoundEnd, _compoundEndNormal, start.Copies.Count == 1, _scene.Frames.Up);
+            ghost.Visible = i == 0 || !EditorCompoundLink.IsSameLink(poses[0].Position, _compoundEnd, poses[i].Position, end); // plan 1594: a twin that is the primary's own link is not drawn
             _compoundNodes[i]?.Apply(EditorCompoundLink.BuildLink(poses[i], end, normal));
             EditorScene.SetTransparency(ghost, transparency); // the editor's own ghost look (plan 335)
         }

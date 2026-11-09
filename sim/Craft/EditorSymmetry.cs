@@ -187,6 +187,23 @@ public static class EditorSymmetry
     }
 
     /// <summary>
+    /// Plan 1594: the unit normal of the plane <see cref="MirrorTwin(Pose, Pose, Vec3, bool, Vec3?, bool, int?)"/> reflects across, for a cylinder axis <paramref name="cylinderAxis"/> and the hangar's vertical
+    /// <paramref name="up"/>: the tube's left/right direction (any axis perpendicular to the cylinder when it stands vertical).
+    /// </summary>
+    public static Vec3 MirrorPlaneNormal(Vec3 cylinderAxis, Vec3 up)
+    {
+        var spread = Vec3.Cross(cylinderAxis, up);
+        if (spread.SqrMagnitude < 1e-16)
+        {
+            spread = Vec3.Cross(cylinderAxis, Vec3.UnitZ);
+            if (spread.SqrMagnitude < 1e-16)
+                spread = Vec3.Cross(cylinderAxis, Vec3.UnitX);
+        }
+
+        return spread.Normalized;
+    }
+
+    /// <summary>
     /// Radial 2× twin, in whatever frame the caller is working in (the hangar's
     /// assembly frame), with <paramref name="hangarUp"/> giving that frame's own
     /// vertical.
@@ -249,15 +266,7 @@ public static class EditorSymmetry
         // vertical (a standing tank) does that cross product degenerate; there, every
         // horizontal direction is an equally arbitrary "left/right", so fall back to
         // any axis perpendicular to the cylinder.
-        var spread = Vec3.Cross(cyl, up);
-        if (spread.SqrMagnitude < 1e-16)
-        {
-            spread = Vec3.Cross(cyl, Vec3.UnitZ);
-            if (spread.SqrMagnitude < 1e-16)
-                spread = Vec3.Cross(cyl, Vec3.UnitX);
-        }
-
-        spread = spread.Normalized;
+        var spread = MirrorPlaneNormal(cyl, up);
 
         var offset = primary.Position - parent.Position;
         var along = cyl * Vec3.Dot(offset, cyl);

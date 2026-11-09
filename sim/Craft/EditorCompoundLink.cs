@@ -105,7 +105,8 @@ public static class EditorCompoundLink
     /// <param name="end">The primary's end point.</param>
     /// <param name="endNormal">The surface normal at the primary's end.</param>
     /// <param name="reflect">Plan 1589: the symmetry is a pair (Mirror or Radial 2x). When the copy's start is not on the opposite side of the axis from the primary's (the spaceplane hangar's plane reflection through the craft axis) the end is reflected across the plane through the axis that lies between the two starts: a turn by the starts' angle would put it on the wrong side of a part that is not symmetric about the starts. On the opposite side (the assembly building's pair) the half turn is right and used.</param>
-    public static (Vec3 End, Vec3 Normal) SweepEnd(Pose target, Vec3 primaryStart, Vec3 copyStart, Vec3 end, Vec3 endNormal, bool reflect = false)
+    /// <param name="hangarUp">Plan 1594: the hangar's vertical. With <paramref name="reflect"/>, a copy whose start coincides with the primary's (the start is on the mirror plane) has no plane between the starts to read: the end is reflected across the plane <see cref="EditorSymmetry.MirrorTwin(Pose, Pose, Vec3, bool, Vec3?, bool, int?)"/> uses (<see cref="EditorSymmetry.MirrorPlaneNormal"/>). Null: the end is carried unchanged.</param>
+    public static (Vec3 End, Vec3 Normal) SweepEnd(Pose target, Vec3 primaryStart, Vec3 copyStart, Vec3 end, Vec3 endNormal, bool reflect = false, Vec3? hangarUp = null)
     {
         var axis = target.Rotation.Rotate(Vec3.UnitY).Normalized;
         var reference = System.Math.Abs(Vec3.Dot(axis, Vec3.UnitX)) < 0.9 ? Vec3.UnitX : Vec3.UnitZ;
@@ -127,6 +128,14 @@ public static class EditorCompoundLink
         if (reflect)
         {
             var across = si.Around - s0.Around;
+            if (across.SqrMagnitude < 1e-12 && hangarUp is { } up)
+            {
+                var plane = EditorSymmetry.MirrorPlaneNormal(axis, up);
+                plane = (plane - axis * Vec3.Dot(plane, axis)).Normalized;
+                var mirroredEnd = e.Around - plane * (2 * Vec3.Dot(e.Around, plane));
+                var mirroredNormal = endNormal - plane * (2 * Vec3.Dot(endNormal, plane));
+                return (target.Position + axis * (e.Height + si.Height - s0.Height) + mirroredEnd, mirroredNormal);
+            }
             var opposite = Vec3.Dot(si.Around, s0.Around) < -0.999 * si.Around.Magnitude * s0.Around.Magnitude;
             if (across.SqrMagnitude > 1e-12 && !opposite)
             {
@@ -170,6 +179,11 @@ public static class EditorCompoundLink
         return SweepCentre(draft, parentEntryId, targetEntryId);
     }
 
+    /// <summary>Plan 1594: true when a copy's link has both ends where the primary's has (within <see cref="EditorSymmetryCopies.MinTwinSeparationSquared"/>): it is the same link, not a twin.</summary>
+    public static bool IsSameLink(Vec3 primaryStart, Vec3 primaryEnd, Vec3 copyStart, Vec3 copyEnd) =>
+        (copyStart - primaryStart).SqrMagnitude < EditorSymmetryCopies.MinTwinSeparationSquared
+        && (copyEnd - primaryEnd).SqrMagnitude < EditorSymmetryCopies.MinTwinSeparationSquared;
+
     private static string? ParentOf(EditorAssemblyDraft draft, string entryId) =>
         draft.TryGetEntry(entryId, out var e) ? e.ParentEntryId : null;
 
@@ -187,7 +201,8 @@ public static class EditorCompoundLink
         Vec3 endNormal,
         string endEntryId,
         SegmentCast cast,
-        List<string> warnings)
+        List<string> warnings,
+        Vec3? hangarUp = null)
     {
         var kept = new List<string>();
         if (landed.Count == 0 || !draft.TryGetEntry(landed[0], out var primary))
@@ -203,8 +218,14 @@ public static class EditorCompoundLink
             var (copyEnd, copyNormal) = i == 0
                 ? (end, endNormal)
                 : primary.ParentEntryId is { } primaryParent && draft.TryGetEntry(SweepCentre(draft, primaryParent, entry.ParentEntryId ?? primaryParent, endEntryId), out var centre)
-                    ? SweepEnd(centre.AssemblyPose, primary.AssemblyPose.Position, pose.Position, end, endNormal, reflect)
+                    ? SweepEnd(centre.AssemblyPose, primary.AssemblyPose.Position, pose.Position, end, endNormal, reflect, hangarUp)
                     : (end, endNormal);
+            if (i > 0 && IsSameLink(primary.AssemblyPose.Position, end, pose.Position, copyEnd))
+            {
+                // Plan 1594: a twin whose start and end both coincide with the primary's is the primary itself (the link lies in the mirror plane): no copy.
+                draft.Detach(entry.EntryId);
+                continue;
+            }
             var target = i == 0 ? endEntryId : EntryAt(copyEnd, copyNormal, cast);
             var verdict = Evaluate(entry.ParentEntryId ?? entry.EntryId, target, pose.Position, copyEnd, maxLength, cast);
             if (!verdict.Ok || target is null)

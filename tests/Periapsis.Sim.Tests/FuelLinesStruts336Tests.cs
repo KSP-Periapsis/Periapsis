@@ -338,6 +338,49 @@ public class FuelLinesStruts336Tests
         Assert.True((normal - new Vec3(1, 0, -1)).Magnitude < 1e-9);
     }
 
+    // ---- plan 1594: a start on the mirror plane still has a twin when the far end is not on it -------------------------------
+
+    [Fact]
+    public void SweepEnd_reflects_across_the_mirror_plane_when_the_start_is_on_it()
+    {
+        // Core axis +Y at the origin, hangar up +Y: the plane's normal is the fallback axis (Cross(Y, Z) = +X). The start is on the plane (x = 0), the end is on one side of it.
+        var start = new Vec3(0, 0, 1);
+        var (end, normal) = EditorCompoundLink.SweepEnd(Pose.Identity, start, start, new Vec3(1.5, 0.3, 0.2), new Vec3(1, 0, 0), reflect: true, hangarUp: Vec3.UnitY);
+        Assert.True((end - new Vec3(-1.5, 0.3, 0.2)).Magnitude < 1e-9, end.ToString());
+        Assert.True((normal - new Vec3(-1, 0, 0)).Magnitude < 1e-9, normal.ToString());
+        // Without the hangar's vertical the end is carried unchanged (the old behaviour).
+        var (same, _) = EditorCompoundLink.SweepEnd(Pose.Identity, start, start, new Vec3(1.5, 0.3, 0.2), new Vec3(1, 0, 0), reflect: true);
+        Assert.True((same - new Vec3(1.5, 0.3, 0.2)).Magnitude < 1e-9);
+    }
+
+    [Fact]
+    public void IsSameLink_is_true_only_when_both_ends_coincide()
+    {
+        var a = new Vec3(0, 0, 1);
+        var b = new Vec3(1.5, 0, 0);
+        Assert.True(EditorCompoundLink.IsSameLink(a, b, a, b));
+        Assert.False(EditorCompoundLink.IsSameLink(a, b, a, new Vec3(-1.5, 0, 0))); // same start, other end: a twin
+        Assert.False(EditorCompoundLink.IsSameLink(a, b, new Vec3(0, 0, -1), b));
+        // An end that is itself on the plane makes the whole link coincide: no twin.
+        var onPlane = new Vec3(0, 0.5, -1);
+        var (end, _) = EditorCompoundLink.SweepEnd(Pose.Identity, a, a, onPlane, new Vec3(0, 0, -1), reflect: true, hangarUp: Vec3.UnitY);
+        Assert.True(EditorCompoundLink.IsSameLink(a, onPlane, a, end));
+    }
+
+    [Fact]
+    public void Collect_keeps_a_coincident_twin_only_for_a_compound_link()
+    {
+        var draft = new EditorAssemblyDraft();
+        var tank = draft.PlaceRoot("tankA");
+        draft.ToolMethod = EditorSymmetryMethod.Radial;
+        draft.RadialCount = 2;
+        // A surface start on the plane through the tank's axis (the plane's normal is X in this frame): its twin lands on it.
+        var onPlane = new Pose(new Vec3(0, 0.2, 0.6), Quat.Identity);
+        Assert.Empty(EditorSymmetryCopies.Collect(draft, tank, true, onPlane, Vec3.UnitY)); // an ordinary part on the plane has no twin
+        var kept = Assert.Single(EditorSymmetryCopies.Collect(draft, tank, true, onPlane, Vec3.UnitY, keepCoincidentTwin: true));
+        Assert.True((kept.Pose.Position - onPlane.Position).Magnitude < 1e-9);
+    }
+
     // ---- the craft file, the draft and the flight save -------------------------------------------------------------------------
 
     private const string StrutParts = """
