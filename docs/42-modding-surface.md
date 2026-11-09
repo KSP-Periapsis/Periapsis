@@ -10,7 +10,7 @@ Labels follow `04`: `[C]` measured, `[P]` probable, `[H]` not tested.
 <!-- BEGIN GENERATED: counts (tools/ModdingDoc, do not edit by hand) -->
 | What | Count |
 |---|---|
-| Plugin modules with a behaviour (module registry) | 55 |
+| Plugin modules with a behaviour (module registry) | 59 |
 | Part-switch modules accepted | 4 |
 | Contract parameter types known / with a runtime body | 27 / 26 |
 | Contract requirement types known / with a runtime body | 26 / 26 |
@@ -84,6 +84,8 @@ never makes a part fail to load.
 | Module name | Pack | Behaviour | Config keys read |
 |---|---|---|---|
 | `AnimatedIntake` | Near Future Aeronautics | Accepted: the door clip follows the intake's off switch, which the intake here does not have, so the door stays open | CloseAnimationName |
+| `DMAnomalyScanner` | DMagic Orbital Science | As DMModuleScienceAnimate; runs only within 250 m of a surface anomaly or named place, filed under its name (the first biome); the distance hints from further out are not given | the DMModuleScienceAnimate keys |
+| `DMAsteroidScanner` | DMagic Orbital Science | As DMModuleScienceAnimate; runs on a craft that holds an asteroid with two scanners on it, in space low; the result is the share the distance between the two scanners makes of the rock's size class width (4, 8, 14, 20, 26, 40 m); the rock's type is not simulated | the DMModuleScienceAnimate keys |
 | `DMBathymetry` | DMagic Orbital Science | As DMModuleScienceAnimate with the mod's situation: splashed in the sea, in space high elsewhere, the biome with a Shallow suffix (part depth is not simulated) | the DMModuleScienceAnimate keys |
 | `DMBioDrill` | DMagic Orbital Science | As DMModuleScienceAnimate, refused over an airless body unless it is one of seven the mod's code names; the doubling of the value at one of them is not applied | the DMModuleScienceAnimate keys |
 | `DMEnviroSensor` | DMagic Orbital Science | Accepted: the gauge needle animation of a stock-style sensor has no behaviour here; the sensor's experiment is a DMModuleScienceAnimate | sensorType |
@@ -92,6 +94,8 @@ never makes a part fail to load.
 | `DMReconScope` | DMagic Orbital Science | As DMModuleScienceAnimate with in space low reaching five times the body's space threshold; the planet scan for contracts is not applied | the DMModuleScienceAnimate keys |
 | `DMRoverGooMat` | DMagic Orbital Science | Same as DMModuleScienceAnimate (the sample clips are not played) | the DMModuleScienceAnimate keys |
 | `DMSIGINT` | DMagic Orbital Science | As DMModuleScienceAnimate with in space low reaching ten times the body's space threshold; the Deploy Dish button works in flight once (a one-shot clip is never retracted, a reset leaves it out) and the part's relay (`DeployFxModules`) works only while it is out; breaking of the dish and the survey contracts are not applied | the DMModuleScienceAnimate keys |
+| `DMSeismicHammer` | DMagic Orbital Science | As DMModuleScienceAnimate on the ground; the result is scaled by the score of the pods within 15 km (base score, the pod count, near and far pod distance and bearing apart); the arming state and the thump animation timing are not read | the DMModuleScienceAnimate keys, baseExperimentValue |
+| `DMSeismicSensor` | DMagic Orbital Science | As DMModuleScienceAnimate on the ground; the result is the best score of the hammers within 15 km (its own base score alone); a pod counts whether armed or not | the DMModuleScienceAnimate keys, baseExperimentValue |
 | `DMSoilMoisture` | DMagic Orbital Science | Same as DMModuleScienceAnimate (the transmission switch and dish spin are cosmetic); noScience makes it only an antenna | the DMModuleScienceAnimate keys, noScience |
 | `DMSolarCollector` | DMagic Orbital Science | Same as DMModuleScienceAnimate (the looping clip is not played) | the DMModuleScienceAnimate keys |
 | `DMUniversalStorageScience` | DMagic Orbital Science | Same as DMModuleScienceAnimate (the ray transform for the storage rack is cosmetic) | the DMModuleScienceAnimate keys |

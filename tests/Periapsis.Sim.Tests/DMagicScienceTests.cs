@@ -72,16 +72,15 @@ public class DMagicScienceTests
         """;
 
     [Fact]
-    public void The_dmagic_science_modules_are_registered_and_the_scanners_that_need_other_systems_are_not()
+    public void The_dmagic_science_modules_are_registered()
     {
         foreach (var name in new[]
                  {
                      "DMModuleScienceAnimate", "DMUniversalStorageScience", "DMSoilMoisture", "DMUniversalStorageSoilMoisture", "DMSolarCollector", "DMUniversalStorageSolarCollector", "DMRoverGooMat",
                      "DMXRayDiffract", "DMBioDrill", "DMBathymetry", "DMReconScope", "DMSIGINT", "DMMagBoomModule", "DMEnviroSensor",
+                     "DMAnomalyScanner", "DMAsteroidScanner", "DMSeismicHammer", "DMSeismicSensor",
                  })
             Assert.True(ModuleBehaviourRegistry.TryGet(name, out _), name);
-        foreach (var name in new[] { "DMAnomalyScanner", "DMAsteroidScanner", "DMSeismicHammer", "DMSeismicSensor" })
-            Assert.False(ModuleBehaviourRegistry.TryGet(name, out _), name);
         var catalogue = PartCatalogue.FromText(PartText);
         Assert.Empty(catalogue.Modules.UnsupportedOf(catalogue.ByName["dm_test"]));
     }
@@ -222,13 +221,13 @@ public class DMagicScienceTests
         var names = broken.SelectMany(p => catalogue.Modules.UnsupportedOf(p)).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
         var experiments = parts.Sum(p => ScienceExperimentModules.ReadPart(p).Count);
         _out.WriteLine($"DMagic parts {parts.Count}; with an unsupported module {broken.Count} (before: 36); working {parts.Count - broken.Count}; experiment modules {experiments}; unsupported names: {string.Join(", ", names)}");
-        Assert.Equal(new[] { "DMAnomalyScanner", "DMAsteroidScanner", "DMSeismicHammer", "DMSeismicSensor" }, names);
+        Assert.Empty(names);
         // Every experiment module names an experiment the mod defines.
         var defs = ExperimentCatalogue.FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(root));
         foreach (var part in parts)
             foreach (var m in ScienceExperimentModules.ReadPart(part))
                 Assert.True(defs.Find(m.ExperimentId) is not null, part.Name + " " + m.ExperimentId);
-        Assert.True(parts.Count - broken.Count >= 29);
+        Assert.Equal(parts.Count, parts.Count - broken.Count);
     }
 
     private static string CraftText(string child, bool above) =>
@@ -295,6 +294,37 @@ public class DMagicScienceTests
         Run(gore, 1);
         Assert.Null(gore.RunExperiment(0, sat, 0));
         Assert.Equal("dmRadiometerScan@KerbinInSpaceHigh", gore.ScienceStateOf(0, sat).Module(0).Data!.SubjectId);
+    }
+
+    /// <summary>Plan 1596: on the modded copy the anomaly scanner runs only near an anomaly or named place, and a seismic hammer alone files its base score (0.4 of the full value).</summary>
+    [InstallFact]
+    [Trait("Tier", "Install")]
+    public void Install_the_anomaly_scanner_and_the_seismic_hammer_run_on_the_pad()
+    {
+        var anomaly = Pad("dmAnomScanner", above: true);
+        if (anomaly is null)
+            return;
+        Run(anomaly, 2);
+        var scanner = PartOf(anomaly, "dmAnomScanner");
+        var why = anomaly.ExperimentRunRefusal(0, scanner, 0);
+        _out.WriteLine("anomaly scanner on the pad: " + (why ?? "runs"));
+        // The pad is far from every named place but its own: either the scan runs under a place's name or it refuses for want of a signal.
+        if (why is null)
+        {
+            Assert.Null(anomaly.RunExperiment(0, scanner, 0));
+            Assert.StartsWith("AnomalyScan@KerbinSrfLanded", anomaly.ScienceStateOf(0, scanner).Module(0).Data!.SubjectId);
+        }
+        else
+            Assert.Equal("no anomalous signal within range", why);
+
+        var hammer = Pad("dmSeismicHammer", above: true)!;
+        Run(hammer, 2);
+        var h = PartOf(hammer, "dmSeismicHammer");
+        Assert.Null(hammer.RunExperiment(0, h, 0));
+        var data = hammer.ScienceStateOf(0, h).Module(0).Data!;
+        _out.WriteLine(data.SubjectId + " amount " + data.Amount);
+        Assert.StartsWith("dmseismicHammer@KerbinSrfLanded", data.SubjectId);
+        Assert.Equal(20.0 * 3.0 * 0.4, data.Amount, 6);
     }
 
     /// <summary>Plan 1548: the modded copy's magnetometer boom deploys with its experiment and the part window and the action group offer to retract it.</summary>

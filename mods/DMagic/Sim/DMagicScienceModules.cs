@@ -19,7 +19,7 @@ public sealed class DMagicMod : IPeriapsisMod
     /// <inheritdoc />
     public IReadOnlyDictionary<string, ModNote> CompatibilityNotes { get; } = new Dictionary<string, ModNote>(StringComparer.OrdinalIgnoreCase)
     {
-        ["DMagicOrbitalScience"] = new(ModStatus.WorksWithGaps, "31 of 36 parts work. Not built: anomaly scanner, asteroid scanner, seismic hammer and sensor (5 parts). Gaps `[H]`: animation timing, several stored samples, asteroid reports, bathymetry depth always Shallow, DMagic's own contract types.", "1476"),
+        ["DMagicOrbitalScience"] = new(ModStatus.WorksWithGaps, "36 of 36 parts work. Gaps `[H]`: animation timing, several stored samples, asteroid reports, bathymetry depth always Shallow, the anomaly scanner's distance hints, seismic pods count whether armed or not, the asteroid scan has no rock type and takes its chord from the distance between two scanners on a craft that holds the rock, DMagic's own contract types.", "1476, 1596"),
     };
 
     private const string Pack = "DMagic Orbital Science";
@@ -40,6 +40,10 @@ public sealed class DMagicMod : IPeriapsisMod
         ["DMBathymetry"] = new(Pack, "As DMModuleScienceAnimate with the mod's situation: splashed in the sea, in space high elsewhere, the biome with a Shallow suffix (part depth is not simulated)", SameKeys),
         ["DMReconScope"] = new(Pack, "As DMModuleScienceAnimate with in space low reaching five times the body's space threshold; the planet scan for contracts is not applied", SameKeys),
         ["DMSIGINT"] = new(Pack, "As DMModuleScienceAnimate with in space low reaching ten times the body's space threshold; the Deploy Dish button works in flight once (a one-shot clip is never retracted, a reset leaves it out) and the part's relay (`DeployFxModules`) works only while it is out; breaking of the dish and the survey contracts are not applied", SameKeys),
+        ["DMAnomalyScanner"] = new(Pack, "As DMModuleScienceAnimate; runs only within 250 m of a surface anomaly or named place, filed under its name (the first biome); the distance hints from further out are not given", SameKeys),
+        ["DMAsteroidScanner"] = new(Pack, "As DMModuleScienceAnimate; runs on a craft that holds an asteroid with two scanners on it, in space low; the result is the share the distance between the two scanners makes of the rock's size class width (4, 8, 14, 20, 26, 40 m); the rock's type is not simulated", SameKeys),
+        ["DMSeismicHammer"] = new(Pack, "As DMModuleScienceAnimate on the ground; the result is scaled by the score of the pods within 15 km (base score, the pod count, near and far pod distance and bearing apart); the arming state and the thump animation timing are not read", SameKeys + ", baseExperimentValue"),
+        ["DMSeismicSensor"] = new(Pack, "As DMModuleScienceAnimate on the ground; the result is the best score of the hammers within 15 km (its own base score alone); a pod counts whether armed or not", SameKeys + ", baseExperimentValue"),
         ["DMMagBoomModule"] = new(Pack, "Takes its ElectricCharge RESOURCE rate only while the boom is deployed and runMagnetometer is true; nothing while it is stowed. The field readout has no behaviour here; the boom's experiment is a DMModuleScienceAnimate", "runMagnetometer, RESOURCE (ElectricCharge rate)"),
         ["DMEnviroSensor"] = new(Pack, "Accepted: the gauge needle animation of a stock-style sensor has no behaviour here; the sensor's experiment is a DMModuleScienceAnimate", "sensorType"),
     };
@@ -71,13 +75,20 @@ public sealed class DMagicScienceModuleDefinition : ModuleBehaviourDefinition
     };
 
     private readonly string _name;
-    private readonly string? _rule;
+    private readonly Func<ConfigNode, string?> _rule;
 
     /// <summary>A definition of <paramref name="name"/> whose stock experiment carries <paramref name="rule"/> (null: the plain run).</summary>
     public DMagicScienceModuleDefinition(string name, string? rule = null)
     {
         _name = name;
-        _rule = rule;
+        _rule = _ => rule;
+    }
+
+    /// <summary>A definition whose rule is made from the module's own node (plan 1596: the seismic base score is the module's <c>baseExperimentValue</c>).</summary>
+    public DMagicScienceModuleDefinition(string name, Func<ConfigNode, string?> ruleOf)
+    {
+        _name = name;
+        _rule = ruleOf;
     }
 
     /// <inheritdoc />
@@ -102,8 +113,8 @@ public sealed class DMagicScienceModuleDefinition : ModuleBehaviourDefinition
             if (value is not null)
                 experiment.Add(new ConfigPair(key, value));
         }
-        if (_rule is not null)
-            experiment.Add(new ConfigPair(ScienceModuleRules.RuleKey, _rule));
+        if (_rule(module) is { } rule)
+            experiment.Add(new ConfigPair(ScienceModuleRules.RuleKey, rule));
         experiment.SourceFile = module.SourceFile;
         list.Add(experiment);
         if (ModuleBehaviourRegistry.Text(module, "animationName") is { } clip)
@@ -205,6 +216,9 @@ public static class DMagicScienceModules
     /// <summary>The bodies the bio drill's published code names besides any body with an atmosphere. Data literals: the rule matches the body's own name.</summary>
     public static readonly string[] BioDrillBodies = { "Eve", "Kerbin", "Duna", "Laythe", "Bop", "Vall", "Slate" };
 
+    /// <summary>The anomaly scanner's renames of the install's object names to its result keys (the other names map by the rule's own numbering).</summary>
+    public const string AnomalyAliases = "MSL=MastCamera,Randolith=RandomMonolith";
+
     /// <summary>The bio drill's situation rule (an atmosphere or one of <see cref="BioDrillBodies"/>).</summary>
     public static readonly string BioDrillRule = ScienceModuleRules.AtmosphereOrBodies(BioDrillBodies);
 
@@ -223,6 +237,11 @@ public static class DMagicScienceModules
         new DMagicScienceModuleDefinition("DMBathymetry", ScienceModuleRules.Bathymetry),
         new DMagicScienceModuleDefinition("DMReconScope", ScienceModuleRules.SpaceScalePrefix + "5"),
         new DMagicScienceModuleDefinition("DMSIGINT", ScienceModuleRules.SpaceScalePrefix + "10"),
+        // Plan 1596 (the rules are in ScienceModuleRules; the numbers are the mod's published code and part files).
+        new DMagicScienceModuleDefinition("DMAnomalyScanner", ScienceModuleRules.NearAnomalyPrefix + "250;" + AnomalyAliases),
+        new DMagicScienceModuleDefinition("DMAsteroidScanner", ScienceModuleRules.ChordScanPrefix + "4,8,14,20,26,40"),
+        new DMagicScienceModuleDefinition("DMSeismicHammer", m => ScienceModuleRules.SeismicHammerPrefix + ModuleBehaviourRegistry.Number(m, "baseExperimentValue", 0.4).ToString(System.Globalization.CultureInfo.InvariantCulture)),
+        new DMagicScienceModuleDefinition("DMSeismicSensor", m => ScienceModuleRules.SeismicPodPrefix + ModuleBehaviourRegistry.Number(m, "baseExperimentValue", 0.2).ToString(System.Globalization.CultureInfo.InvariantCulture)),
         new DMagicMagBoomModuleDefinition(),
         new DMagicReadoutModuleDefinition("DMEnviroSensor"),
     };

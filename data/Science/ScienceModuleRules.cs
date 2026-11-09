@@ -11,7 +11,7 @@ namespace Periapsis.Data.Science;
 /// situation rules and say nothing of a mod (plan 1532 moved the mod's numbers into its own project): a rule that widens the "in space low" band of the body to a multiple of its space threshold, one that reports
 /// "splashed" in the sea and "in space high" everywhere else with a depth word on the biome, and one that needs an atmosphere or a listed set of bodies.
 /// </summary>
-public static class ScienceModuleRules
+public static partial class ScienceModuleRules
 {
     /// <summary>The config key a stock equivalent writes (ours; no shipped config uses it).</summary>
     public const string RuleKey = "periapsisRule";

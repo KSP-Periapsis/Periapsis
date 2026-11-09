@@ -51,6 +51,11 @@ public sealed partial class DemoFreePlaySession
     private (ScienceSituation Situation, string? BiomeKey)? ScienceViewFor(ScienceExperimentModule m)
     {
         var rule = m.Rule;
+        // Plan 1596: the situation of a module that finds its own.
+        if (ScienceModuleRules.TryNearAnomaly(rule, out _, out _) && CurrentScienceSituation() is not null)
+            return (IsVesselLanded(PrimaryVesselIndex) || IsSplashed ? ScienceSituation.Landed : ScienceSituation.FlyingLow, NearestAnomalyFor(rule)?.Key);
+        if (ScienceModuleRules.ChordWidths(rule) is not null && CurrentScienceSituation() is not null)
+            return (ScienceSituation.InSpaceLow, null);
         if (rule is not null && ScienceBodies is { } table && TryGetPrimaryRelativeState(out _, out var body))
         {
             var scale = ScienceModuleRules.SpaceScale(rule);

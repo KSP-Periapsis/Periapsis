@@ -345,11 +345,14 @@ public sealed partial class DemoFreePlaySession
 
     // ---- can it run ------------------------------------------------------------------------------------------------------------------
 
-    private string? SituationRefusal(ExperimentDefinition def, ScienceExperimentModule m)
+    private string? SituationRefusal(ExperimentDefinition def, ScienceExperimentModule m, int vesselIndex = -1)
     {
         if (ScienceViewFor(m) is not { } view || !TryGetPrimaryRelativeState(out _, out var body))
             return Txt.Get("#PERI_ref_no_situation");
         var situation = view.Situation;
+        // Plan 1596: a module that finds its own situation (an anomaly in range, a scan through a held rock) is not held to the experiment's situation mask.
+        if (ScienceModuleRules.SetsOwnSituation(m.Rule))
+            return OwnSituationRefusal(m, vesselIndex < 0 ? PrimaryVesselIndex : vesselIndex);
         // Plan 1476: a plugin experiment states its own refusal text for a situation it cannot run in.
         string Say(string genericKey) => m.CustomFailMessage is { Length: > 0 } custom ? custom : Txt.Get(genericKey);
         switch (ScienceSubjects.Availability(def, situation, (body.AtmosphereTopAltitude ?? 0.0) > 0))
@@ -410,12 +413,12 @@ public sealed partial class DemoFreePlaySession
                     return far;
                 break;
         }
-        if (SituationRefusal(def, m) is { } why)
+        if (SituationRefusal(def, m, vesselIndex) is { } why)
             return why;
         // Plan 418: a vessel holds one result per subject, wherever it sits aboard.
         var view = ScienceViewFor(m)!.Value;
         TryGetPrimaryRelativeState(out _, out var primaryBody);
-        var subjectId = ScienceSubjects.Build(def, primaryBody.Name ?? "", view.Situation, view.BiomeKey).Id;
+        var subjectId = SubjectFor(def, m, primaryBody.Name ?? "", view.Situation, view.BiomeKey).Id;
         return HeldSubject(vesselIndex, subjectId) is { } held ? DuplicateMessage(held) : null;
     }
 
@@ -432,13 +435,13 @@ public sealed partial class DemoFreePlaySession
         var modules = ExperimentModulesOf(part.PartName);
         if (module < 0 || module >= modules.Count || ScienceExperiments?.Find(modules[module].ExperimentId) is not { } def)
             return null;
-        if (ScienceViewFor(modules[module]) is not { } view || !TryGetPrimaryRelativeState(out _, out var body) || SituationRefusal(def, modules[module]) is not null)
+        if (ScienceViewFor(modules[module]) is not { } view || !TryGetPrimaryRelativeState(out _, out var body) || SituationRefusal(def, modules[module], vesselIndex) is not null)
             return null;
         var situation = view.Situation;
-        var subjectId = ScienceSubjects.Build(def, body.Name ?? "", situation, view.BiomeKey).Id;
+        var subjectId = SubjectFor(def, modules[module], body.Name ?? "", situation, view.BiomeKey).Id;
         if (HeldSubject(vesselIndex, subjectId) is not null)
             return 0.0;
-        return ledger.Preview(ScienceEventKind.Transmitted, def.Id, body.Name ?? "", situation, subjectId, def.BaseValue * def.DataScale, 1.0);
+        return ledger.Preview(ScienceEventKind.Transmitted, def.Id, body.Name ?? "", situation, subjectId, def.BaseValue * def.DataScale * ScienceShareOf(vesselIndex, modules[module]), 1.0);
     }
 
     /// <summary>Plan 494: <see cref="ExperimentScienceRemaining"/> for the experiment <paramref name="experimentId"/> of the person outside, or null.</summary>
@@ -468,8 +471,8 @@ public sealed partial class DemoFreePlaySession
         var situation = view.Situation;
         TryGetPrimaryRelativeState(out _, out var body);
         var bodyName = body.Name ?? "";
-        var subject = ScienceSubjects.Build(def, bodyName, situation, view.BiomeKey);
-        var data = new ScienceData(subject.Id, def.Id, def.Title, def.BaseValue * def.DataScale, 0.0, m.TransmitScalar ?? 1.0,
+        var subject = SubjectFor(def, m, bodyName, situation, view.BiomeKey);
+        var data = new ScienceData(subject.Id, def.Id, def.Title, def.BaseValue * def.DataScale * ScienceShareOf(vesselIndex, m), 0.0, m.TransmitScalar ?? 1.0,
             ScienceResultText.Pick(def, subject) ?? "", bodyName, situation);
         // Plan 648: the value the result is worth now (before it is held, which would read 0), for the notification.
         var worth = ExperimentScienceRemaining(vesselIndex, partId, module);
@@ -922,7 +925,7 @@ public sealed partial class DemoFreePlaySession
             var ms = state.Module(k);
             var runWhy = ExperimentRunRefusal(vesselIndex, partInstanceId, k);
             // hideUIwhenUnavailable: a button that can never work here is not drawn at all.
-            var hidden = m.HideUiWhenUnavailable && (SituationRefusal(def, m) is not null || actor == ScienceActor.None);
+            var hidden = m.HideUiWhenUnavailable && (SituationRefusal(def, m, vesselIndex) is not null || actor == ScienceActor.None);
             if (!hidden && (actor != ScienceActor.None || runWhy is null))
                 actions.Add(new PartAction(ActionScienceRunPrefix + k.ToString(inv), ScienceText(m.ExperimentActionName, Txt.Get("#PERI_act_sci_run", def.Title)) + ScienceRemainingBadge(ExperimentScienceRemaining(vesselIndex, partInstanceId, k)), runWhy is null, runWhy));
             if (ms.Data is not null)
