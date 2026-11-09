@@ -98,20 +98,20 @@ public static class HubFacilityRules
     }
 
     /// <summary>The notice a pick of a vessel-editor click shows in a head that has no editor yet.</summary>
-    public static string EditorNotice(string nodeName) => DisplayName(nodeName) + " (the vessel editor) is not implemented in this head yet.";
+    public static string EditorNotice(string nodeName) => Periapsis.Data.Localization.OwnText.Get("#PERI_hudt_fac_editor_notice", DisplayName(nodeName));
 
     /// <summary>A facility's plain name for a label (the node name when there is no better one).</summary>
     public static string DisplayName(string nodeName) => nodeName switch
     {
-        "LaunchPad" => "Launch Pad",
-        "Runway" => "Runway",
-        "VehicleAssemblyBuilding" => "Vehicle Assembly Building",
-        "SpaceplaneHangar" => "Spaceplane Hangar",
-        "TrackingStation" => "Tracking Station",
-        "MissionControl" => "Mission Control",
-        "ResearchAndDevelopment" => "Research and Development",
-        "Administration" => "Administration",
-        "AstronautComplex" => "Astronaut Complex",
+        "LaunchPad" => Periapsis.Data.Localization.OwnText.Get("#PERI_hudt_fac_launch_pad"),
+        "Runway" => Periapsis.Data.Localization.OwnText.Get("#PERI_hudt_fac_runway"),
+        "VehicleAssemblyBuilding" => Periapsis.Data.Localization.OwnText.Get("#PERI_hudt_fac_vab"),
+        "SpaceplaneHangar" => Periapsis.Data.Localization.OwnText.Get("#PERI_hudt_fac_hangar"),
+        "TrackingStation" => Periapsis.Data.Localization.OwnText.Get("#PERI_hudt_fac_tracking"),
+        "MissionControl" => Periapsis.Data.Localization.OwnText.Get("#PERI_hudt_fac_mission_control"),
+        "ResearchAndDevelopment" => Periapsis.Data.Localization.OwnText.Get("#PERI_hudt_fac_rnd"),
+        "Administration" => Periapsis.Data.Localization.OwnText.Get("#PERI_hudt_fac_administration"),
+        "AstronautComplex" => Periapsis.Data.Localization.OwnText.Get("#PERI_hudt_fac_astronaut_complex"),
         _ => nodeName,
     };
 }

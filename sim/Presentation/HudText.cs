@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Physics;
 
@@ -37,11 +38,11 @@ public static class HudText
         {
             case FlightViewMode.Surface:
             case FlightViewMode.Rover:
-                return "srf";
+                return Txt.Get("#PERI_hudt_tag_srf");
             case FlightViewMode.Docking:
-                return "tgt";
+                return Txt.Get("#PERI_hudt_tag_tgt");
             default:
-                return "obt";
+                return Txt.Get("#PERI_hudt_tag_obt");
         }
     }
 
@@ -52,11 +53,11 @@ public static class HudText
         {
             case FlightViewMode.Surface:
             case FlightViewMode.Rover:
-                return "SURFACE VELOCITY";
+                return Txt.Get("#PERI_hudt_cap_surface");
             case FlightViewMode.Docking:
-                return "TARGET VELOCITY";
+                return Txt.Get("#PERI_hudt_cap_target");
             default:
-                return "ORBITAL VELOCITY";
+                return Txt.Get("#PERI_hudt_cap_orbital");
         }
     }
 
@@ -111,17 +112,18 @@ public static class HudText
             return SituationLine(snapshot.Situation, snapshot.BiomeDisplayName);
         var biome = snapshot.BiomeDisplayName;
         var hasBiome = !string.IsNullOrEmpty(biome);
+        var biomeText = biome ?? "";
         var body = snapshot.BodyName;
         switch (s)
         {
-            case Periapsis.Sim.Science.ScienceSituation.Landed: return hasBiome ? "Landed, " + biome : "Landed";
-            case Periapsis.Sim.Science.ScienceSituation.Splashed: return hasBiome ? "Splashed, " + biome : "Splashed";
-            case Periapsis.Sim.Science.ScienceSituation.FlyingLow: return hasBiome ? "Flying low over " + biome : "Flying low";
-            case Periapsis.Sim.Science.ScienceSituation.FlyingHigh: return hasBiome ? "Flying high over " + biome : "Flying high";
+            case Periapsis.Sim.Science.ScienceSituation.Landed: return hasBiome ? Txt.Get("#PERI_hudt_s_landed_at", biomeText) : Txt.Get("#PERI_hudt_s_landed");
+            case Periapsis.Sim.Science.ScienceSituation.Splashed: return hasBiome ? Txt.Get("#PERI_hudt_s_splashed_at", biomeText) : Txt.Get("#PERI_hudt_s_splashed");
+            case Periapsis.Sim.Science.ScienceSituation.FlyingLow: return hasBiome ? Txt.Get("#PERI_hudt_s_flying_low_over", biomeText) : Txt.Get("#PERI_hudt_s_flying_low");
+            case Periapsis.Sim.Science.ScienceSituation.FlyingHigh: return hasBiome ? Txt.Get("#PERI_hudt_s_flying_high_over", biomeText) : Txt.Get("#PERI_hudt_s_flying_high");
             case Periapsis.Sim.Science.ScienceSituation.InSpaceLow:
-                return hasBiome ? "In space low over " + biome : string.IsNullOrEmpty(body) ? "In space low" : "In space low over " + body;
+                return hasBiome ? Txt.Get("#PERI_hudt_s_space_low_over", biomeText) : string.IsNullOrEmpty(body) ? Txt.Get("#PERI_hudt_s_space_low") : Txt.Get("#PERI_hudt_s_space_low_over", body);
             default:
-                return string.IsNullOrEmpty(body) ? "In space high" : "In space high over " + body;
+                return string.IsNullOrEmpty(body) ? Txt.Get("#PERI_hudt_s_space_high") : Txt.Get("#PERI_hudt_s_space_high_over", body);
         }
     }
 
@@ -131,16 +133,18 @@ public static class HudText
         string text;
         switch (situation)
         {
-            case VesselSituation.Landed: text = "Landed"; break;
-            case VesselSituation.Splashed: text = "Splashed"; break;
-            case VesselSituation.Flying: text = "Flying"; break;
-            case VesselSituation.SubOrbital: text = "Sub-orbital"; break;
-            case VesselSituation.Orbiting: text = "Orbiting"; break;
-            default: text = "Escaping"; break;
+            case VesselSituation.Landed: text = Txt.Get("#PERI_hudt_s_landed"); break;
+            case VesselSituation.Splashed: text = Txt.Get("#PERI_hudt_s_splashed"); break;
+            case VesselSituation.Flying: text = Txt.Get("#PERI_hudt_s_flying"); break;
+            case VesselSituation.SubOrbital: text = Txt.Get("#PERI_hudt_s_suborbital"); break;
+            case VesselSituation.Orbiting: text = Txt.Get("#PERI_hudt_s_orbiting"); break;
+            default: text = Txt.Get("#PERI_hudt_s_escaping"); break;
         }
         if (string.IsNullOrEmpty(biome))
             return text;
-        return situation is VesselSituation.Landed or VesselSituation.Splashed ? text + ", " + biome : text + " over " + biome;
+        return situation is VesselSituation.Landed ? Txt.Get("#PERI_hudt_s_landed_at", biome)
+            : situation is VesselSituation.Splashed ? Txt.Get("#PERI_hudt_s_splashed_at", biome)
+            : Txt.Get("#PERI_hudt_s_over", text, biome);
     }
 
     /// <summary>The view mode's lower-case name: "surface", "target" (Plan 416: the docking view, named as the ball's third speed frame), "rover" or "orbit".</summary>
@@ -148,10 +152,10 @@ public static class HudText
     {
         switch (mode)
         {
-            case FlightViewMode.Surface: return "surface";
-            case FlightViewMode.Docking: return "target";
-            case FlightViewMode.Rover: return "rover";
-            default: return "orbit";
+            case FlightViewMode.Surface: return Txt.Get("#PERI_hudt_mode_surface");
+            case FlightViewMode.Docking: return Txt.Get("#PERI_hudt_mode_target");
+            case FlightViewMode.Rover: return Txt.Get("#PERI_hudt_mode_rover");
+            default: return Txt.Get("#PERI_hudt_mode_orbit");
         }
     }
 
@@ -183,7 +187,7 @@ public static class HudText
 
     /// <summary>The apoapsis row's value: "escape" while the orbit is open, the altitude (<see cref="FormatDistance"/>) when there is one, else an em dash.</summary>
     public static string ApoapsisValue(in FlightHudSnapshot snapshot) =>
-        snapshot.Escaping ? "escape" : snapshot.ApoapsisAltitudeMetres is { } ap ? FormatDistance(ap) : "—";
+        snapshot.Escaping ? Txt.Get("#PERI_hudt_escape") : snapshot.ApoapsisAltitudeMetres is { } ap ? FormatDistance(ap) : "—";
 
     /// <summary>The periapsis row's value: the altitude as <see cref="FormatDistance"/> (finite even when escaping).</summary>
     public static string PeriapsisValue(in FlightHudSnapshot snapshot) => FormatDistance(snapshot.PeriapsisAltitudeMetres);
@@ -192,9 +196,9 @@ public static class HudText
     public static string ApsisLine(in FlightHudSnapshot snapshot)
     {
         if (snapshot.Escaping)
-            return string.Format(Inv, "Ap escape  Pe {0:F0} m", Rounded(snapshot.PeriapsisAltitudeMetres, 0));
+            return Txt.Get("#PERI_hudt_ap_escape", Rounded(snapshot.PeriapsisAltitudeMetres, 0).ToString("F0", Inv));
         if (snapshot.ApoapsisAltitudeMetres is { } ap)
-            return string.Format(Inv, "Ap {0:F0} m  Pe {1:F0} m", Rounded(ap, 0), Rounded(snapshot.PeriapsisAltitudeMetres, 0));
+            return Txt.Get("#PERI_hudt_apsis", Rounded(ap, 0).ToString("F0", Inv), Rounded(snapshot.PeriapsisAltitudeMetres, 0).ToString("F0", Inv));
         return "";
     }
 
@@ -202,7 +206,7 @@ public static class HudText
     public static string TwrValue(in FlightHudSnapshot snapshot) => snapshot.ThrustToWeightRatio.ToString("F2", Inv);
 
     /// <summary>The one-line thrust-to-weight, "TWR 1.42".</summary>
-    public static string TwrLine(in FlightHudSnapshot snapshot) => "TWR " + TwrValue(snapshot);
+    public static string TwrLine(in FlightHudSnapshot snapshot) => Txt.Get("#PERI_hudt_twr", TwrValue(snapshot));
 
     /// <summary>A heading, pitch or roll in whole degrees, "90°".</summary>
     public static string AngleValue(double degrees) =>
@@ -269,8 +273,10 @@ public static class HudText
     {
         if (snapshot.SuicideBurn is not { } burn)
             return null;
-        var main = burn.Insufficient ? "THRUST UNDER GRAVITY" : burn.Late || burn.SecondsUntilStart <= 0.0 ? "BURN NOW" : "SUICIDE BURN T-" + FormatDuration(burn.SecondsUntilStart);
-        var detail = (snapshot.LandingSeconds is { } seconds ? "LANDING T-" + FormatDuration(seconds) + "  " : "LANDING ") + FormatSpeed(burn.ImpactSpeed);
+        var main = burn.Insufficient ? Txt.Get("#PERI_hudt_burn_under") : burn.Late || burn.SecondsUntilStart <= 0.0 ? Txt.Get("#PERI_hudt_burn_now") : Txt.Get("#PERI_hudt_burn_in", FormatDuration(burn.SecondsUntilStart));
+        var detail = snapshot.LandingSeconds is { } seconds
+            ? Txt.Get("#PERI_hudt_landing_t", FormatDuration(seconds), FormatSpeed(burn.ImpactSpeed))
+            : Txt.Get("#PERI_hudt_landing", FormatSpeed(burn.ImpactSpeed));
         return (main, detail);
     }
 
@@ -290,24 +296,24 @@ public static class HudText
         static string Deg(double radians) => (radians * 180.0 / System.Math.PI).ToString("+0;-0;0", Inv) + "°";
         string Headline;
         if (r.Best is not { } best)
-            Headline = r.InPlane ? "NO PHASE MATCH IN 20 DAYS" : "NO WINDOW  site never under the plane";
+            Headline = r.InPlane ? Txt.Get("#PERI_hudt_pad_no_match") : Txt.Get("#PERI_hudt_pad_no_window");
         else
         {
             var wait = best.UniversalTime - now;
-            Headline = wait < 1.0 ? "LAUNCH NOW" : "LAUNCH IN " + FormatSpan(wait);
+            Headline = wait < 1.0 ? Txt.Get("#PERI_hudt_pad_now") : Txt.Get("#PERI_hudt_pad_in", FormatSpan(wait));
             if (!r.BestMeetsPhase)
-                Headline += "  (phase off " + System.Math.Abs(best.PhaseErrorRadians * 180.0 / System.Math.PI).ToString("F0", Inv) + "°)";
+                Headline += "  " + Txt.Get("#PERI_hudt_pad_phase_off", System.Math.Abs(best.PhaseErrorRadians * 180.0 / System.Math.PI).ToString("F0", Inv));
         }
-        string Window(string tag, PadRendezvous.Window? w) => w is { } x ? tag + " " + (x.UniversalTime - now < 1.0 ? "now" : FormatSpan(x.UniversalTime - now)) : "";
+        string Window(string tag, PadRendezvous.Window? w) => w is { } x ? tag + " " + (x.UniversalTime - now < 1.0 ? Txt.Get("#PERI_hudt_pad_win_now") : FormatSpan(x.UniversalTime - now)) : "";
         var plane = r.InPlane
-            ? "in plane (" + Deg(r.PlaneOffsetRadians) + ")"
-            : string.Join("   ", new[] { "plane " + Deg(r.PlaneOffsetRadians), Window("N", r.NextNorthbound), Window("S", r.NextSouthbound) }.Where(s => s.Length > 0));
+            ? Txt.Get("#PERI_hudt_pad_in_plane", Deg(r.PlaneOffsetRadians))
+            : string.Join("   ", new[] { Txt.Get("#PERI_hudt_pad_plane", Deg(r.PlaneOffsetRadians)), Window("N", r.NextNorthbound), Window("S", r.NextSouthbound) }.Where(s => s.Length > 0));
         // Within 5 degrees of the needed angle the readout shows a decimal, so the last stretch of the countdown is seen moving (plan 1489).
         var gap = System.Math.Abs(OrbitalMath.WrapPi(r.PhaseNowRadians - r.PhaseNeededRadians));
         static string Deg1(double radians) => (radians * 180.0 / System.Math.PI).ToString("+0.0;-0.0;0.0", Inv) + "°";
         var phase = gap < 5.0 * System.Math.PI / 180.0
-            ? "phase " + Deg1(r.PhaseNowRadians) + "   need " + Deg1(r.PhaseNeededRadians)
-            : "phase " + Deg(r.PhaseNowRadians) + "   need " + Deg(r.PhaseNeededRadians);
+            ? Txt.Get("#PERI_hudt_pad_phase", Deg1(r.PhaseNowRadians), Deg1(r.PhaseNeededRadians))
+            : Txt.Get("#PERI_hudt_pad_phase", Deg(r.PhaseNowRadians), Deg(r.PhaseNeededRadians));
         return (Headline, plane, phase);
     }
 
@@ -319,19 +325,19 @@ public static class HudText
     {
         if (snapshot.TargetKind == TargetKind.None || snapshot.TargetName is not { } name)
             return null;
-        var title = "TARGET  " + name + (snapshot.TargetKind == TargetKind.Body ? " (body)" : snapshot.TargetKind == TargetKind.Waypoint ? " (waypoint)" : "");
+        var title = Txt.Get(snapshot.TargetKind == TargetKind.Body ? "#PERI_hudt_tgt_title_body" : snapshot.TargetKind == TargetKind.Waypoint ? "#PERI_hudt_tgt_title_waypoint" : "#PERI_hudt_tgt_title", name);
         var parts = new List<string>();
         if (snapshot.TargetDistanceMetres is { } distance)
             parts.Add(FlightToolText.Distance(distance));
         if (snapshot.TargetRelativeSpeedMetresPerSecond is { } relative)
-            parts.Add("rel " + FormatSpeed(relative));
+            parts.Add(Txt.Get("#PERI_hudt_tgt_rel", FormatSpeed(relative)));
         if (snapshot.TargetClosingSpeedMetresPerSecond is { } closing && System.Math.Abs(closing) >= 0.05)
-            parts.Add((closing >= 0 ? "closing " : "opening ") + FormatSpeed(System.Math.Abs(closing)));
+            parts.Add(Txt.Get(closing >= 0 ? "#PERI_hudt_tgt_closing" : "#PERI_hudt_tgt_opening", FormatSpeed(System.Math.Abs(closing))));
         string? approach = null;
         if (snapshot.TargetKind == TargetKind.Waypoint)
             approach = WaypointRangeText(snapshot.TargetWaypointSurfaceMetres, snapshot.TargetWaypointRangeMetres);
         else if (snapshot.TargetClosestApproachMetres is { } ca && snapshot.TargetClosestApproachSeconds is { } seconds)
-            approach = "CLOSEST " + FlightToolText.Distance(ca) + " in " + FormatSpan(seconds);
+            approach = Txt.Get("#PERI_hudt_tgt_closest", FlightToolText.Distance(ca), FormatSpan(seconds));
         var pad = PadRendezvousLines(snapshot);
         if (pad is not null)
         {
@@ -350,8 +356,9 @@ public static class HudText
     {
         if (surfaceMetres is not { } surface || rangeMetres is not { } range)
             return null;
-        var head = "RANGE " + FlightToolText.Distance(range) + "  ";
-        return surface <= range ? head + "inside" : head + FlightToolText.Distance(surface - range) + " to go";
+        return surface <= range
+            ? Txt.Get("#PERI_hudt_tgt_inside", FlightToolText.Distance(range))
+            : Txt.Get("#PERI_hudt_tgt_to_go", FlightToolText.Distance(range), FlightToolText.Distance(surface - range));
     }
 
     /// <summary>
@@ -437,7 +444,7 @@ public static class HudText
     }
 
     /// <summary>The state word of the SAS and RCS indicators (plan 279): "ON" or "OFF". The caption is the indicator's own ("SAS", "RCS").</summary>
-    public static string ToggleStateText(bool on) => on ? "ON" : "OFF";
+    public static string ToggleStateText(bool on) => Txt.Get(on ? "#PERI_hudt_on" : "#PERI_hudt_off");
 
     // ---- flight messages (plan 268): the texts of the short on-screen messages ----
 
@@ -445,17 +452,17 @@ public static class HudText
     public const double MessageSeconds = 2.0;
 
     /// <summary>The message after the gear key is refused: "Gear: no landing legs".</summary>
-    public static string GearMessage(string result) => "Gear: " + result;
+    public static string GearMessage(string result) => Txt.Get("#PERI_hudt_gear", result);
 
     /// <summary>The message after an impact destroyed parts: "Impact 12.5 m/s: Mk1 Pod destroyed" (the sim's own list text after the speed).</summary>
     public static string ImpactMessage(double speedMetresPerSecond, string destroyedText) =>
-        string.Format(Inv, "Impact {0:F1} m/s: {1}", Rounded(speedMetresPerSecond, 1), destroyedText);
+        Txt.Get("#PERI_hudt_impact", Rounded(speedMetresPerSecond, 1).ToString("F1", Inv), destroyedText);
 
     /// <summary>The message when people are lost with their part or vessel: "Crew lost: A, B".</summary>
-    public static string CrewLostMessage(System.Collections.Generic.IEnumerable<string> names) => "Crew lost: " + string.Join(", ", names);
+    public static string CrewLostMessage(System.Collections.Generic.IEnumerable<string> names) => Txt.Get("#PERI_hudt_crew_lost", string.Join(", ", names));
 
     /// <summary>The message after a quicksave that failed.</summary>
-    public static string QuicksaveFailedMessage(string error) => "Quicksave failed: " + error;
+    public static string QuicksaveFailedMessage(string error) => Txt.Get("#PERI_hudt_qs_failed", error);
 
     /// <summary>The message after a quicksave.</summary>
     public static string QuicksavedMessage => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_quicksaved");
@@ -464,5 +471,8 @@ public static class HudText
     public static string NoQuicksaveMessage => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_no_quicksave");
 
     /// <summary>The message shown after a quickload has reloaded the scene.</summary>
-    public const string QuickloadedMessage = "Quickloaded";
+    public static string QuickloadedMessage => Txt.Get("#PERI_hudt_quickloaded");
+
+    /// <summary>The message shown after a named save point was loaded.</summary>
+    public static string LoadedMessage => Txt.Get("#PERI_hudt_loaded");
 }

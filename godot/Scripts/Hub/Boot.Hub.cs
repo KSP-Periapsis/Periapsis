@@ -848,7 +848,7 @@ public partial class Boot
             return;
         GD.Print($"[Periapsis.Godot] pause menu: loading {slug}/{point}");
         ClosePauseMenu();
-        EnterRequested?.Invoke(new BootRequest(_installRoot, _savesRoot, slug, point, null, point == GameFolder.QuicksaveName ? HudText.QuickloadedMessage : "Loaded", null, RewindCareer: true));
+        EnterRequested?.Invoke(new BootRequest(_installRoot, _savesRoot, slug, point, null, point == GameFolder.QuicksaveName ? HudText.QuickloadedMessage : HudText.LoadedMessage, null, RewindCareer: true));
     }
 
     private Image? _pauseShot;

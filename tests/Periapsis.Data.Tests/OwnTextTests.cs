@@ -76,6 +76,19 @@ public class OwnTextTests
         Assert.Empty(copied);
     }
 
+    /// <summary>Plan 1595: the HUD readout, target, launch-window and facility texts are translated in zh-cn and ru (not left as English).</summary>
+    [Theory]
+    [InlineData("zh-cn")]
+    [InlineData("ru")]
+    public void The_plan_1595_texts_are_translated_not_copied(string code)
+    {
+        var copied = OwnText.Dictionary.Keys("en-us")
+            .Where(k => k.StartsWith("#PERI_hudt_", StringComparison.Ordinal))
+            .Where(k => OwnText.Dictionary.Lookup(code, k) == OwnText.Dictionary.Lookup("en-us", k))
+            .ToList();
+        Assert.Empty(copied);
+    }
+
     [Fact]
     public void The_bundled_fallback_font_is_in_the_repository_with_its_licence()
     {
