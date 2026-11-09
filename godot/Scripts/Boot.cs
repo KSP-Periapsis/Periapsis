@@ -2593,46 +2593,88 @@ public partial class Boot : Node3D
     {
         if (_session is null || _hud is null) return;
         var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
-        var snapshot = _session.BuildFlightHudSnapshot();
+        // Plan 1599: each part of the HUD update is its own guard. An exception in one (a node whose orbit the maths refused) is logged once and must not stop
+        // the frame: the keys, the pause menu and the message timers run after it.
+        FlightHudSnapshot? snapshot = null;
+        GuardHud("hud.snapshot", () => snapshot = _session.BuildFlightHudSnapshot());
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.build-snapshot", ref lap);
-        if (snapshot is not { } hud) return;
-        _hud.Readouts?.SetCoordinatesVisible(SettingsOrOpen().Graphics.ShowCoordinates);
-
-        if (_hud.Navball is { } navballView)
+        if (snapshot is { } hud)
         {
-            navballView.BlendAlpha = _session.RenderBlendAlpha;
-            navballView.TickCounter = _session.PhysicsTicksTotal;
+            GuardHud("hud.refresh", () =>
+            {
+                _hud.Readouts?.SetCoordinatesVisible(SettingsOrOpen().Graphics.ShowCoordinates);
+
+                if (_hud.Navball is { } navballView)
+                {
+                    navballView.BlendAlpha = _session.RenderBlendAlpha;
+                    navballView.TickCounter = _session.PhysicsTicksTotal;
+                }
+                // The resource summary is built only while the panel is open: it is only needed to draw it.
+                _hud.Refresh(hud, _session.CurrentStage, _session.UniversalTime, warp,
+                    _hud.ResourcesOpen ? _session.BuildResourceSummary() : null, _input?.RefusedRate);
+            });
         }
-        // The resource summary is built only while the panel is open: it is only needed to draw it.
-        _hud.Refresh(hud, _session.CurrentStage, _session.UniversalTime, warp,
-            _hud.ResourcesOpen ? _session.BuildResourceSummary() : null, _input?.RefusedRate);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.refresh", ref lap);
 
         // Plan 268: the one-shot events of the session as messages, the heat line for the hottest part, and the time the messages and windows count.
-        _messageScratch.Clear();
-        _messageFeed.Poll(_session, _messageScratch);
-        foreach (var message in _messageScratch)
-            _hud.Messages?.Show(message);
-        _hud.Messages?.ShowToasts(_session.TakeCareerToasts());
-        PumpContractDialogs();
-        var readouts = _vessel?.ForcedHeatRatio is { } forced ? ForcedThermalReadouts(forced) : _session.ThermalReadouts;
-        var (level, text) = HeatWarning.Describe(readouts, _session.IsCrashed);
-        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.messages-heat-readouts", ref lap);
-        _hud.Heat?.Set(level, text, readouts.Count > 0 ? readouts[0].Ratio : 0.0);
-        _hud.Tick(deltaSeconds);
-        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.tick", ref lap);
-        // Plan 740: the target vessel marker.
-        if (_hud.TargetMarker is { } targetMarker && _camera is not null && _focusFrame is { } markerFrame)
+        GuardHud("hud.messages", () =>
         {
-            targetMarker.Visible = _map is not { Active: true };
-            if (targetMarker.Visible)
-                targetMarker.Update(_camera, markerFrame);
-        }
-        // Plan 426: the survey waypoints near the vessel, over the ground.
-        if (_hud.Waypoints is { } waypoints && _camera is not null && _focusFrame is { } waypointFrame && _map is not { Active: true })
-            waypoints.Update(_camera, waypointFrame);
-        PollFlightEnd();
+            _messageScratch.Clear();
+            _messageFeed.Poll(_session, _messageScratch);
+            foreach (var message in _messageScratch)
+                _hud.Messages?.Show(message);
+            _hud.Messages?.ShowToasts(_session.TakeCareerToasts());
+            PumpContractDialogs();
+        });
+        GuardHud("hud.heat", () =>
+        {
+            var readouts = _vessel?.ForcedHeatRatio is { } forced ? ForcedThermalReadouts(forced) : _session.ThermalReadouts;
+            var (level, text) = HeatWarning.Describe(readouts, _session.IsCrashed);
+            _hud.Heat?.Set(level, text, readouts.Count > 0 ? readouts[0].Ratio : 0.0);
+        });
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.messages-heat-readouts", ref lap);
+        GuardHud("hud.tick", () => _hud.Tick(deltaSeconds));
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.tick", ref lap);
+        GuardHud("hud.markers", () =>
+        {
+            // Plan 740: the target vessel marker.
+            if (_hud.TargetMarker is { } targetMarker && _camera is not null && _focusFrame is { } markerFrame)
+            {
+                targetMarker.Visible = _map is not { Active: true };
+                if (targetMarker.Visible)
+                    targetMarker.Update(_camera, markerFrame);
+            }
+            // Plan 426: the survey waypoints near the vessel, over the ground.
+            if (_hud.Waypoints is { } waypoints && _camera is not null && _focusFrame is { } waypointFrame && _map is not { Active: true })
+                waypoints.Update(_camera, waypointFrame);
+        });
+        GuardHud("hud.poll-end", PollFlightEnd);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.poll-end", ref lap);
+    }
+
+    private readonly System.Collections.Generic.HashSet<string> _hudFailuresLogged = new();
+
+    /// <summary>Plan 1599: the number of HUD guard exceptions swallowed (the harness reads it), and a hook that makes a named part throw (the harness's proof that the frame survives).</summary>
+    public int HudFailureCount { get; private set; }
+
+    /// <summary>Plan 1599: when set, the guard of that name throws before running (harness only).</summary>
+    public string? HudFaultName { get; set; }
+
+    /// <summary>Plan 1599: runs one part of the HUD update; an exception is counted and logged once per part and message, never rethrown.</summary>
+    private void GuardHud(string name, Action action)
+    {
+        try
+        {
+            if (HudFaultName == name)
+                throw new InvalidOperationException("injected HUD fault");
+            action();
+        }
+        catch (Exception ex)
+        {
+            HudFailureCount++;
+            if (_hudFailuresLogged.Add(name + "|" + ex.GetType().Name + "|" + ex.Message))
+                GD.PushError($"[Periapsis.Godot] {name} failed (logged once, the frame goes on): {ex}");
+        }
     }
 
     /// <summary>

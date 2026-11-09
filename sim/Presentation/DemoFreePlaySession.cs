@@ -4308,9 +4308,18 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             return _burnExecution.BurnDirection.Normalized;
 
         // Plan 1574: the navball and the hold ask for this twice a frame; a coasting vessel's nodes have the same basis from one frame to the next (the fold is kept).
-        if (World.Vessels.Count > PrimaryVesselIndex
-            && _chainCache.Bases(ManoeuvrePlan, World.Vessels[PrimaryVesselIndex].Vessel, World.Bodies, World.BodyPositions, World.BodyVelocities) is { } bases
-            && nodeIndex < bases.Length && bases[nodeIndex] is { } basis)
+        OrbitalBasis?[]? bases = null;
+        try
+        {
+            if (World.Vessels.Count > PrimaryVesselIndex)
+                bases = _chainCache.Bases(ManoeuvrePlan, World.Vessels[PrimaryVesselIndex].Vessel, World.Bodies, World.BodyPositions, World.BodyVelocities);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            // Plan 1599: a node whose orbit the two-body maths refuses keeps its last good direction; it must never take the frame down.
+            bases = null;
+        }
+        if (bases is not null && nodeIndex < bases.Length && bases[nodeIndex] is { } basis)
         {
             var burn = basis.ToInertial(node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial);
             if (burn.SqrMagnitude > 0)

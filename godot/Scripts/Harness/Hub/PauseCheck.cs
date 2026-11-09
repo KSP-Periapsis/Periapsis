@@ -53,6 +53,7 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
     private int _launchParts;
     private double _launchUt;
     private string _launchText = "";
+    private int _hudFailuresBefore;
     private int _quits;
     private int _quitsBeforeMainMenu;
     private string PersistentPath => Path.Combine(_folder.GameDirectoryPath(_slug), "persistent.sfs");
@@ -224,6 +225,30 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         Do(CheckLaunchRecord);
         Do(CorruptLaunchFiles);
         WaitSeconds(3.0);
+
+        // Plan 1599: Escape in the map view opens the pause menu over the map (it used to dim the map only), and Escape again closes it.
+        DoThenWait(() => Flight.MapViewNode!.SetShown(true), 4);
+        DoThenWait(PressEscape, 4);
+        Do(CheckMapPause);
+        Do(() => Shot("pause-map.png"));
+        DoThenWait(PressEscape, 4);
+        Do(() => Check(!Flight.Paused && Flight.MapViewNode!.Active, "Escape again must close the pause menu and leave the map open"));
+        DoThenWait(() => Flight.MapViewNode!.SetShown(false), 3);
+        // Plan 1599: a HUD part that throws on every frame (a node orbit the maths refused) must not stop Escape from opening and closing the pause menu.
+        DoThenWait(() => { Flight.HudFaultName = "hud.snapshot"; _hudFailuresBefore = Flight.HudFailureCount; }, 4);
+        DoThenWait(PressEscape, 4);
+        Do(() =>
+        {
+            Check(Flight.Paused && Flight.OpenPauseMenuWindow is { } m && m.IsVisibleInTree(), "Escape must open the pause menu while a HUD part throws every frame");
+            Check(Flight.HudFailureCount > _hudFailuresBefore, "the injected HUD fault must have been caught by the guard");
+            _report["hudFailures"] = Flight.HudFailureCount - _hudFailuresBefore;
+        });
+        DoThenWait(PressEscape, 4);
+        Do(() =>
+        {
+            Check(!Flight.Paused, "Escape again must close the pause menu while a HUD part throws");
+            Flight.HudFaultName = null;
+        });
 
         // B. Pause, Revert to launch.
         Do(() => _report["utBeforeRevert"] = Flight.Session!.UniversalTime);
@@ -679,6 +704,25 @@ public sealed partial class PauseCheck : Node, IBootFlowCheck
         Check(menu?.RevertToEditorButton is { Text: "Revert to VAB" }, $"the pause menu must have Revert to VAB, got '{menu?.RevertToEditorButton?.Text}'");
         Check(menu?.MainMenuButton is not null, "the pause menu must have Main menu in a boot flow run");
         _report["pauseButtons"] = new[] { menu?.RevertToLaunchButton?.Text, menu?.RevertToEditorButton?.Text, menu?.MainMenuButton?.Text, menu?.QuitButton.Text };
+    }
+
+    /// <summary>Plan 1599: the pause menu is open over the open map, shown, with its buttons, on a layer above every other canvas layer of the flight.</summary>
+    private void CheckMapPause()
+    {
+        var menu = Flight.OpenPauseMenuWindow;
+        Check(Flight.MapViewNode!.Active, "the map must be open for the map pause check");
+        Check(Flight.Paused && menu is not null, "Escape in the map view must open the pause menu");
+        var visible = menu is not null && menu.IsVisibleInTree() && menu.QuitButton.IsVisibleInTree();
+        Check(visible, "the pause menu must be visible over the map");
+        var layer = menu?.GetParent() as CanvasLayer;
+        var top = true;
+        foreach (var other in Flight.GetTree().Root.FindChildren("*", "CanvasLayer", true, false).OfType<CanvasLayer>())
+        {
+            if (other.Visible && !ReferenceEquals(other, layer) && layer is not null && other.Layer >= layer.Layer && other.Layer < 40)
+                top = false;
+        }
+        Check(layer is not null && top, "the pause menu's canvas layer must be above every other visible layer (debug layer excepted)");
+        _report["mapPause"] = new { open = menu is not null, visible, layer = layer?.Layer, mapActive = Flight.MapViewNode.Active };
     }
 
     private void CheckRevertedLaunchEarly()

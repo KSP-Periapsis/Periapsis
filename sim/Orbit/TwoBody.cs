@@ -98,16 +98,32 @@ public static class TwoBody
         var e = eVec.Magnitude;
 
         var energy = v2 * 0.5 - mu / rMag;
-        if (System.Math.Abs(energy) < 1e-14 * System.Math.Abs(mu / rMag))
-            throw new ArgumentException("Near-parabolic energy; parabolic path not supported.", nameof(state));
+        // Near-parabolic (|e − 1| ≤ ε, or an energy at rounding level): stored as the representative conic e = 1 + ε/2 with a = p / (1 − e²), so the
+        // semi-latus rectum p = h²/μ is exact; the mean anomaly is n·τ with τ the Barker time since periapsis (see StateFromElements).
+        // A bound or unbound radial orbit (h ≈ 0) also has e ≈ 1, with an energy far from zero: that is not near-parabolic and keeps its old handling.
+        var relativeEnergy = System.Math.Abs(energy) / System.Math.Abs(mu / rMag);
+        var nearParabolic = (System.Math.Abs(e - 1.0) <= OrbitalMath.DegenerateEpsilon && relativeEnergy < 1e-8)
+            || relativeEnergy < 1e-14;
+        var eStored = e;
+        double a;
+        bool isEllipse;
+        if (nearParabolic)
+        {
+            isEllipse = false;
+            eStored = NearParabolicEccentricity;
+            a = hMag * hMag / mu / ((1.0 - eStored) * (1.0 + eStored));
+            e = 1.0;
+        }
+        else
+        {
+            a = -mu / (2.0 * energy);
+            isEllipse = energy < 0;
+        }
+        var isHyperbola = !isEllipse;
 
-        var a = -mu / (2.0 * energy);
-        var isEllipse = energy < 0;
-        var isHyperbola = energy > 0;
-
-        if (isEllipse && e >= 1.0 - OrbitalMath.DegenerateEpsilon)
+        if (!nearParabolic && isEllipse && e >= 1.0 - OrbitalMath.DegenerateEpsilon)
             throw new ArgumentException("Bound state with e ≥ 1−ε is inconsistent.", nameof(state));
-        if (isHyperbola && e <= 1.0 + OrbitalMath.DegenerateEpsilon)
+        if (!nearParabolic && isHyperbola && e <= 1.0 + OrbitalMath.DegenerateEpsilon)
             throw new ArgumentException("Unbound state with e ≤ 1+ε is inconsistent.", nameof(state));
 
         var i = OrbitalMath.ClampAcos(h.Z / hMag);
@@ -170,7 +186,15 @@ public static class TwoBody
         }
 
         double M;
-        if (isEllipse)
+        if (nearParabolic)
+        {
+            // Barker: τ = ½·√(p³/μ)·(D + D³/3), D = tan(ν/2); M = n·τ with the stored a.
+            var p = hMag * hMag / mu;
+            var d = System.Math.Tan(nu * 0.5);
+            var tau = 0.5 * System.Math.Sqrt(p * p * p / mu) * (d + d * d * d / 3.0);
+            M = MeanMotion(mu, a) * tau;
+        }
+        else if (isEllipse)
         {
             var cosNu = System.Math.Cos(nu);
             var sinNu = System.Math.Sin(nu);
@@ -202,7 +226,7 @@ public static class TwoBody
 
         return new OrbitalElements(
             a,
-            e,
+            eStored,
             i,
             OrbitalMath.WrapTwoPi(aop),
             OrbitalMath.WrapTwoPi(omegaLan),
@@ -221,6 +245,9 @@ public static class TwoBody
 
         var n = MeanMotion(mu, elements.SemiMajorAxis);
         var dt = time - elements.Epoch;
+
+        if (IsNearParabolic(elements))
+            return StateFromParabolic(mu, elements, elements.MeanAnomaly / n + dt);
 
         if (elements.Eccentricity < 1.0)
         {
@@ -296,10 +323,43 @@ public static class TwoBody
             if (elements.SemiMajorAxis >= 0)
                 throw new ArgumentOutOfRangeException(nameof(elements), "Hyperbolic SMA must be negative.");
         }
-        else
+        else if (!IsNearParabolic(elements))
         {
-            throw new ArgumentOutOfRangeException(nameof(elements), "Near-parabolic e ≈ 1 is not supported.");
+            // e ≈ 1 with a modest |a| is a radial orbit, which no Kepler solver here handles.
+            throw new ArgumentOutOfRangeException(nameof(elements), "Radial e ≈ 1 is not supported.");
         }
+        // Near-parabolic (|e − 1| ≤ ε, |a| huge): handled by StateFromParabolic, a is only the carrier of p = a(1 − e²).
+    }
+
+    /// <summary>The smallest |a| that counts as near-parabolic rather than radial when |e − 1| ≤ ε (a parabola's p is at least a body radius, so |a| = p/(1 − e²) is at least 1e15 m).</summary>
+    public const double NearParabolicMinSemiMajorAxis = 1e13;
+
+    /// <summary>The eccentricity stored for a state whose conic is within ε of a parabola (the unbound side, inside the ε window of <see cref="OrbitalMath.DegenerateEpsilon"/>).</summary>
+    public const double NearParabolicEccentricity = 1.0 + 0.5 * OrbitalMath.DegenerateEpsilon;
+
+    /// <summary>True when the conic is within ε of a parabola (no Kepler solver is well conditioned there).</summary>
+    public static bool IsNearParabolic(OrbitalElements elements) =>
+        System.Math.Abs(elements.Eccentricity - 1.0) <= OrbitalMath.DegenerateEpsilon
+        && System.Math.Abs(elements.SemiMajorAxis) >= NearParabolicMinSemiMajorAxis;
+
+    /// <summary>
+    /// Parabolic state (Barker's equation, closed form) at <paramref name="tau"/> seconds after periapsis, with p = |a|·|1 − e²| (exact for the stored representative
+    /// conic). The error against the true conic is of order |e − 1| ≤ ε.
+    /// </summary>
+    private static StateVector StateFromParabolic(double mu, OrbitalElements el, double tau)
+    {
+        var p = System.Math.Abs(el.SemiMajorAxis * ((1.0 - el.Eccentricity) * (1.0 + el.Eccentricity)));
+        if (!(p > 0) || double.IsInfinity(p))
+            throw new ArgumentOutOfRangeException(nameof(el), "Near-parabolic elements need a finite non-zero semi-latus rectum.");
+        // D + D³/3 = s  =>  D = w − 1/w with w³ = (3s + √(9s² + 4)) / 2.
+        var s = 2.0 * tau * System.Math.Sqrt(mu / (p * p * p));
+        var w = System.Math.Cbrt(s >= 0 ? (3.0 * s + System.Math.Sqrt(9.0 * s * s + 4.0)) * 0.5 : 2.0 / (-3.0 * s + System.Math.Sqrt(9.0 * s * s + 4.0)));
+        var d = w - 1.0 / w;
+        var onePlusD2 = 1.0 + d * d;
+        var rP = new Vec3(p * (1.0 - d * d) * 0.5, p * d, 0);
+        var k = System.Math.Sqrt(mu / p);
+        var vP = new Vec3(-k * 2.0 * d / onePlusD2, k * 2.0 / onePlusD2, 0);
+        return RotateState(rP, vP, el);
     }
 
     /// <summary>Newton-Raphson solution of M = E − e sin E.</summary>
