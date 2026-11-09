@@ -17,7 +17,7 @@ namespace Periapsis.Data.Scene;
 public static class FlatsEdgeProfile
 {
     /// <summary>Terrain cache tag; changing any constant here changes it.</summary>
-    public const string Tag = "surface-level-1564-v2";
+    public const string Tag = "surface-level-1592-v3";
 
     /// <summary>Ramp widths in metres (foot to floor): the gentle sides, plan 1411's single width (about 4 km), the steep sides.</summary>
     public const double WideMetres = 9000, MidMetres = 4500, NarrowMetres = 2000;
@@ -113,6 +113,9 @@ public static class FlatsEdgeProfile
                 var m = Math.Min(d[i] + 0.5 * dy, limit);
                 sd[i] = (float)(inside[i] ? m : -m);
             }
+        // Plan 1592: the border of a raster mask is a staircase of whole cells, so the chamfer's gradient swung from cell to cell (a checkerboard of light and shade on the ramp).
+        // A few box blurs of the field smooth that without moving the border (the field is odd about it) and keep its gradient near 1.
+        for (var pass = 0; pass < BlurPasses; pass++) sd = BoxBlur(sd, cols, rows);
         return (lat, lon) =>
         {
             var fy = (lat * 180.0 / Math.PI + 90.0) / 0.5 - 0.5;
@@ -122,6 +125,26 @@ public static class FlatsEdgeProfile
             double At(int x, int y) => sd[Math.Clamp(y, 0, rows - 1) * cols + ((x % cols) + cols) % cols];
             return (At(x0, y0) * (1 - tx) + At(x0 + 1, y0) * tx) * (1 - ty) + (At(x0, y0 + 1) * (1 - tx) + At(x0 + 1, y0 + 1) * tx) * ty;
         };
+    }
+
+    private const int BlurPasses = 4;
+
+    private static float[] BoxBlur(float[] src, int cols, int rows)
+    {
+        var dst = new float[src.Length];
+        for (var r = 0; r < rows; r++)
+            for (var c = 0; c < cols; c++)
+            {
+                double sum = 0;
+                for (var dr = -1; dr <= 1; dr++)
+                {
+                    var rr = Math.Clamp(r + dr, 0, rows - 1);
+                    for (var dc = -1; dc <= 1; dc++)
+                        sum += src[rr * cols + (c + dc + cols) % cols];
+                }
+                dst[r * cols + c] = (float)(sum / 9.0);
+            }
+        return dst;
     }
 
     private static void Relax(double[] d, int r, int c, int nr, int nc, double step, int cols)

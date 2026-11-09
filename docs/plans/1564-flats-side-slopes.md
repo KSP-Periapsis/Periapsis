@@ -43,3 +43,7 @@ Tests: `SmallMoonFlatsTests.Flats_edge_sides_have_a_range_of_slopes` (asserts me
 
 - The widths and the ruggedness mapping are `[H]`; the original's sides were not measured. The owner judges the picture and the shares.
 - The mask is the biome weight lightly blurred (one pass), so a flat narrower than about 1 km has no floor of its own.
+
+## Follow-up, plan 1592 (2026-11-09)
+
+The owner saw a checkerboard of light and shade on the flats' sloped edges. Cause: the chamfer signed distance of a raster mask follows the mask's staircase of whole 0.5 degree cells, so the field's gradient length swung from cell to cell (0.46 off 1 on a disc; the height's second difference per 25 m step reached 0.60 around the flat at lat 9.25 lon -97.75). Fix: four 3x3 box blurs of the distance field (`FlatsEdgeProfile.BlurPasses`); cache tag `surface-level-1592-v3`. After: gradient within 0.25 of 1, second difference 0.106; slope shares unchanged within noise (median 11.7 deg, over 30 deg 0.058, under 10 deg 0.40). The blur flattens the tip of the distance cone deep inside a flat (no effect on the ramp, which lies within 1.8 km of the border). Tests: `FlatsEdgeProfileTests` (no steps, gradient does not swing), `SmallMoonFlatsTests.Flats_edge_height_is_continuous_across_the_raster_cells`. Pictures: `<scratchpad>/1592/look-7-before-*.png`, `look-7-after-*.png`.

@@ -208,5 +208,33 @@ public class SmallMoonFlatsTests
         Assert.True(ramps.Count(s => s < 10) / (double)ramps.Count > 0.25, "a good share of sides are gentle");
     }
 
+    [Trait("Tier", "Install")]
+    [InstallFact]
+    public void Flats_edge_height_is_continuous_across_the_raster_cells()
+    {
+        // Plan 1592: no steps and no cell-sized pattern at the edge of a flat (the checkerboard the owner saw after plan 1564): over a 9 km square around a flat's side the height
+        // changes by no more than the side's own slope between neighbours 25 m apart, and the slope's change from one 25 m step to the next stays small.
+        var catalogue = BodyElevationCatalog.Load(KspCorpus.InstallRootRequired);
+        Assert.NotNull(catalogue);
+        var sampler = catalogue!.Sampler;
+        const double radius = 60_000.0, step = 25.0;
+        const int n = 360;
+        var lat0 = 9.25 * Math.PI / 180.0; var lon0 = -97.75 * Math.PI / 180.0;
+        var h = new double[n, n];
+        for (var i = 0; i < n; i++)
+            for (var j = 0; j < n; j++)
+                sampler.TryGetElevationMetres(SmallMoonBodyId, lat0 + (i - n / 2) * step / radius, lon0 + (j - n / 2) * step / (radius * Math.Cos(lat0)), out h[i, j]);
+        double maxSlope = 0, maxCurv = 0;
+        for (var i = 1; i < n - 1; i++)
+            for (var j = 1; j < n - 1; j++)
+            {
+                maxSlope = Math.Max(maxSlope, Math.Max(Math.Abs(h[i + 1, j] - h[i, j]), Math.Abs(h[i, j + 1] - h[i, j])) / step);
+                maxCurv = Math.Max(maxCurv, Math.Abs(h[i + 1, j] - 2 * h[i, j] + h[i - 1, j]) / step);
+            }
+        _out.WriteLine($"max slope {maxSlope:F2}, max second difference per step {maxCurv:F3}");
+        Assert.True(maxSlope < 2.5, $"no steps: slope {maxSlope:F2}");
+        Assert.True(maxCurv < 0.25, $"no cell pattern: second difference {maxCurv:F3}");
+    }
+
     private static double Share(long part, long all) => all == 0 ? 0.0 : part / (double)all;
 }
