@@ -14,6 +14,11 @@ config/name="Periapsis"
 config/description="Periapsis presentation head (Godot)."
 run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.7", "C#", "Double Precision", "Forward Plus")
+config/icon="res://AppIcon/periapsis.svg"
+config/windows_native_icon="res://AppIcon/periapsis.ico"
+boot_splash/bg_color=Color(0.043, 0.078, 0.149, 1)
+boot_splash/image="res://AppIcon/periapsis.png"
+boot_splash/fullsize=false
 
 [dotnet]
 
