@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Career;
 
 namespace Periapsis.Sim.Presentation;
@@ -26,14 +27,14 @@ public static class ReputationTrend
     /// <summary>The words for a log line's reason.</summary>
     public static string ReasonText(string reason) => reason switch
     {
-        nameof(ReputationReason.ContractReward) => "Contract completed",
-        nameof(ReputationReason.ContractFailure) => "Contract failed",
-        nameof(ReputationReason.ContractCancel) => "Contract cancelled",
-        nameof(ReputationReason.ContractDecline) => "Contract declined",
-        nameof(ReputationReason.Progression) => "Milestone",
-        nameof(ReputationReason.CrewLoss) => "Crew lost",
-        nameof(ReputationReason.Cheat) => "Debug",
-        nameof(ReputationReason.Revert) => "Reverted",
+        nameof(ReputationReason.ContractReward) => Txt.Get("#PERI_rtr_done"),
+        nameof(ReputationReason.ContractFailure) => Txt.Get("#PERI_rtr_failed"),
+        nameof(ReputationReason.ContractCancel) => Txt.Get("#PERI_rtr_cancelled"),
+        nameof(ReputationReason.ContractDecline) => Txt.Get("#PERI_rtr_declined"),
+        nameof(ReputationReason.Progression) => Txt.Get("#PERI_rtr_milestone"),
+        nameof(ReputationReason.CrewLoss) => Txt.Get("#PERI_rtr_crew_lost"),
+        nameof(ReputationReason.Cheat) => Txt.Get("#PERI_rtr_debug"),
+        nameof(ReputationReason.Revert) => Txt.Get("#PERI_rtr_reverted"),
         _ => reason,
     };
 
@@ -41,7 +42,7 @@ public static class ReputationTrend
     public static string Tooltip(double value, IReadOnlyList<ReputationLogEntry> log)
     {
         var inv = CultureInfo.InvariantCulture;
-        var lines = new List<string> { "Reputation " + value.ToString("N0", inv) };
+        var lines = new List<string> { Txt.Get("#PERI_rtr_title", value.ToString("N0", inv)) };
         for (var i = log.Count - 1; i >= 0 && lines.Count <= TooltipLines; i--)
         {
             var entry = log[i];
@@ -52,7 +53,7 @@ public static class ReputationTrend
             lines.Add(text);
         }
         if (log.Count == 0)
-            lines.Add("No changes yet");
+            lines.Add(Txt.Get("#PERI_rtr_none"));
         return string.Join("\n", lines);
     }
 }

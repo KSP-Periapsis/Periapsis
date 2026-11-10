@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Collections.Generic;
 using System.Globalization;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -29,26 +30,26 @@ public static class FlightReportModel
         var r = ended.Record;
         var rows = new List<KeyValuePair<string, string>>
         {
-            new("Flight time", FormatDuration(r.DurationSeconds)),
-            new("Max speed", string.Format(Inv, "{0:F1} m/s", r.MaxSurfaceSpeed)),
-            new("Max Mach", string.Format(Inv, "{0:F2}", r.MaxMach)),
-            new("Max altitude", FormatDistance(r.MaxAltitudeMetres)),
-            new("Max dynamic pressure", string.Format(Inv, "{0:F1} kPa", r.MaxDynamicPressureKPa)),
-            new("Max acceleration", string.Format(Inv, "{0:F1} g", r.MaxFeltG)),
-            new("Distance from launch", FormatDistance(r.GroundDistanceMetres)),
-            new("Furthest from launch", FormatDistance(r.MaxGroundDistanceMetres)),
-            new("Parts", string.Format(Inv, "{0} of {1}", r.PartsNow, r.PartsAtLaunch)),
+            new(Txt.Get("#PERI_fr_time"), FormatDuration(r.DurationSeconds)),
+            new(Txt.Get("#PERI_fr_max_speed"), string.Format(Inv, "{0:F1} m/s", r.MaxSurfaceSpeed)),
+            new(Txt.Get("#PERI_fr_max_mach"), string.Format(Inv, "{0:F2}", r.MaxMach)),
+            new(Txt.Get("#PERI_fr_max_alt"), FormatDistance(r.MaxAltitudeMetres)),
+            new(Txt.Get("#PERI_fr_max_q"), string.Format(Inv, "{0:F1} kPa", r.MaxDynamicPressureKPa)),
+            new(Txt.Get("#PERI_fr_max_acc"), string.Format(Inv, "{0:F1} g", r.MaxFeltG)),
+            new(Txt.Get("#PERI_fr_dist"), FormatDistance(r.GroundDistanceMetres)),
+            new(Txt.Get("#PERI_fr_furthest"), FormatDistance(r.MaxGroundDistanceMetres)),
+            new(Txt.Get("#PERI_fr_parts"), Txt.Get("#PERI_fr_parts_val", r.PartsNow.ToString(Inv), r.PartsAtLaunch.ToString(Inv))),
         };
         return new FlightReportContent(
             Title(ended.Cause),
             ended.Message,
             rows,
-            fromRunway ? "Revert to runway" : "Revert to pad",
-            fromRunway ? "Revert to Hangar" : "Revert to VAB");
+            Txt.Get(fromRunway ? "#PERI_fr_revert_runway" : "#PERI_fr_revert_pad"),
+            Txt.Get(fromRunway ? "#PERI_sim_revert_to_hangar" : "#PERI_sim_revert_to_vab"));
     }
 
     /// <summary>"Command lost" for a lost command part, else "Craft destroyed".</summary>
-    public static string Title(FlightEndCause cause) => cause == FlightEndCause.CommandLost ? "Command lost" : "Craft destroyed";
+    public static string Title(FlightEndCause cause) => Txt.Get(cause == FlightEndCause.CommandLost ? "#PERI_fr_cmd_lost" : "#PERI_fr_destroyed");
 
     /// <summary>Seconds as m:ss, or h:mm:ss from an hour.</summary>
     public static string FormatDuration(double seconds)

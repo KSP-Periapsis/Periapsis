@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Contracts;
 
@@ -263,7 +264,7 @@ public sealed class MissionControlModel
             return shown;
         // Plan 484: the site's place in the contract and where it is (the map shows where, a list does not).
         var sites = c.Parameters.Where(x => x.Kind == ParameterKind.SurveyPoint).ToList();
-        var lines = new List<string> { "Site " + (sites.IndexOf(p) + 1).ToString(Inv) + " of " + sites.Count.ToString(Inv) + (c.Number > 0 ? " (" + c.Number.ToString(Inv) + "-" + (sites.IndexOf(p) + 1).ToString(Inv) + ")" : "") };
+        var lines = new List<string> { Txt.Get("#PERI_mcm_site_of", (sites.IndexOf(p) + 1).ToString(Inv), sites.Count.ToString(Inv)) + (c.Number > 0 ? " (" + c.Number.ToString(Inv) + "-" + (sites.IndexOf(p) + 1).ToString(Inv) + ")" : "") };
         if (_session.SurveyPlaceText(p) is { Length: > 0 } place)
             lines.Add(place);
         lines.AddRange(shown.Lines);
@@ -313,7 +314,7 @@ public sealed class MissionControlModel
                 }
                 if (p.InclinationDegrees is double inc)
                 {
-                    lines.Add("Inclination: " + inc.ToString("0.#", Inv) + " degrees (within " + (p.AngleTolerance ?? 0.0).ToString("0.#", Inv) + ")");
+                    lines.Add(Txt.Get("#PERI_mcm_incl", inc.ToString("0.#", Inv), (p.AngleTolerance ?? 0.0).ToString("0.#", Inv)));
                     conditions.Add(new MissionControlCondition(lines[^1], done || match is { InclinationOk: true }));
                 }
                 break;
@@ -326,16 +327,16 @@ public sealed class MissionControlModel
                 var asked = live is not null && !done && _session.ContractsActive ? live : null;
                 var distance = asked is null ? null : ContractEngine.WaypointDistance(p, asked);
                 var sameBody = asked is not null && string.Equals(p.Body, asked.Body, StringComparison.Ordinal);
-                conditions.Add(new MissionControlCondition("At " + (p.Body ?? "its body"), done || sameBody));
-                conditions.Add(new MissionControlCondition("Within " + Metres(p.RangeMetres ?? 0.0) + " m of the site", done || (sameBody && distance is double d0 && d0 <= (p.RangeMetres ?? 0.0))));
+                conditions.Add(new MissionControlCondition(Txt.Get("#PERI_mcm_at", p.Body ?? ItsBody), done || sameBody));
+                conditions.Add(new MissionControlCondition(Txt.Get("#PERI_mcm_within", Metres(p.RangeMetres ?? 0.0)), done || (sameBody && distance is double d0 && d0 <= (p.RangeMetres ?? 0.0))));
                 conditions.Add(new MissionControlCondition(BandWords(p), done || (asked is not null && ContractEngine.InBand(p, asked))));
                 if (p.NeedsEva)
-                    conditions.Add(new MissionControlCondition("Run it on EVA (a person outside)", done || (asked is not null && asked.IsPerson)));
+                    conditions.Add(new MissionControlCondition(Txt.Get("#PERI_mcm_run_eva"), done || (asked is not null && asked.IsPerson)));
                 else if (p.NeedsCrew)
-                    conditions.Add(new MissionControlCondition("Crew aboard", done || (asked is not null && asked.Crew.Count > 0)));
+                    conditions.Add(new MissionControlCondition(Txt.Get("#PERI_mcm_crew_aboard"), done || (asked is not null && asked.Crew.Count > 0)));
                 // Plan 1488: an experiment the situation implies (an EVA report on EVA, a surface sample on EVA, a crew report with crew) is not a row of its own, and a raw experiment id is never shown.
                 if (!ExperimentImpliedBySituation(p) && ExperimentName(p) is { } experimentName)
-                    conditions.Add(new MissionControlCondition("Run the experiment: " + Texts.Text(experimentName), done));
+                    conditions.Add(new MissionControlCondition(Txt.Get("#PERI_mcm_run_exp", Texts.Text(experimentName)), done));
                 break;
             }
             case ParameterKind.BuildVessel:
@@ -346,23 +347,23 @@ public sealed class MissionControlModel
                 var asked = live is not null && !done && _session.ContractsActive ? live : null;
                 // Plan 783: an expansion names the vessel to enlarge, and that vessel was there before.
                 if (p.ExpandKey is not null)
-                    lines.Add("Enlarge " + (p.ExpandName ?? "the vessel") + (asked is not null && !string.Equals(asked.Key, p.ExpandKey, StringComparison.Ordinal) ? " (the vessel flown is another one)" : ""));
+                    lines.Add(Txt.Get("#PERI_mcm_enlarge", p.ExpandName ?? Txt.Get("#PERI_mcm_the_vessel")) + (asked is not null && !string.Equals(asked.Key, p.ExpandKey, StringComparison.Ordinal) ? " " + Txt.Get("#PERI_mcm_other_vessel") : ""));
                 else if (asked is not null && p.Excluded.Contains(asked.Key))
-                    lines.Add("This vessel was flying when the contract was accepted; a new vessel completes it");
+                    lines.Add(Txt.Get("#PERI_mcm_was_flying"));
                 void Requirement(string text, Func<VesselObservation, bool> holds)
                 {
                     lines.Add(text);
                     conditions.Add(new MissionControlCondition(text, done || (asked is not null && holds(asked))));
                 }
-                Requirement("Vessel type: " + (p.VesselType ?? "vessel").ToLowerInvariant(), v => ContractEngine.BuildTypeMet(p, v));
-                Requirement("Crew capacity: " + (p.Count ?? 0).ToString(Inv), v => ContractEngine.BuildCrewMet(p, v));
+                Requirement(Txt.Get("#PERI_mcm_vessel_type", (p.VesselType ?? Txt.Get("#PERI_mcm_vessel_word")).ToLowerInvariant()), v => ContractEngine.BuildTypeMet(p, v));
+                Requirement(Txt.Get("#PERI_mcm_crew_cap", (p.Count ?? 0).ToString(Inv)), v => ContractEngine.BuildCrewMet(p, v));
                 foreach (var capability in p.Capabilities)
                 {
                     var wanted = capability;
                     // Plan 783: the mobile outpost's line is the install's own text; the asteroid station's is ours.
-                    Requirement(capability == ContractCapabilities.Asteroid ? "Include a captured asteroid" : Texts.Render(CapabilityKey(capability)), v => v.Can(wanted));
+                    Requirement(capability == ContractCapabilities.Asteroid ? Txt.Get("#PERI_mcm_incl_asteroid") : Texts.Render(CapabilityKey(capability)), v => v.Can(wanted));
                 }
-                Requirement((p.Goal == SituationGoal.Landed ? "Landed at " : "In orbit of ") + (p.Body ?? "its body"), v => ContractEngine.BuildPlaceMet(p, v));
+                Requirement(Txt.Get(p.Goal == SituationGoal.Landed ? "#PERI_mcm_landed_at" : "#PERI_mcm_in_orbit_of", p.Body ?? ItsBody), v => ContractEngine.BuildPlaceMet(p, v));
                 break;
             }
             case ParameterKind.ResearchSubject:
@@ -370,67 +371,67 @@ public sealed class MissionControlModel
                 // Plan 900: the experiment and the place are the two conditions; both are met by the result that is gathered, so they tick with the parameter.
                 if (ExperimentName(p) is { } subjectName)
                 {
-                    lines.Add("Experiment: " + subjectName);
+                    lines.Add(Txt.Get("#PERI_mcm_experiment", subjectName));
                     conditions.Add(new MissionControlCondition(lines[^1], done));
                 }
-                lines.Add("Situation: " + (p.SiteName ?? "?") + (p.BiomeName is { Length: > 0 } biomeName ? ", " + biomeName : ""));
+                lines.Add(Txt.Get("#PERI_mcm_situation", (p.SiteName ?? "?") + (p.BiomeName is { Length: > 0 } biomeName ? ", " + biomeName : "")));
                 conditions.Add(new MissionControlCondition(lines[^1], done));
                 if (p.Amount is double need && p.MeasuresGain)
-                    lines.Add("Science gained: " + System.Math.Min(done ? need : p.Gained, need).ToString("0.#", Inv) + " of " + need.ToString("0.#", Inv));
+                    lines.Add(Txt.Get("#PERI_mcm_gained", System.Math.Min(done ? need : p.Gained, need).ToString("0.#", Inv), need.ToString("0.#", Inv)));
                 else if (p.Amount is double worth)
-                    lines.Add("Worth about " + worth.ToString("0.#", Inv) + " science");
+                    lines.Add(Txt.Get("#PERI_mcm_worth", worth.ToString("0.#", Inv)));
                 break;
             case ParameterKind.ReturnScience when p.Count is > 1:
                 // Plan 789: the stars are how many different experiments; the line counts the ones seen.
-                lines.Add("Different experiments: " + System.Math.Min(done ? p.Count!.Value : p.Results.Count, p.Count!.Value).ToString(Inv) + " of " + p.Count.Value.ToString(Inv));
+                lines.Add(Txt.Get("#PERI_mcm_diff_exp", System.Math.Min(done ? p.Count!.Value : p.Results.Count, p.Count!.Value).ToString(Inv), p.Count.Value.ToString(Inv)));
                 conditions.Add(new MissionControlCondition(lines[^1], done)); // plan 900
                 break;
             case ParameterKind.RescuePerson:
             {
                 // Plan 900: the person has to be aboard the vessel flown (live), and then to be brought home alive (the parameter's own mark).
                 var rescuer = live is not null && !done && _session.ContractsActive ? live : null;
-                conditions.Add(new MissionControlCondition((p.PersonName ?? "The person") + " aboard", done || (rescuer is not null && p.PersonName is { } who && rescuer.Crew.Contains(who))));
-                conditions.Add(new MissionControlCondition("Brought home alive (recovered)", done));
+                conditions.Add(new MissionControlCondition(Txt.Get("#PERI_mcm_person_aboard", p.PersonName ?? Txt.Get("#PERI_mcm_the_person")), done || (rescuer is not null && p.PersonName is { } who && rescuer.Crew.Contains(who))));
+                conditions.Add(new MissionControlCondition(Txt.Get("#PERI_mcm_home_alive"), done));
                 break;
             }
             case ParameterKind.DeliverAsteroid:
             {
                 // Plan 790: the rock held, then the place; each lit from the vessel flown. A rock held at the accept does not count (a new one is asked for).
                 var askedFor = live is not null && !done && _session.ContractsActive ? live : null;
-                var rockText = "Holding a captured asteroid of class " + Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(p.RockClass ?? 0);
+                var rockText = Txt.Get("#PERI_mcm_holding_rock", Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(p.RockClass ?? 0).ToString());
                 lines.Add(rockText);
                 conditions.Add(new MissionControlCondition(rockText, done || (askedFor is not null && askedFor.HoldsRock(p.RockClass ?? 0))));
                 // Plan 1120: a solar ejection asks for an escape trajectory from the star, not a place at a body.
                 var ejection = p.Ejection == true;
-                var placeText = ejection ? "On an escape trajectory from " + (p.Body ?? "the star") : (p.Goal == SituationGoal.Landed ? "Landed at " : "In orbit of ") + (p.Body ?? "its body");
+                var placeText = ejection ? Txt.Get("#PERI_mcm_escape", p.Body ?? Txt.Get("#PERI_mcm_the_star")) : Txt.Get(p.Goal == SituationGoal.Landed ? "#PERI_mcm_landed_at" : "#PERI_mcm_in_orbit_of", p.Body ?? ItsBody);
                 lines.Add(placeText);
                 conditions.Add(new MissionControlCondition(placeText, done || (askedFor is not null && (ejection ? ContractEngine.EjectedMet(p, askedFor) : ContractEngine.BuildPlaceMet(p, askedFor)))));
                 break;
             }
             case ParameterKind.MapAsteroids:
                 // Plan 790: the survey's progress (the engine's note) is the line; the class asked is in the title. Plan 1120: and the orbit limit of the inclination and eccentricity variants.
-                lines.Add("Found " + System.Math.Min(p.Mapped, p.Count ?? 0).ToString(Inv) + " of " + (p.Count ?? 0).ToString(Inv) + (p.RockClass is int mapClass ? " of class " + Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(mapClass) : "")
-                    + (p.MinInclination is double minInc ? " with an inclination above " + minInc.ToString("0.##", Inv) + " degrees" : "")
-                    + (p.MinEccentricity is double minEcc ? " with an eccentricity above " + minEcc.ToString("0.###", Inv) : "") + " with a survey telescope in space");
+                lines.Add(Txt.Get("#PERI_mcm_found", System.Math.Min(p.Mapped, p.Count ?? 0).ToString(Inv), (p.Count ?? 0).ToString(Inv)) + (p.RockClass is int mapClass ? " " + Txt.Get("#PERI_mcm_found_class", Periapsis.Sim.SpaceObjects.SpaceObjectRules.Letter(mapClass).ToString()) : "")
+                    + (p.MinInclination is double minInc ? " " + Txt.Get("#PERI_mcm_found_incl", minInc.ToString("0.##", Inv)) : "")
+                    + (p.MinEccentricity is double minEcc ? " " + Txt.Get("#PERI_mcm_found_ecc", minEcc.ToString("0.###", Inv)) : "") + " " + Txt.Get("#PERI_mcm_found_telescope"));
                 break;
             case ParameterKind.MapComets:
-                lines.Add("Found " + System.Math.Min(p.Mapped, p.Count ?? 0).ToString(Inv) + " of " + (p.Count ?? 0).ToString(Inv) + " new comets with a survey telescope in space");
+                lines.Add(Txt.Get("#PERI_mcm_found_comets", System.Math.Min(p.Mapped, p.Count ?? 0).ToString(Inv), (p.Count ?? 0).ToString(Inv)));
                 break;
             case ParameterKind.SampleComet:
-                lines.Add("A sample of a " + (p.CometType ?? "") + " comet, taken by a person and transmitted or recovered");
+                lines.Add(Txt.Get("#PERI_mcm_sample_comet", p.CometType ?? ""));
                 break;
             case ParameterKind.RecoverPart:
                 // Plan 609: where the stranded part lies (the place is fixed when the contract is accepted).
                 lines.Add(p.TestSituation == ContractSituation.Landed && p.Latitude is double strandedLat && p.Longitude is double strandedLon
-                    ? "Left on the ground at (" + strandedLat.ToString("0.000", Inv) + ", " + strandedLon.ToString("0.000", Inv) + ")"
-                    : "Left in orbit");
+                    ? Txt.Get("#PERI_mcm_left_ground", strandedLat.ToString("0.000", Inv), strandedLon.ToString("0.000", Inv))
+                    : Txt.Get("#PERI_mcm_left_orbit"));
                 break;
             case ParameterKind.ReachSituation when p.People.Count > 0:
             case ParameterKind.ReturnPeople:
             {
                 // Plan 900: the people aboard and the place (a visit) or the way home (a return) are conditions of their own.
                 var flown = live is not null && !done && _session.ContractsActive ? live : null;
-                lines.Add("Aboard: " + string.Join(", ", p.People));
+                lines.Add(Txt.Get("#PERI_mcm_aboard_list", string.Join(", ", p.People)));
                 conditions.Add(new MissionControlCondition(lines[^1], done || (flown is not null && p.People.All(name => flown.Crew.Contains(name)))));
                 if (p.Kind == ParameterKind.ReachSituation)
                 {
@@ -439,7 +440,7 @@ public sealed class MissionControlModel
                 }
                 else
                 {
-                    conditions.Add(new MissionControlCondition("Brought home alive (recovered)", done));
+                    conditions.Add(new MissionControlCondition(Txt.Get("#PERI_mcm_home_alive"), done));
                 }
                 break;
             }
@@ -447,7 +448,7 @@ public sealed class MissionControlModel
                 // Plan 486: the situation is a row of its own beside the altitude and speed limits, and each lights up while it holds.
                 var liveTest = live is null || done ? (TestLive?)null : ContractEngine.LiveTest(p, live);
                 if (p.TestSituation is not null)
-                    conditions.Add(new MissionControlCondition("Situation: " + ContractEngine.TestPlaceText(p), done || liveTest is { Situation: true }));
+                    conditions.Add(new MissionControlCondition(Txt.Get("#PERI_mcm_situation", ContractEngine.TestPlaceText(p)), done || liveTest is { Situation: true }));
                 var altitude = Range(p.Constraints, "ALTITUDE");
                 if (altitude is { } a)
                 {
@@ -463,7 +464,7 @@ public sealed class MissionControlModel
                 var density = p.Constraints.FirstOrDefault(c => c.Type == "DENSITY" && c.Test == "GT");
                 if (density?.Number is double dn)
                 {
-                    lines.Add("Air density above " + dn.ToString("0.##", Inv));
+                    lines.Add(Txt.Get("#PERI_mcm_density", dn.ToString("0.##", Inv)));
                     conditions.Add(new MissionControlCondition(lines[^1], done || liveTest is { Density: true }));
                 }
                 // Plan 900: the part has to be aboard the vessel flown, and then activated (by staging, or by hand) inside the limits: the activation is the parameter's own mark and ticks with it.
@@ -471,8 +472,8 @@ public sealed class MissionControlModel
                 {
                     var title = _session.ContractsActive ? Engine.World()?.PartTitle(testedPart) ?? testedPart : testedPart;
                     var held = live is not null && !done && live.Parts.Any(r => ContractPartNames.Same(r.Name, testedPart));
-                    conditions.Add(new MissionControlCondition("Part aboard: " + title, done || held));
-                    conditions.Add(new MissionControlCondition(p.UseStaging ? "Activate it by staging" : "Activate it", done));
+                    conditions.Add(new MissionControlCondition(Txt.Get("#PERI_mcm_part_aboard", title), done || held));
+                    conditions.Add(new MissionControlCondition(Txt.Get(p.UseStaging ? "#PERI_mcm_activate_stage" : "#PERI_mcm_activate"), done));
                 }
                 break;
         }
@@ -490,17 +491,19 @@ public sealed class MissionControlModel
 
     private static string GoalPlaceWords(ContractParameter p)
     {
-        var body = p.Body ?? "its body";
+        var body = p.Body ?? ItsBody;
         return p.Goal switch
         {
-            SituationGoal.Landed => "Landed at " + body,
-            SituationGoal.Splashed => "Splashed down at " + body,
-            SituationGoal.Orbit => "In orbit of " + body,
-            SituationGoal.Space => "In space above " + body,
-            SituationGoal.Flying => "Flying in the air of " + body,
-            _ => "Inside the sphere of influence of " + body,
+            SituationGoal.Landed => Txt.Get("#PERI_mcm_landed_at", body),
+            SituationGoal.Splashed => Txt.Get("#PERI_mcm_splashed_at", body),
+            SituationGoal.Orbit => Txt.Get("#PERI_mcm_in_orbit_of", body),
+            SituationGoal.Space => Txt.Get("#PERI_mcm_in_space_above", body),
+            SituationGoal.Flying => Txt.Get("#PERI_mcm_flying_in", body),
+            _ => Txt.Get("#PERI_mcm_inside_soi", body),
         };
     }
+
+    private static string ItsBody => Txt.Get("#PERI_mcm_its_body");
 
     private static string CapabilityKey(string capability) => capability switch
     {
@@ -512,13 +515,13 @@ public sealed class MissionControlModel
 
     private static string BandWords(ContractParameter p) => p.Band switch
     {
-        WaypointBand.Ground => "On the ground",
-        WaypointBand.Low => "Off the ground, below " + Metres(p.BandThreshold ?? 0.0) + " m" + AboveSeaLevel,
-        _ => "Above " + Metres(p.BandThreshold ?? 0.0) + " m" + AboveSeaLevel,
+        WaypointBand.Ground => Txt.Get("#PERI_mcm_band_ground"),
+        WaypointBand.Low => Txt.Get("#PERI_mcm_band_low", Metres(p.BandThreshold ?? 0.0)) + AboveSeaLevel,
+        _ => Txt.Get("#PERI_mcm_band_above", Metres(p.BandThreshold ?? 0.0)) + AboveSeaLevel,
     };
 
     /// <summary>Plan 900: every contract altitude is measured from sea level (the body's datum), never as radar height; a row that states one says so.</summary>
-    public const string AboveSeaLevel = " above sea level";
+    public static string AboveSeaLevel => " " + Txt.Get("#PERI_mcm_asl");
 
     private string? Range(IReadOnlyList<ParamConstraint> constraints, string family)
     {
@@ -527,12 +530,13 @@ public sealed class MissionControlModel
             return null;
         var low = relevant.Where(c => c.Test == "GT").Select(c => c.Number!.Value).DefaultIfEmpty(double.NaN).Max();
         var high = relevant.Where(c => c.Test == "LT").Select(c => c.Number!.Value).DefaultIfEmpty(double.NaN).Min();
-        var unit = family == "ALTITUDE" ? "m" : "m/s";
-        var name = family == "ALTITUDE" ? "Altitude" : "Speed";
+        var altitude = family == "ALTITUDE";
         var reference = family == "ALTITUDE" ? AboveSeaLevel : ""; // plan 900
         if (!double.IsNaN(low) && !double.IsNaN(high))
             return Texts.Render(family == "ALTITUDE" ? ContractTextKeys.AltitudeRange : ContractTextKeys.SpeedRange, new[] { Metres(low), Metres(high) }).Trim() + reference;
-        return !double.IsNaN(low) ? name + " above " + Metres(low) + " " + unit + reference : name + " below " + Metres(high) + " " + unit + reference;
+        return !double.IsNaN(low)
+            ? Txt.Get(altitude ? "#PERI_mcm_alt_above" : "#PERI_mcm_speed_above", Metres(low)) + reference
+            : Txt.Get(altitude ? "#PERI_mcm_alt_below" : "#PERI_mcm_speed_below", Metres(high)) + reference;
     }
 
     // ---- detail -------------------------------------------------------------------------------------------------------------------------
@@ -564,11 +568,11 @@ public sealed class MissionControlModel
         if (c.State == ContractState.Offered && c.ExpireUt is double e)
             deadlines.Add(Texts.Render(ContractTextKeys.ExpiresLabel) + ": " + Now(e) + " (" + Span(e - ut) + ")");
         if (c.State is ContractState.Offered && c.DeadlineSeconds is double span)
-            deadlines.Add(Texts.Render(ContractTextKeys.DeadlineLabel) + ": " + Span(span) + " after accepting");
+            deadlines.Add(Texts.Render(ContractTextKeys.DeadlineLabel) + ": " + Txt.Get("#PERI_mcm_after_accept", Span(span)));
         if (c.State == ContractState.Active && c.DeadlineUt is double d)
-            deadlines.Add(Texts.Render(ContractTextKeys.DeadlineLabel) + ": " + Now(d) + " (" + (d - ut <= 0 ? "overdue" : Span(d - ut)) + ")");
+            deadlines.Add(Texts.Render(ContractTextKeys.DeadlineLabel) + ": " + Now(d) + " (" + (d - ut <= 0 ? Txt.Get("#PERI_mcm_overdue") : Span(d - ut)) + ")");
         if (c.AcceptedUt is double accepted && !c.IsMilestone)
-            deadlines.Add("Accepted: " + Now(accepted));
+            deadlines.Add(Txt.Get("#PERI_mcm_accepted", Now(accepted)));
         if (c.FinishedUt is double finished)
             deadlines.Add(StateWord(c.State) + ": " + Now(finished));
 
@@ -607,10 +611,16 @@ public sealed class MissionControlModel
     {
         var parts = new List<string>();
         if (penalty.Funds < -1e-9)
-            parts.Add(System.Math.Abs(penalty.Funds).ToString("N0", Inv) + " funds");
+            parts.Add(Txt.Get("#PERI_mc_x_funds", System.Math.Abs(penalty.Funds).ToString("N0", Inv)));
         if (penalty.Reputation < -1e-9)
-            parts.Add(System.Math.Abs(penalty.Reputation).ToString("0.##", Inv) + " reputation");
-        return parts.Count == 0 ? verb + " costs nothing." : verb + " costs " + string.Join(" and ", parts) + ".";
+            parts.Add(Txt.Get("#PERI_mc_x_reputation", System.Math.Abs(penalty.Reputation).ToString("0.##", Inv)));
+        var cost = parts.Count == 0 ? null : parts.Count == 1 ? parts[0] : Txt.Get("#PERI_mcm_and", parts[0], parts[1]);
+        return verb switch
+        {
+            "Declining" => cost is null ? Txt.Get("#PERI_mcm_pen_decline_none") : Txt.Get("#PERI_mcm_pen_decline", cost),
+            "Cancelling" => cost is null ? Txt.Get("#PERI_mcm_pen_cancel_none") : Txt.Get("#PERI_mcm_pen_cancel", cost),
+            _ => cost is null ? verb + " costs nothing." : verb + " costs " + cost + ".",
+        };
     }
 
     // ---- what the buttons do ------------------------------------------------------------------------------------------------------------
@@ -618,9 +628,9 @@ public sealed class MissionControlModel
     /// <summary>Accepts an offer; the result line is the install's acceptance text on success, else the refusal.</summary>
     public string Accept(int id) => _session.AcceptContract(id) ?? Texts.Render(ContractTextKeys.AcceptedToast);
 
-    public string Decline(int id) => _session.DeclineContract(id) ?? "Declined.";
+    public string Decline(int id) => _session.DeclineContract(id) ?? Txt.Get("#PERI_mcm_declined");
 
-    public string Cancel(int id) => _session.CancelContract(id) ?? "Cancelled.";
+    public string Cancel(int id) => _session.CancelContract(id) ?? Txt.Get("#PERI_mcm_cancelled");
 
     // ---- the in-flight tracker ----------------------------------------------------------------------------------------------------------
 

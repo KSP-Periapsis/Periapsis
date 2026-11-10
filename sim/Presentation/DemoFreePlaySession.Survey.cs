@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Linq;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Bodies;
@@ -118,7 +119,7 @@ public sealed partial class DemoFreePlaySession
             if (!string.IsNullOrWhiteSpace(text) && text.Contains("<<1>>", StringComparison.Ordinal))
                 return text.Replace("<<1>>", min, StringComparison.Ordinal).Replace("<<2>>", max, StringComparison.Ordinal);
         }
-        return "You must be in a stable polar orbit between " + min + "km and " + max + "km to perform an orbital survey.";
+        return Txt.Get("#PERI_svy_band", min, max);
     }
 
     /// <summary>
@@ -128,24 +129,24 @@ public sealed partial class DemoFreePlaySession
     public string? PerformSurvey(int vesselIndex, string partInstanceId)
     {
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
-            return "invalid vessel";
+            return Txt.Get("#PERI_sc_invalid_vessel");
         var entry = World.Vessels[vesselIndex];
         if (!TryFindPart(entry, partInstanceId, out var part) || !IsSurveyPart(part.PartName))
-            return "not a survey scanner";
+            return Txt.Get("#PERI_svy_not_scanner");
         var body = FindBody(World, entry.Vessel.DominantBodyId);
         if (body.Name is not { Length: > 0 } bodyName)
-            return "no body";
+            return Txt.Get("#PERI_sc_no_body");
         if (ResourceAbundance is not { } table)
-            return "no resource data";
+            return Txt.Get("#PERI_svy_no_data");
         if (IsVesselLanded(vesselIndex))
-            return "a survey needs a vessel in orbit";
+            return Txt.Get("#PERI_svy_need_orbit");
         var resources = table.ResourceNames
             .Where(r => table.TryGetDistribution(r, bodyName, out var d) && !d.IsNone && ResourceAbundanceField.IsPresent(ResourceSeed, bodyName, r, d))
             .ToList();
         if (resources.Count == 0)
-            return "nothing to find on " + bodyName;
+            return Txt.Get("#PERI_svy_nothing_on", bodyName);
         if (resources.All(r => IsSurveyed(bodyName, r)))
-            return bodyName + " is already surveyed";
+            return Txt.Get("#PERI_svy_already", bodyName);
 
         var (min, max) = SurveyBand(body);
         var radius = body.EquatorialRadius ?? 0.0;
@@ -163,8 +164,7 @@ public sealed partial class DemoFreePlaySession
 
         foreach (var r in resources)
             MarkSurveyed(bodyName, r);
-        PostMessage(MessageCategory.Vessel, MessageSeverity.Good, PartTitleOf(part.PartName!), "Orbital survey of " + bodyName + " complete: "
-            + string.Join(", ", resources) + " abundance is now shown in the map view.");
+        PostMessage(MessageCategory.Vessel, MessageSeverity.Good, PartTitleOf(part.PartName!), Txt.Get("#PERI_svy_done", bodyName, string.Join(", ", resources)));
         return null;
     }
 
@@ -190,7 +190,7 @@ public sealed partial class DemoFreePlaySession
             || !ScannersByPartName.TryGetValue(part.PartName, out var scanners))
             return lines;
         var body = FindBody(World, entry.Vessel.DominantBodyId);
-        var bodyName = body.Name ?? "this body";
+        var bodyName = body.Name ?? Txt.Get("#PERI_svy_this_body");
         var landed = IsVesselLanded(vesselIndex);
         var percent = (Func<double, string>)(f => (f * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + "%");
 
@@ -198,33 +198,32 @@ public sealed partial class DemoFreePlaySession
         {
             var (min, max) = SurveyBand(body);
             var surveyed = ResourceAbundance is { } t && t.ResourceNames.Any(r => IsSurveyed(bodyName, r));
-            lines.Add(new ScannerLine("Survey", surveyed
-                ? bodyName + ": surveyed"
-                : bodyName + ": not surveyed, polar orbit " + (min / 1000.0).ToString("0.##", CultureInfo.InvariantCulture) + " to "
-                    + (max / 1000.0).ToString("0.##", CultureInfo.InvariantCulture) + " km"));
+            lines.Add(new ScannerLine(Txt.Get("#PERI_svy_l_survey"), surveyed
+                ? Txt.Get("#PERI_svy_surveyed", bodyName)
+                : Txt.Get("#PERI_svy_not_surveyed", bodyName, (min / 1000.0).ToString("0.##", CultureInfo.InvariantCulture), (max / 1000.0).ToString("0.##", CultureInfo.InvariantCulture))));
         }
         foreach (var scanner in scanners.Scanners)
         {
             if (!scanner.ReadsFromOrbit)
             {
-                lines.Add(new ScannerLine("Surface scan", landed
-                    ? scanner.ResourceName + " " + percent(AbundanceAt(entry, scanner.ResourceName)) + " here"
-                    : "land to read the ground"));
+                lines.Add(new ScannerLine(Txt.Get("#PERI_svy_l_surface"), landed
+                    ? Txt.Get("#PERI_svy_here", scanner.ResourceName, percent(AbundanceAt(entry, scanner.ResourceName)))
+                    : Txt.Get("#PERI_svy_land")));
                 continue;
             }
             if (!IsSurveyed(bodyName, scanner.ResourceName))
             {
-                lines.Add(new ScannerLine("Scanner", "needs an orbital survey of " + bodyName));
+                lines.Add(new ScannerLine(Txt.Get("#PERI_svy_l_scanner"), Txt.Get("#PERI_svy_needs", bodyName)));
                 continue;
             }
             var radius = body.EquatorialRadius ?? 0.0;
             var altitude = PositionOf(vesselIndex, body) is { } p ? p.Position.Magnitude - radius : double.NaN;
             if (double.IsNaN(altitude))
-                lines.Add(new ScannerLine("Scanner", "no position"));
+                lines.Add(new ScannerLine(Txt.Get("#PERI_svy_l_scanner"), Txt.Get("#PERI_svy_no_pos")));
             else if (!landed && altitude > scanner.MaxAbundanceAltitude)
-                lines.Add(new ScannerLine("Scanner", "too high: reads below " + (scanner.MaxAbundanceAltitude / 1000.0).ToString("0.##", CultureInfo.InvariantCulture) + " km"));
+                lines.Add(new ScannerLine(Txt.Get("#PERI_svy_l_scanner"), Txt.Get("#PERI_svy_too_high", (scanner.MaxAbundanceAltitude / 1000.0).ToString("0.##", CultureInfo.InvariantCulture))));
             else
-                lines.Add(new ScannerLine("Scanner", scanner.ResourceName + " " + percent(AbundanceAtDirection(body, scanner.ResourceName, NadirDirection(vesselIndex, entry, body))) + " below"));
+                lines.Add(new ScannerLine(Txt.Get("#PERI_svy_l_scanner"), Txt.Get("#PERI_svy_below", scanner.ResourceName, percent(AbundanceAtDirection(body, scanner.ResourceName, NadirDirection(vesselIndex, entry, body))))));
         }
         return lines;
     }

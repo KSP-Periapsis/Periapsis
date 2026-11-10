@@ -85,9 +85,9 @@ public static class AlarmEvents
     /// <summary>The words of an SOI alarm's title: "Vessel enters Mun's sphere of influence" or "leaves Kerbin's".</summary>
     public static string SoiTitle(string? vessel, SoiCrossing crossing, Func<int, string> bodyName)
     {
-        var who = string.IsNullOrWhiteSpace(vessel) ? "Vessel" : vessel!;
+        var who = string.IsNullOrWhiteSpace(vessel) ? Periapsis.Data.Localization.OwnText.Get("#PERI_al_vessel") : vessel!;
         return crossing.Entering
-            ? who + " enters the sphere of influence of " + bodyName(crossing.ToBodyId)
-            : who + " leaves the sphere of influence of " + bodyName(crossing.FromBodyId);
+            ? Periapsis.Data.Localization.OwnText.Get("#PERI_al_soi_enter", who, bodyName(crossing.ToBodyId))
+            : Periapsis.Data.Localization.OwnText.Get("#PERI_al_soi_leave", who, bodyName(crossing.FromBodyId));
     }
 }

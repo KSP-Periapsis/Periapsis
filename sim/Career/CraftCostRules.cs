@@ -67,7 +67,7 @@ public sealed record CraftCost(double Dry, double Resources, double ClampValue, 
     public string Text()
     {
         var inv = System.Globalization.CultureInfo.InvariantCulture;
-        return Resources > 0.5 ? Total.ToString("N0", inv) + " (dry " + Dry.ToString("N0", inv) + ")" : Total.ToString("N0", inv);
+        return Resources > 0.5 ? Periapsis.Data.Localization.OwnText.Get("#PERI_cc_dry", Total.ToString("N0", inv), Dry.ToString("N0", inv)) : Total.ToString("N0", inv);
     }
 }
 

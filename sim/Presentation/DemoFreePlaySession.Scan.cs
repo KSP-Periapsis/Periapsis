@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Txt = Periapsis.Data.Localization.OwnText;
 using System.Runtime.CompilerServices;
 using Periapsis.Data.Parts.Modules;
 using Periapsis.Sim.Bodies;
@@ -219,10 +220,10 @@ public sealed partial class DemoFreePlaySession
     public string? CollectScanScience(int vesselIndex, string partInstanceId)
     {
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
-            return "invalid vessel";
+            return Txt.Get("#PERI_sc_invalid_vessel");
         var entry = World.Vessels[vesselIndex];
         if (entry.AssemblyParts is null || !TryFindPart(entry, partInstanceId, out var part) || part.PartName is not { } name || _partCatalogueByName is null || !_partCatalogueByName.TryGetValue(name, out var def))
-            return "no such part";
+            return Txt.Get("#PERI_sc_no_part");
         string? experimentId = null;
         var bits = 0;
         ScanScienceModuleDefinition? scanScience = null;
@@ -239,23 +240,23 @@ public sealed partial class DemoFreePlaySession
             }
         }
         if (experimentId is null || bits == 0 || scanScience is null)
-            return "no scan experiment";
+            return Txt.Get("#PERI_sc_scan_no_exp");
         if (ScienceExperiments?.Find(experimentId) is not { } experiment)
-            return "unknown experiment";
+            return Txt.Get("#PERI_sc_unknown_exp");
         if (!TryScanBody(vesselIndex, entry, out var body, out _, out _) || body.Name is not { Length: > 0 } bodyName)
-            return "no body";
+            return Txt.Get("#PERI_sc_no_body");
         var fraction = scanScience.ScienceFraction(ScanMaps.Percent(bodyName, bits));
         if (fraction <= 0.0)
-            return "coverage of " + bodyName + " is below 30%";
+            return Txt.Get("#PERI_sc_scan_cov_low", bodyName);
         var situation = vesselIndex == PrimaryVesselIndex && CurrentScienceSituation() is { } s ? s : ScienceSituation.InSpaceHigh;
         var subject = ScienceSubjects.Build(experiment, bodyName, situation, null);
         if (HeldSubject(vesselIndex, subject.Id) is not null)
-            return "you already hold this result";
+            return Txt.Get("#PERI_sc_have_result");
         var data = new ScienceData(subject.Id, experiment.Id, experiment.Title, fraction * experiment.ScienceCap * experiment.DataScale, 0.0, 1.0,
             ScienceResultText.Pick(experiment, subject) ?? "", bodyName, situation);
         AddToContainer(vesselIndex, partInstanceId, data);
-        PostMessage(MessageCategory.Science, MessageSeverity.Good, experiment.Title + " recorded",
-            bodyName + ", " + (fraction * 100.0).ToString("0", CultureInfo.InvariantCulture) + "% of the cap. Review data to keep it.", toast: true);
+        PostMessage(MessageCategory.Science, MessageSeverity.Good, Txt.Get("#PERI_sc_scan_recorded", experiment.Title),
+            Txt.Get("#PERI_sc_scan_recorded_body", bodyName, (fraction * 100.0).ToString("0", CultureInfo.InvariantCulture)), toast: true);
         return null;
     }
 }

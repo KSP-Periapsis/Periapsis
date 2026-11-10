@@ -12,11 +12,11 @@ public static class AlarmTexts
 
     /// <summary>"Event in 1m 00s (Year 1, Day 3 ...)": the line of a message for an alarm that fires ahead of its event.</summary>
     public static string EventIn(double offsetSeconds, string dateText) =>
-        "Event in " + HudText.FormatSpan(offsetSeconds) + ", " + dateText;
+        Periapsis.Data.Localization.OwnText.Get("#PERI_al_event_in", HudText.FormatSpan(offsetSeconds), dateText);
 
     /// <summary>The description a manoeuvre alarm carries: the node's delta-v parts.</summary>
     public static string ManeuverDescription(double prograde, double normal, double radial) =>
-        string.Format(Inv, "Manoeuvre alarm. Delta-v: prograde {0:F1} m/s, normal {1:F1} m/s, radial {2:F1} m/s.", prograde, normal, radial);
+        Periapsis.Data.Localization.OwnText.Get("#PERI_al_dv_desc", prograde.ToString("F1", Inv), normal.ToString("F1", Inv), radial.ToString("F1", Inv));
 
     /// <summary>
     /// The seconds a typed time stands for: a plain number is seconds; <c>5m</c>, <c>1h 30m</c>, <c>2d</c>, <c>90s</c> and sums of those (d = 86400 s, h = 3600 s, m = 60 s) are read too.
@@ -78,5 +78,5 @@ public static class AlarmTexts
 
     /// <summary>The countdown of an alarm: "in 4m 05s", "now" when its time has come, or "fired" once it has.</summary>
     public static string Countdown(Alarm alarm, double now) =>
-        alarm.Triggered ? "fired" : alarm.Ut <= now ? "now" : "in " + HudText.FormatSpan(alarm.Ut - now);
+        alarm.Triggered ? Periapsis.Data.Localization.OwnText.Get("#PERI_al_cd_fired") : alarm.Ut <= now ? Periapsis.Data.Localization.OwnText.Get("#PERI_al_cd_now") : Periapsis.Data.Localization.OwnText.Get("#PERI_al_cd_in", HudText.FormatSpan(alarm.Ut - now));
 }

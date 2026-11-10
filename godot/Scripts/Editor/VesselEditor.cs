@@ -342,7 +342,7 @@ public sealed partial class VesselEditor : Node
     {
         if (FundsSession?.Invoke() is not { FundsActive: true } s)
             return null;
-        var line = "Cost " + CraftCostRules.OfPart(part, null, null, s.ResourceUnitCosts).Text();
+        var line = Txt.Get("#PERI_pi_cost") + " " + CraftCostRules.OfPart(part, null, null, s.ResourceUnitCosts).Text();
         // Plan 1496: the entry cost only matters while the part is locked in R&D; once unlocked the tooltip does not list it.
         if (part.EntryCost is { } entry and > 0 && Availability?.Invoke() is { Gated: true } availability && !availability.IsUnlocked(part))
         {
@@ -360,7 +360,7 @@ public sealed partial class VesselEditor : Node
     {
         if (FundsSession?.Invoke() is not { FundsActive: true } s || !_draft.TryGetEntry(entryId, out var entry) || LookupPart(entry.PartName) is not { } part)
             return null;
-        return "Cost " + CraftCostRules.Compute(new[] { CraftCostRules.CostedPartOf(entry, part, LookupPart) }, LookupPart, s.ResourceUnitCosts).Text();
+        return Txt.Get("#PERI_pi_cost") + " " + CraftCostRules.Compute(new[] { CraftCostRules.CostedPartOf(entry, part, LookupPart) }, LookupPart, s.ResourceUnitCosts).Text();
     }
 
     /// <summary>The install's physics configuration (its lift curves), for the centre-of-lift marker; null until the session has loaded it.</summary>

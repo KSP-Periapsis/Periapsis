@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Science;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Crew;
 using Periapsis.Sim.Messages;
 using Periapsis.Sim.Science;
@@ -37,7 +38,7 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The stored science a lab sends: whole points only (<c>[P]</c>, wiki), as one datum.</summary>
     private static ScienceData? LabScienceAsData(PartScienceState state) =>
         state.Lab is { } l && ScienceLabRules.TransmittableScience(l.StoredScience) is var whole and >= LabTransmitMinScience - 1e-9
-            ? new ScienceData("lab-science", "lab", "Lab science", whole, 1.0, 1.0, "", "", ScienceSituation.InSpaceLow)
+            ? new ScienceData("lab-science", "lab", Txt.Get("#PERI_sc_lab_science"), whole, 1.0, 1.0, "", "", ScienceSituation.InSpaceLow)
             : null;
 
     // ---- level up crew -----------------------------------------------------------------------------------------------------------------
@@ -46,14 +47,14 @@ public sealed partial class DemoFreePlaySession
     public string? LevelUpCrewRefusal(int vesselIndex, string partId)
     {
         if (vesselIndex != PrimaryVesselIndex || !TryFindPart(World.Vessels[vesselIndex], partId, out var part) || !TryLabOf(part.PartName, out _, out _))
-            return "no lab";
+            return Txt.Get("#PERI_sc_no_lab");
         var entry = World.Vessels[vesselIndex];
         if (entry.Crew is not { Count: > 0 } aboard || !aboard.Values.SelectMany(n => n).Any())
-            return "no crew aboard";
+            return Txt.Get("#PERI_sc_lab_no_crew");
         if (!aboard.Keys.Any(id => ScientistLevelsIn(entry, id).Count > 0))
-            return "needs a scientist aboard";
+            return Txt.Get("#PERI_sc_lab_need_sci_aboard");
         if (!IsConnectedHome(vesselIndex))
-            return "no connection home";
+            return Txt.Get("#PERI_sc_lab_no_conn");
         return null;
     }
 
@@ -68,10 +69,10 @@ public sealed partial class DemoFreePlaySession
             var levelBefore = Roster.Find(person) is { } m ? ExperienceOf(m, includeCurrentFlight: false).Level : 0;
             World.Roster.Update(person, m => CrewFlightLog.Commit(m));
             if (Roster.Find(person) is { } after && CrewExperienceEnabled && ExperienceOf(after, includeCurrentFlight: false).Level > levelBefore)
-                PostMessage(MessageCategory.Crew, MessageSeverity.Good, person + " reached level " + ExperienceOf(after, includeCurrentFlight: false).Level.ToString(CultureInfo.InvariantCulture),
-                    person + " is now " + LevelText(after) + ".");
+                PostMessage(MessageCategory.Crew, MessageSeverity.Good, Txt.Get("#PERI_msg_level_reached", person, ExperienceOf(after, includeCurrentFlight: false).Level.ToString(CultureInfo.InvariantCulture)),
+                    Txt.Get("#PERI_msg_level_reached_text", person, LevelText(after)));
         }
-        PostMessage(MessageCategory.Science, MessageSeverity.Info, "Crew levelled up", "The crew's experience is counted");
+        PostMessage(MessageCategory.Science, MessageSeverity.Info, Txt.Get("#PERI_sc_lab_levelled"), Txt.Get("#PERI_sc_lab_levelled_body"));
         return null;
     }
 
@@ -98,13 +99,13 @@ public sealed partial class DemoFreePlaySession
     public string? LabCleanRefusal(int vesselIndex, string partId)
     {
         if (vesselIndex != PrimaryVesselIndex || !TryFindPart(World.Vessels[vesselIndex], partId, out var part) || !TryLabOf(part.PartName, out var lab, out _))
-            return "no lab";
+            return Txt.Get("#PERI_sc_no_lab");
         var crew = World.Vessels[vesselIndex].Crew is { } c && c.TryGetValue(partId, out var names) ? names.Count : 0;
         if (crew < lab.CrewsRequired)
-            return "needs " + lab.CrewsRequired.ToString(CultureInfo.InvariantCulture) + " crew in the lab";
+            return Txt.Get("#PERI_sc_lab_need_crew", lab.CrewsRequired.ToString(CultureInfo.InvariantCulture));
         if (!lab.CanResetConnectedModules)
-            return "this lab cannot clean experiments";
-        return CleanableExperiments(vesselIndex).Any() ? null : "no experiment to clean";
+            return Txt.Get("#PERI_sc_lab_cannot_clean");
+        return CleanableExperiments(vesselIndex).Any() ? null : Txt.Get("#PERI_sc_lab_no_clean");
     }
 
     /// <summary>Resets every experiment aboard that can be reset (the lab's "Clean experiments", plan 788): results are thrown away, one-shot experiments are ready again. Null, or why not.</summary>
@@ -121,8 +122,8 @@ public sealed partial class DemoFreePlaySession
                 PlayExperimentAnimation(vesselIndex, id, p.PartName, open: false);
             n++;
         }
-        PostMessage(MessageCategory.Science, MessageSeverity.Info, "Experiments cleaned",
-            n.ToString(CultureInfo.InvariantCulture) + (n == 1 ? " experiment" : " experiments") + " ready to run again");
+        PostMessage(MessageCategory.Science, MessageSeverity.Info, Txt.Get("#PERI_sc_lab_cleaned_title"),
+            Txt.Get(n == 1 ? "#PERI_sc_lab_cleaned_one" : "#PERI_sc_lab_cleaned_n", n.ToString(CultureInfo.InvariantCulture)));
         return null;
     }
 
@@ -168,7 +169,7 @@ public sealed partial class DemoFreePlaySession
     {
         var request = _cleanConfirm;
         _cleanConfirm = null;
-        return request is null ? "nothing to confirm" : CleanExperiments(request.VesselIndex, request.LabPartId);
+        return request is null ? Txt.Get("#PERI_sc_lab_nothing_confirm") : CleanExperiments(request.VesselIndex, request.LabPartId);
     }
 
     /// <summary>The player said Cancel: nothing is cleaned.</summary>
@@ -202,13 +203,13 @@ public sealed partial class DemoFreePlaySession
     public string? LabCollectAllRefusal(int vesselIndex, string labId)
     {
         if (vesselIndex != PrimaryVesselIndex || PrimaryKind != Periapsis.Sim.World.VesselKind.Craft || !TryFindPart(World.Vessels[vesselIndex], labId, out var part) || !TryLabOf(part.PartName, out var lab, out _))
-            return "no lab";
+            return Txt.Get("#PERI_sc_no_lab");
         var crew = World.Vessels[vesselIndex].Crew is { } c && c.TryGetValue(labId, out var names) ? names.Count : 0;
         if (crew < lab.CrewsRequired)
-            return "needs " + lab.CrewsRequired.ToString(CultureInfo.InvariantCulture) + " crew in the lab";
+            return Txt.Get("#PERI_sc_lab_need_crew", lab.CrewsRequired.ToString(CultureInfo.InvariantCulture));
         var all = LabCollectCandidates(vesselIndex);
         if (all.Count == 0)
-            return "no science elsewhere on the craft";
+            return Txt.Get("#PERI_sc_lab_no_elsewhere");
         string? firstWhy = null;
         foreach (var x in all)
         {
@@ -217,7 +218,7 @@ public sealed partial class DemoFreePlaySession
                 return null;
             firstWhy ??= t?.Why;
         }
-        return firstWhy ?? "the lab takes none of it";
+        return firstWhy ?? Txt.Get("#PERI_sc_lab_takes_none");
     }
 
     /// <summary>Plan 1290 ("Collect all" on a lab): files every result aboard into this lab by the per-result Lab rules, then says what went and what stayed. Null, or why not.</summary>
@@ -235,10 +236,10 @@ public sealed partial class DemoFreePlaySession
                 taken++;
         }
         var skipped = reasons.Values.Sum();
-        var detail = taken.ToString(CultureInfo.InvariantCulture) + (taken == 1 ? " result" : " results") + " taken into the lab";
+        var detail = Txt.Get(taken == 1 ? "#PERI_sc_lab_taken_one" : "#PERI_sc_lab_taken_n", taken.ToString(CultureInfo.InvariantCulture));
         if (skipped > 0)
-            detail += "; " + skipped.ToString(CultureInfo.InvariantCulture) + " skipped (" + string.Join(", ", reasons.Select(r => r.Key + (r.Value > 1 ? " x" + r.Value.ToString(CultureInfo.InvariantCulture) : ""))) + ")";
-        PostMessage(MessageCategory.Science, taken > 0 ? MessageSeverity.Good : MessageSeverity.Warning, "Lab: collect all", detail, toast: true);
+            detail += "; " + Txt.Get("#PERI_sc_lab_skipped", skipped.ToString(CultureInfo.InvariantCulture), string.Join(", ", reasons.Select(r => r.Key + (r.Value > 1 ? " x" + r.Value.ToString(CultureInfo.InvariantCulture) : ""))));
+        PostMessage(MessageCategory.Science, taken > 0 ? MessageSeverity.Good : MessageSeverity.Warning, Txt.Get("#PERI_sc_lab_collect_title"), detail, toast: true);
         return null;
     }
 
@@ -248,12 +249,12 @@ public sealed partial class DemoFreePlaySession
     public string? LabTransmitRefusal(int vesselIndex, string partId)
     {
         if (vesselIndex != PrimaryVesselIndex || !TryFindPart(World.Vessels[vesselIndex], partId, out var part) || !TryLabOf(part.PartName, out _, out _))
-            return "no lab";
+            return Txt.Get("#PERI_sc_no_lab");
         var state = ScienceStateOf(vesselIndex, partId);
         if (state.Lab?.Running ?? false)
-            return "stop the research first";
+            return Txt.Get("#PERI_sc_lab_stop_first");
         if (LabScienceAsData(state) is not { } data || data.Amount < LabTransmitMinScience - 1e-9)
-            return "not enough science stored";
+            return Txt.Get("#PERI_sc_lab_not_enough");
         return TransmitRefusal(vesselIndex, data);
     }
 
@@ -281,8 +282,8 @@ public sealed partial class DemoFreePlaySession
         var left = System.Math.Max(0.0, (state.Lab?.StoredScience ?? 0.0) - data.Amount);
         SetScienceState(vesselIndex, job.SourcePartId, state.WithLab((state.Lab ?? new LabState(false, 0.0, 0.0)) with { StoredScience = left, Running = false }));
         RaiseLabScienceBanked(job.VesselName, job.SourcePartId, data.Amount);
-        PostMessage(MessageCategory.Science, MessageSeverity.Good, "Transmitted lab science",
-            data.Amount.ToString("0.#", CultureInfo.InvariantCulture) + " science sent");
+        PostMessage(MessageCategory.Science, MessageSeverity.Good, Txt.Get("#PERI_sc_lab_sent_title"),
+            Txt.Get("#PERI_sc_lab_sent_body", data.Amount.ToString("0.#", CultureInfo.InvariantCulture)));
     }
 
     private void CancelLabTransmission(int vesselIndex, ScienceTransmitJob job, ScienceData data, double fraction, string reason)
@@ -294,7 +295,7 @@ public sealed partial class DemoFreePlaySession
             SetScienceState(vesselIndex, job.SourcePartId, state.WithLab((state.Lab ?? new LabState(false, 0.0, 0.0)) with { StoredScience = System.Math.Max(0.0, (state.Lab?.StoredScience ?? 0.0) - sent) }));
             RaiseLabScienceBanked(job.VesselName, job.SourcePartId, sent);
         }
-        PostMessage(MessageCategory.Science, MessageSeverity.Warning, "Transmission cancelled: lab science",
-            reason + "; the rest of the science stays in the lab");
+        PostMessage(MessageCategory.Science, MessageSeverity.Warning, Txt.Get("#PERI_sc_lab_cancel_title"),
+            Txt.Get("#PERI_sc_lab_cancel_body", reason));
     }
 }

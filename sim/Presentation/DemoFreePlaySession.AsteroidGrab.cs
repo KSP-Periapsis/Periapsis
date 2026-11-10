@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Craft;
@@ -166,9 +167,9 @@ public sealed partial class DemoFreePlaySession
     public string? TryGrabAsteroid(int rockIndex, string clawId)
     {
         if (rockIndex <= PrimaryVesselIndex || rockIndex >= World.Vessels.Count || World.Vessels[rockIndex].SpaceObject is not { } rock)
-            return "not an asteroid";
+            return Txt.Get("#PERI_ag_not_asteroid");
         if (!IsGrappleUnit(PrimaryVesselIndex, clawId))
-            return "not a grabbing unit";
+            return Txt.Get("#PERI_ag_not_grabber");
         var original = World.Vessels[rockIndex];
 
         World.SetAttitude(PrimaryVesselIndex, EffectiveAttitude);
@@ -190,8 +191,8 @@ public sealed partial class DemoFreePlaySession
         if (!result.Success)
         {
             World.ReplaceEntry(rockIndex, original);
-            LastGrappleEvent = "could not grab: " + result.Reason;
-            return result.Reason ?? "could not grab";
+            LastGrappleEvent = Txt.Get("#PERI_ag_could_not_why", result.Reason ?? "");
+            return result.Reason ?? Txt.Get("#PERI_ag_could_not");
         }
 
         if (TargetVesselIndex is int t)
@@ -209,7 +210,7 @@ public sealed partial class DemoFreePlaySession
         _separating.Clear();
         _primaryInventoryMerged = true;
         GrappleLatchCount++;
-        LastGrappleEvent = rock.IsComet ? "grabbed a comet" : "grabbed an asteroid";
+        LastGrappleEvent = Txt.Get(rock.IsComet ? "#PERI_ag_grabbed_comet" : "#PERI_ag_grabbed_asteroid");
         SyncPhysicsAfterDock();
         WakeSpaceObjects();
         return null;
@@ -227,7 +228,7 @@ public sealed partial class DemoFreePlaySession
                 continue;
             var released = HeldAsteroid.ToAsteroid(held, piece.Vessel.Elements);
             World.ReplaceEntry(i, AsteroidEntry(released, piece.Vessel.UniversalTime));
-            LastGrappleEvent = held.IsComet ? "released a comet" : "released an asteroid";
+            LastGrappleEvent = Txt.Get(held.IsComet ? "#PERI_ag_released_comet" : "#PERI_ag_released_asteroid");
             // (a release's own event text may overwrite this one)
             WakeSpaceObjects();
         }
@@ -280,10 +281,10 @@ public sealed partial class DemoFreePlaySession
     public string? SetAsteroidDrill(int vesselIndex, string partInstanceId, bool on)
     {
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
-            return "invalid vessel";
+            return Txt.Get("#PERI_sc_invalid_vessel");
         var entry = World.Vessels[vesselIndex];
         if (!TryFindPart(entry, partInstanceId, out var part) || !IsAsteroidDrillPart(part.PartName))
-            return "not an asteroid drill";
+            return Txt.Get("#PERI_ag_not_drill");
         SetSwitchKey(vesselIndex, ConverterKey.AsteroidDrill(partInstanceId), on);
         return null;
     }
@@ -441,13 +442,13 @@ public sealed partial class DemoFreePlaySession
     {
         _cometPressureSeconds.Remove(rockPartId);
         if (World.Vessels.Count <= PrimaryVesselIndex || World.Vessels[PrimaryVesselIndex].AssemblyParts is not { } parts)
-            return "no craft";
+            return Txt.Get("#PERI_ag_no_craft");
         CraftAssemblyPart? found = null;
         foreach (var p in parts)
             if (p.PartInstanceId == rockPartId)
                 found = p;
         if (found is not { } rockPart || !HeldAsteroid.TryRead(rockPart, out var rock) || !rock.IsComet || rockPart.ParentInstanceId is not { } clawId)
-            return "not a held comet";
+            return Txt.Get("#PERI_ag_not_held_comet");
         var firstNew = World.Vessels.Count;
         var error = ExecuteAction(PrimaryVesselIndex, clawId, ActionGrappleRelease);
         if (error is not null)
@@ -457,7 +458,7 @@ public sealed partial class DemoFreePlaySession
             if (World.Vessels[i].SpaceObject is { IsComet: true } c && c.Pid == rock.Pid)
                 index = i;
         if (index < 0)
-            return "the comet did not leave the craft";
+            return Txt.Get("#PERI_ag_comet_stayed");
         var entry = World.Vessels[index];
         var parent = (AsteroidState)entry.SpaceObject!;
         var body = FindBody(World, entry.Vessel.DominantBodyId);
@@ -467,8 +468,8 @@ public sealed partial class DemoFreePlaySession
         for (var i = 1; i < pieces.Count; i++)
             World.AddVessel(AsteroidEntry(pieces[i], entry.Vessel.UniversalTime));
         CometBreakupCount++;
-        LastGrappleEvent = "the comet broke up";
-        PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, "The comet broke up", "The airflow broke the comet into " + pieces.Count + " pieces.");
+        LastGrappleEvent = Txt.Get("#PERI_ag_broke_event");
+        PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, Txt.Get("#PERI_ag_broke_title"), Txt.Get("#PERI_ag_broke_body", pieces.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         WakeSpaceObjects();
         return null;
     }

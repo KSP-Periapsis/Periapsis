@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Parts;
 using Periapsis.Data.Strategies;
 using Periapsis.Sim.Career;
@@ -58,7 +59,7 @@ public sealed partial class DemoFreePlaySession
             rewards.Applied += applied =>
             {
                 if (applied.Reward.Notes is { Count: > 0 } notes)
-                    PostMessage(MessageCategory.General, MessageSeverity.Info, "Strategies changed a reward: " + applied.Reward.Label, string.Join("\n", notes));
+                    PostMessage(MessageCategory.General, MessageSeverity.Info, Txt.Get("#PERI_st_changed", applied.Reward.Label), string.Join("\n", notes));
             };
         }
         // Field science (a transmission, a recovery) is banked by the ledger; what a strategy converts away is not banked there.
@@ -91,12 +92,12 @@ public sealed partial class DemoFreePlaySession
         if (System.Math.Abs(charged - funds) < 0.5 && System.Math.Abs(reputation) < 0.05)
             return null;
         var percent = (charged / funds - 1.0) * 100.0;
-        var text = "strategy " + (percent < 0.0 ? "-" : "+") + System.Math.Abs(percent).ToString("0.#", CultureInfo.InvariantCulture) + " %";
+        var text = Txt.Get("#PERI_st_charge", (percent < 0.0 ? "-" : "+") + System.Math.Abs(percent).ToString("0.#", CultureInfo.InvariantCulture));
         if (System.Math.Abs(reputation) >= 0.05)
-            text += ", " + (reputation < 0.0 ? "costs " : "gives ") + System.Math.Abs(reputation).ToString("0.#", CultureInfo.InvariantCulture) + " reputation";
+            text += ", " + Txt.Get(reputation < 0.0 ? "#PERI_st_costs_rep" : "#PERI_st_gives_rep", System.Math.Abs(reputation).ToString("0.#", CultureInfo.InvariantCulture));
         return text;
     }
 
     /// <summary>The line the Administration building gives when it has nothing to offer in this game mode, or null when it does.</summary>
-    public string? AdministrationNotice => StrategiesActive ? null : GameModeRules.HasStrategies(_gameMode) ? "Strategies could not be read from the install." : "Strategies are a career feature: this game mode has none.";
+    public string? AdministrationNotice => StrategiesActive ? null : GameModeRules.HasStrategies(_gameMode) ? Txt.Get("#PERI_st_unreadable") : Txt.Get("#PERI_st_career_only");
 }

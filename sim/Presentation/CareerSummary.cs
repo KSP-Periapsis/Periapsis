@@ -104,7 +104,7 @@ public sealed record CareerSummary(
     public bool ShowStrategies => StrategyCount > 0;
 
     /// <summary>The marker's words: "CONVERTING" while a strategy converts one currency into another, else "STRATEGY"; with the count when more than one is in force.</summary>
-    public string StrategyCaption => (Converting ? "CONVERTING" : "STRATEGY") + (StrategyCount > 1 ? " x" + StrategyCount.ToString(CultureInfo.InvariantCulture) : "");
+    public string StrategyCaption => Periapsis.Data.Localization.OwnText.Get(Converting ? "#PERI_cs_converting" : "#PERI_cs_strategy") + (StrategyCount > 1 ? " x" + StrategyCount.ToString(CultureInfo.InvariantCulture) : "");
 
     /// <summary>The value of one currency.</summary>
     public double Of(CareerCurrency currency) => currency switch

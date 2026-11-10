@@ -21,6 +21,7 @@ public sealed partial class SymmetryBar : Control
     private Button? _snap;
     private Button? _axes;
     private Label? _state;
+    private HBoxContainer? _host;
 
     public SymmetryBar(Func<EditorAssemblyDraft> draft) => _draft = draft;
 
@@ -90,11 +91,16 @@ public sealed partial class SymmetryBar : Control
         var panel = UiKit.Panel(row);
         panel.Name = "SymmetryPanel";
         panel.MouseFilter = MouseFilterEnum.Stop;
-        panel.SetAnchorsPreset(LayoutPreset.CenterBottom);
-        panel.GrowHorizontal = GrowDirection.Both;
-        panel.GrowVertical = GrowDirection.Begin;
-        panel.OffsetBottom = -UiTheme.Px(UiTheme.EditorSymmetryBottom);
-        AddChild(panel);
+        // Plan 1603: the bar is centred in the space left of the staging column (it was centred on the screen, and its state text ran under the column at 1280 px).
+        var host = new HBoxContainer { Name = "SymmetryHost", Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore };
+        host.SetAnchorsPreset(LayoutPreset.BottomWide);
+        host.GrowVertical = GrowDirection.Begin;
+        host.OffsetLeft = UiTheme.Px(UiTheme.Margin);
+        host.OffsetRight = -UiTheme.Px(UiTheme.Margin * 2f + UiTheme.EditorStagingWidth);
+        host.OffsetBottom = -UiTheme.Px(UiTheme.EditorSymmetryBottom);
+        host.AddChild(panel);
+        _host = host;
+        AddChild(host);
         Refresh();
     }
 
@@ -118,7 +124,14 @@ public sealed partial class SymmetryBar : Control
         if (_method is null || _count is null || _snap is null || _state is null || _axes is null)
             return;
         var draft = _draft();
-        _axes.Text = Txt.Get(draft.GizmoLocalAxes ? "#PERI_sym_axes_local" : "#PERI_sym_axes_absolute");
+        if (_host is not null)
+        {
+            // Narrow windows: the bar sits against the staging column (it would cover too much of the parts panel centred); wide ones centre it in the free space.
+            var wanted = GetViewportRect().Size.X >= 1600f ? BoxContainer.AlignmentMode.Center : BoxContainer.AlignmentMode.End;
+            if (_host.Alignment != wanted)
+                _host.Alignment = wanted;
+        }
+        _axes.Text =Txt.Get(draft.GizmoLocalAxes ? "#PERI_sym_axes_local" : "#PERI_sym_axes_absolute");
         _axes.TooltipText = Txt.Get("#PERI_sym_axes_tip");
         var shownMethod = ShownMethod(draft);
         UiKit.SetSegment(_method, shownMethod == EditorSymmetryMethod.Mirror ? 1 : 0);

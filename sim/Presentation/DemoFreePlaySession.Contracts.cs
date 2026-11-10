@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Contracts;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Bodies;
@@ -123,11 +124,11 @@ public sealed partial class DemoFreePlaySession
         var parts = new List<string>();
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         if (System.Math.Abs(r.Funds) > 1e-9)
-            parts.Add((r.Funds > 0 ? "+" : "-") + System.Math.Abs(r.Funds).ToString("N0", inv) + " funds");
+            parts.Add((r.Funds > 0 ? "+" : "-") + Txt.Get("#PERI_mc_x_funds", System.Math.Abs(r.Funds).ToString("N0", inv)));
         if (System.Math.Abs(r.Science) > 1e-9)
-            parts.Add("+" + r.Science.ToString("0.##", inv) + " science");
+            parts.Add("+" + Txt.Get("#PERI_mc_x_science", r.Science.ToString("0.##", inv)));
         if (System.Math.Abs(r.Reputation) > 1e-9)
-            parts.Add((r.Reputation > 0 ? "+" : "-") + System.Math.Abs(r.Reputation).ToString("0.##", inv) + " reputation");
+            parts.Add((r.Reputation > 0 ? "+" : "-") + Txt.Get("#PERI_mc_x_reputation", System.Math.Abs(r.Reputation).ToString("0.##", inv)));
         return parts.Count == 0 ? "" : string.Join(", ", parts) + ".";
     }
 
@@ -138,7 +139,7 @@ public sealed partial class DemoFreePlaySession
         var t = ContractTexts;
         var c = n.Contract;
         var title = MissionControl.TitleOf(c);
-        var agent = string.IsNullOrEmpty(c.Agent) ? "Mission Control" : c.Agent;
+        var agent = string.IsNullOrEmpty(c.Agent) ? Txt.Get("#PERI_mc_agent_default") : c.Agent;
         var reward = RewardText(n.Reward);
         string Join(params string[] lines) => string.Join("\n", lines.Where(l => !string.IsNullOrWhiteSpace(l)));
         switch (n.Kind)
@@ -226,7 +227,7 @@ public sealed partial class DemoFreePlaySession
         var holders = Contracts!.Active.Where(c => c.Parameters.Any(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && ContractPartNames.Same(p.PartName, partName))).ToList();
         if (holders.Count == 0)
             return null;
-        return "Test for " + (holders.All(c => c.Number == 0) ? "a contract" : string.Join(", ", holders.Where(c => c.Number > 0).Select(c => c.NumberText)));
+        return Txt.Get("#PERI_ct_test_for", holders.All(c => c.Number == 0) ? Txt.Get("#PERI_ct_a_contract") : string.Join(", ", holders.Where(c => c.Number > 0).Select(c => c.NumberText)));
     }
 
     /// <summary>
@@ -702,7 +703,7 @@ public sealed partial class DemoFreePlaySession
         if (!isControlled)
             return (false, ActionText.NotControlled);
         if (observation is null)
-            return (false, "position unknown");
+            return (false, Txt.Get("#PERI_ct_pos_unknown"));
         var refusal = ContractEngine.TestRefusal(parameter, observation);
         return (refusal is null, refusal);
     }
@@ -744,11 +745,11 @@ public sealed partial class DemoFreePlaySession
     private string? RunContractTest(int vesselIndex, string partInstanceId)
     {
         if (!ContractsActive)
-            return "no contract tests this part";
+            return Txt.Get("#PERI_ct_no_test");
         var entry = World.Vessels[vesselIndex];
         var partName = PartNameOf(entry, partInstanceId);
         if (ContractObservationOf(vesselIndex) is not { } observation)
-            return "position unknown";
+            return Txt.Get("#PERI_ct_pos_unknown");
         return Contracts!.RunTest(observation, new PartRef(partInstanceId, partName), World.UniversalTime);
     }
 
@@ -849,7 +850,7 @@ public sealed partial class DemoFreePlaySession
             var applied = Rewards!.Apply(new CareerReward(RewardReason.CrewLoss, string.Join(", ", lost), Reputation: -penalty));
             // Plan 427: the penalty is told on the screen, not only in the reputation log.
             if (System.Math.Abs(applied.Reputation) > 1e-9)
-                PostMessage(MessageCategory.Crew, MessageSeverity.Warning, "Reputation " + CareerFormat.Delta(CareerCurrency.Reputation, applied.Reputation), "Lost with the vessel: " + string.Join(", ", lost) + ".", toast: true);
+                PostMessage(MessageCategory.Crew, MessageSeverity.Warning, Txt.Get("#PERI_ct_rep_title", CareerFormat.Delta(CareerCurrency.Reputation, applied.Reputation)), Txt.Get("#PERI_ct_lost_with", string.Join(", ", lost)), toast: true);
         }
         if (ContractsActive)
             Contracts!.OnPersonLost(lost, World.UniversalTime);
@@ -895,11 +896,11 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Accepts an offer now; null on success, else the refusal text.</summary>
     public string? AcceptContract(int id) =>
-        ContractsActive ? Contracts!.Accept(id, World.UniversalTime, World.Vessels.Count > 0 ? BuildContractObservations() : Array.Empty<VesselObservation>()) : "Contracts are a career rule.";
+        ContractsActive ? Contracts!.Accept(id, World.UniversalTime, World.Vessels.Count > 0 ? BuildContractObservations() : Array.Empty<VesselObservation>()) : Txt.Get("#PERI_ct_career_rule");
 
-    public string? DeclineContract(int id) => ContractsActive ? Contracts!.Decline(id, World.UniversalTime) : "Contracts are a career rule.";
+    public string? DeclineContract(int id) => ContractsActive ? Contracts!.Decline(id, World.UniversalTime) : Txt.Get("#PERI_ct_career_rule");
 
-    public string? CancelContract(int id) => ContractsActive ? Contracts!.Cancel(id, World.UniversalTime) : "Contracts are a career rule.";
+    public string? CancelContract(int id) => ContractsActive ? Contracts!.Cancel(id, World.UniversalTime) : Txt.Get("#PERI_ct_career_rule");
 
     /// <summary>The debug refresh: throws the unaccepted offers away and makes new ones.</summary>
     public int RefreshContractOffers()

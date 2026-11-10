@@ -109,7 +109,7 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>"12,345 funds".</summary>
-    public static string FundsText(double amount) => amount.ToString("N0", CultureInfo.InvariantCulture) + " funds";
+    public static string FundsText(double amount) => Periapsis.Data.Localization.OwnText.Get("#PERI_mc_x_funds", amount.ToString("N0", CultureInfo.InvariantCulture));
 
     // ---- entry purchase -----------------------------------------------------------------------------------------------------------------
 

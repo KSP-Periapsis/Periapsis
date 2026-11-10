@@ -48,6 +48,6 @@ public static partial class ScienceModuleRules
     {
         if (rule is null || !rule.StartsWith(AtmosphereOrBodiesPrefix, StringComparison.Ordinal) || bodyHasAtmosphere)
             return null;
-        return Array.IndexOf(rule.Substring(AtmosphereOrBodiesPrefix.Length).Split(','), bodyName) >= 0 ? null : "not on this body";
+        return Array.IndexOf(rule.Substring(AtmosphereOrBodiesPrefix.Length).Split(','), bodyName) >= 0 ? null : Periapsis.Data.Localization.OwnText.Get("#PERI_sr_not_on_body");
     }
 }

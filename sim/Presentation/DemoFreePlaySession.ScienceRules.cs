@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Science;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Frames;
@@ -55,7 +56,7 @@ public sealed partial class DemoFreePlaySession
     private string? OwnSituationRefusal(ScienceExperimentModule m, int vesselIndex)
     {
         if (ScienceModuleRules.TryNearAnomaly(m.Rule, out _, out _))
-            return NearestAnomalyFor(m.Rule) is null ? (m.CustomFailMessage is { Length: > 0 } custom ? custom : "no anomalous signal within range") : null;
+            return NearestAnomalyFor(m.Rule) is null ? (m.CustomFailMessage is { Length: > 0 } custom ? custom : Txt.Get("#PERI_sr_no_signal")) : null;
         return ChordScanOf(vesselIndex, m.Rule!).Refusal;
     }
 
@@ -67,7 +68,7 @@ public sealed partial class DemoFreePlaySession
             return (1.0, null);
         var rocks = HeldAsteroidsOf(vesselIndex);
         if (rocks.Count == 0)
-            return (0.0, "the craft holds no asteroid");
+            return (0.0, Txt.Get("#PERI_sr_no_asteroid"));
         var spots = new List<Vec3>();
         foreach (var part in World.Vessels[vesselIndex].AssemblyParts ?? Array.Empty<Periapsis.Sim.Craft.CraftAssemblyPart>())
             foreach (var other in ExperimentModulesOf(part.PartName))
@@ -77,12 +78,12 @@ public sealed partial class DemoFreePlaySession
                     break;
                 }
         if (spots.Count < 2)
-            return (0.0, "needs a second scanner on the other side of the asteroid");
+            return (0.0, Txt.Get("#PERI_sr_second_scanner"));
         var chord = 0.0;
         for (var i = 0; i < spots.Count; i++)
             for (var j = i + 1; j < spots.Count; j++)
                 chord = System.Math.Max(chord, (spots[i] - spots[j]).Magnitude);
-        return chord < 2.0 ? (0.0, "the scanners are too close together") : (ScienceModuleRules.ChordShare(chord, rocks[0].Rock.SizeClass, widths), null);
+        return chord < 2.0 ? (0.0, Txt.Get("#PERI_sr_too_close")) : (ScienceModuleRules.ChordShare(chord, rocks[0].Rock.SizeClass, widths), null);
     }
 
     /// <summary>The vessels (other than <paramref name="except"/>) on the ground of the same body that carry a seismic unit of the given kind, each with the distance and bearing from <paramref name="from"/>.</summary>

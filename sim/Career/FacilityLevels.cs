@@ -178,5 +178,5 @@ public sealed class FacilityLevels
     }
 
     /// <summary>"1,234 funds".</summary>
-    public static string Money(double amount) => amount.ToString("N0", CultureInfo.InvariantCulture) + " funds";
+    public static string Money(double amount) => Periapsis.Data.Localization.OwnText.Get("#PERI_mc_x_funds", amount.ToString("N0", CultureInfo.InvariantCulture));
 }

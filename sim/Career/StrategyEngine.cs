@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Newtonsoft.Json;
 using Periapsis.Data.Strategies;
 
@@ -184,7 +185,7 @@ public sealed class StrategyEngine : IRewardModifier
             _state.Strategies.Remove(entry);
         _save?.Invoke();
         foreach (var entry in ended)
-            Noted?.Invoke(Texts.Title(Catalogue.Find(entry.Name)!) + " has ended.");
+            Noted?.Invoke(Txt.Get("#PERI_se_ended", Texts.Title(Catalogue.Find(entry.Name)!)));
         Changed?.Invoke();
     }
 
@@ -233,7 +234,7 @@ public sealed class StrategyEngine : IRewardModifier
         var need = RequiredReputation(def);
         var have = Reputation?.Value ?? 0.0;
         if (Reputation is not null && have + 1e-9 < need)
-            return "Needs reputation " + need.ToString("0", CultureInfo.InvariantCulture) + " (it is " + have.ToString("0", CultureInfo.InvariantCulture) + ")";
+            return Txt.Get("#PERI_se_need_rep", need.ToString("0", CultureInfo.InvariantCulture), have.ToString("0", CultureInfo.InvariantCulture));
         return null;
     }
 
@@ -241,29 +242,29 @@ public sealed class StrategyEngine : IRewardModifier
     public string? ActivationRefusal(string name, double commitment)
     {
         if (Catalogue.Find(name) is not { } def)
-            return "No such strategy.";
+            return Txt.Get("#PERI_se_no_such");
         if (IsActive(name))
-            return Texts.Title(def) + " is already in force.";
+            return Txt.Get("#PERI_se_in_force", Texts.Title(def));
         if (LockReason(def) is { } locked)
             return locked + ".";
         var instant = IsInstant(def);
         if (!instant)
         {
             if (Active.FirstOrDefault(a => a.Definition.GroupTag.Length > 0 && a.Definition.GroupTag == def.GroupTag) is { } rival)
-                return "Cannot be combined with " + Texts.Title(rival.Definition) + " (the same kind of strategy).";
+                return Txt.Get("#PERI_se_combine", Texts.Title(rival.Definition));
             if (MaxActive() is { } max && Active.Count >= max)
-                return "The Administration allows " + max.ToString(CultureInfo.InvariantCulture) + (max == 1 ? " strategy" : " strategies") + " at once. Cancel one or upgrade the building.";
+                return Txt.Get(max == 1 ? "#PERI_se_max_one" : "#PERI_se_max_n", max.ToString(CultureInfo.InvariantCulture));
         }
         var snapped = Snap(def, commitment);
         if (System.Math.Abs(snapped - commitment) > 1e-6)
-            return "That commitment is not allowed: the Administration allows up to " + (MaximumCommitment * 100.0).ToString("0", CultureInfo.InvariantCulture) + " %.";
+            return Txt.Get("#PERI_se_commit", (MaximumCommitment * 100.0).ToString("0", CultureInfo.InvariantCulture));
         var cost = CostAt(def, snapped);
         if (cost.Funds > 1e-9 && (Funds is null || !Funds.CanAfford(cost.Funds)))
-            return "Needs " + cost.Funds.ToString("N0", CultureInfo.InvariantCulture) + " funds.";
+            return Txt.Get("#PERI_se_needs_funds", cost.Funds.ToString("N0", CultureInfo.InvariantCulture));
         if (cost.Science > 1e-9 && (ScienceBalance is null || ScienceBalance() + 1e-9 < cost.Science))
-            return "Needs " + cost.Science.ToString("N0", CultureInfo.InvariantCulture) + " science.";
+            return Txt.Get("#PERI_se_needs_science", cost.Science.ToString("N0", CultureInfo.InvariantCulture));
         if (cost.Reputation > 1e-9 && (Reputation is null || Reputation.Value + 1e-9 < cost.Reputation))
-            return "Needs " + cost.Reputation.ToString("N0", CultureInfo.InvariantCulture) + " reputation.";
+            return Txt.Get("#PERI_se_needs_rep", cost.Reputation.ToString("N0", CultureInfo.InvariantCulture));
         return null;
     }
 
@@ -299,10 +300,10 @@ public sealed class StrategyEngine : IRewardModifier
     public string? DeactivationRefusal(string name)
     {
         if (ActiveOf(name) is not { } active)
-            return "It is not in force.";
+            return Txt.Get("#PERI_se_not_in_force");
         var wait = active.Entry.ActivatedUT + LeastDays(active.Definition, active.Entry.Commitment) * StrategyTuning.DaySeconds - _clock();
         if (wait > 1e-6)
-            return "Cannot be cancelled for another " + System.Math.Ceiling(wait / StrategyTuning.DaySeconds).ToString("0", CultureInfo.InvariantCulture) + " days.";
+            return Txt.Get("#PERI_se_cancel_wait", System.Math.Ceiling(wait / StrategyTuning.DaySeconds).ToString("0", CultureInfo.InvariantCulture));
         return null;
     }
 
@@ -343,7 +344,7 @@ public sealed class StrategyEngine : IRewardModifier
                 continue;
             var gained = taken * effect.Rate.At(commitment);
             Give(output, gained, Texts.Title(def));
-            Noted?.Invoke(Texts.Title(def) + ": " + Format(taken) + " " + Name(input) + " became " + Format(gained) + " " + Name(output) + ".");
+            Noted?.Invoke(Txt.Get("#PERI_se_became", Texts.Title(def), Format(taken), Name(input), Format(gained), Name(output)));
         }
     }
 
@@ -402,12 +403,12 @@ public sealed class StrategyEngine : IRewardModifier
                     if (System.Math.Abs(before) < 1e-12)
                         continue;
                     amounts = amounts.With(currency, before * value);
-                    notes.Add(Texts.Title(a.Definition) + ": " + Name(currency) + " " + Format(before) + " became " + Format(before * value) + ".");
+                    notes.Add(Txt.Get("#PERI_se_became_val", Texts.Title(a.Definition), Name(currency), Format(before), Format(before * value)));
                 }
                 else if (!amounts.IsZero)
                 {
                     amounts = amounts.With(currency, before + value);
-                    notes.Add(Texts.Title(a.Definition) + ": " + (value >= 0 ? "+" : "") + Format(value) + " " + Name(currency) + ".");
+                    notes.Add(Txt.Get("#PERI_se_gain_val", Texts.Title(a.Definition), (value >= 0 ? "+" : "") + Format(value), Name(currency)));
                 }
             }
         }
@@ -423,7 +424,7 @@ public sealed class StrategyEngine : IRewardModifier
                 var moved = available * effect.Share.At(a.Entry.Commitment);
                 var arrived = moved * effect.Rate.At(a.Entry.Commitment);
                 amounts = amounts.With(input, available - moved).With(output, amounts.Of(output) + arrived);
-                notes.Add(Texts.Title(a.Definition) + ": " + Format(moved) + " " + Name(input) + " became " + Format(arrived) + " " + Name(output) + ".");
+                notes.Add(Txt.Get("#PERI_se_became", Texts.Title(a.Definition), Format(moved), Name(input), Format(arrived), Name(output)));
             }
         }
         return new StrategyResult(amounts, notes);
@@ -464,7 +465,7 @@ public sealed class StrategyEngine : IRewardModifier
             return;
         var applied = Reputation.Add(reputation, ReputationReason.Strategy, "Strategy discount", scale: false);
         if (System.Math.Abs(applied) > 1e-12)
-            Noted?.Invoke("A strategy's discount cost " + Format(-applied) + " reputation.");
+            Noted?.Invoke(Txt.Get("#PERI_se_discount", Format(-applied)));
     }
 
     /// <summary>
@@ -505,9 +506,9 @@ public sealed class StrategyEngine : IRewardModifier
 
     private static string Name(StrategyCurrency currency) => currency switch
     {
-        StrategyCurrency.Funds => "funds",
-        StrategyCurrency.Science => "science",
-        _ => "reputation",
+        StrategyCurrency.Funds => Txt.Get("#PERI_se_cur_funds"),
+        StrategyCurrency.Science => Txt.Get("#PERI_se_cur_science"),
+        _ => Txt.Get("#PERI_se_cur_reputation"),
     };
 
     private static string Format(double amount) => amount.ToString(System.Math.Abs(amount) >= 100.0 ? "N0" : "0.##", CultureInfo.InvariantCulture);

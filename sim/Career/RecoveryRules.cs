@@ -51,8 +51,8 @@ public sealed record RecoveredScienceLine(string Title, double Points, string Wh
         var place = biomeKey.Length > 0 ? Periapsis.Sim.Presentation.ScienceArchiveModel.BiomeWords(biomeKey) : bodyName;
         var words = Periapsis.Sim.Science.ScienceSituationNames.Words(situation);
         var first = char.ToUpperInvariant(words[0]) + words.Substring(1);
-        var joiner = situation is Periapsis.Sim.Science.ScienceSituation.Landed or Periapsis.Sim.Science.ScienceSituation.Splashed ? (biomeKey.Length > 0 ? " at " : " on ") : " over ";
-        return first + joiner + place;
+        var key = situation is Periapsis.Sim.Science.ScienceSituation.Landed or Periapsis.Sim.Science.ScienceSituation.Splashed ? (biomeKey.Length > 0 ? "#PERI_rr_at" : "#PERI_rr_on") : "#PERI_rr_over";
+        return Periapsis.Data.Localization.OwnText.Get(key, first, place);
     }
 }
 
@@ -82,27 +82,30 @@ public sealed record RecoverySummary(
     public IReadOnlyList<string> Lines()
     {
         var inv = CultureInfo.InvariantCulture;
-        var lines = new List<string> { "Mission summary: " + VesselName };
+        static string T(string key, params string[] args) => Periapsis.Data.Localization.OwnText.Get(key, args);
+        var lines = new List<string> { T("#PERI_rec_mission_summary", VesselName) };
         if (Funds is { } f)
         {
-            lines.Add("Funds from recovered parts: " + f.PartsRefund.ToString("N0", inv));
-            lines.Add("Funds from recovered resources: " + f.ResourcesRefund.ToString("N0", inv));
-            lines.Add("Distance from the space centre: " + (f.DistanceMetres / 1000.0).ToString("N1", inv) + " km, " + (f.Fraction * 100.0).ToString("0.#", inv) + " % of the value");
-            lines.Add("Funds recovered: " + f.Total.ToString("N0", inv));
+            lines.Add(T("#PERI_rec_l_parts", f.PartsRefund.ToString("N0", inv)));
+            lines.Add(T("#PERI_rec_l_resources", f.ResourcesRefund.ToString("N0", inv)));
+            lines.Add(T("#PERI_rec_distance") + ": " + T("#PERI_rec_distance_value", (f.DistanceMetres / 1000.0).ToString("N1", inv), (f.Fraction * 100.0).ToString("0.#", inv)));
+            lines.Add(T("#PERI_rec_l_total", f.Total.ToString("N0", inv)));
         }
         if (ScienceShown)
         {
             foreach (var s in Science)
-                lines.Add("Science: " + s.Caption + " +" + s.Points.ToString("0.##", inv));
-            lines.Add("Science recovered: " + ScienceTotal.ToString("0.##", inv));
+                lines.Add(T("#PERI_rec_l_sci", s.Caption, s.Points.ToString("0.##", inv)));
+            lines.Add(T("#PERI_rec_l_sci_total", ScienceTotal.ToString("0.##", inv)));
         }
         foreach (var c in Crew)
         {
             var text = c.Name + " (" + c.Role + ")";
             if (ExperienceShown)
-                text += ": +" + c.PointsGained.ToString("0.##", inv) + " experience" + (c.LevelledUp ? ", level " + c.LevelBefore.ToString(inv) + " to " + c.LevelAfter.ToString(inv) : ", level " + c.LevelAfter.ToString(inv));
+                text += ": " + (c.LevelledUp
+                    ? T("#PERI_rec_xp_up", c.PointsGained.ToString("0.##", inv), c.LevelBefore.ToString(inv), c.LevelAfter.ToString(inv))
+                    : T("#PERI_rec_xp", c.PointsGained.ToString("0.##", inv), c.LevelAfter.ToString(inv)));
             else
-                text += " is back at the space centre";
+                text = T("#PERI_rec_crew_back", text);
             lines.Add(text);
         }
         return lines;

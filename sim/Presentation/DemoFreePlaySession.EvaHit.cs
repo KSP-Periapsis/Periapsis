@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Frames;
@@ -152,7 +153,7 @@ public sealed partial class DemoFreePlaySession
                 var name = entry.Vessel.Name ?? "";
                 RecordCrewLoss(World.LoseAllCrew(strike.Index), name);
                 RemoveVesselCore(strike.Index);
-                PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, MessageTexts.LostTitle(name), $"{name} was run down at {strike.Closing:F1} m/s.");
+                PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, MessageTexts.LostTitle(name), Txt.Get("#PERI_eva_run_down_msg", name, strike.Closing.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)));
                 PersonsKilledByVessels++;
                 anyKilled = true;
                 continue;
@@ -199,7 +200,7 @@ public sealed partial class DemoFreePlaySession
         var closing = EvaVesselHit.ClosingSpeed(vessel.Velocity, person.Velocity, n);
         if (outcome == EvaVesselHit.Outcome.Fatal)
         {
-            _lastImpact = (UniversalTime, closing, Array.Empty<ImpactDestroyedEntry>(), "run down");
+            _lastImpact = (UniversalTime, closing, Array.Empty<ImpactDestroyedEntry>(), Txt.Get("#PERI_eva_run_down"));
             IsCrashed = true;
             IsLanded = false;
             _evaOnGround = false;

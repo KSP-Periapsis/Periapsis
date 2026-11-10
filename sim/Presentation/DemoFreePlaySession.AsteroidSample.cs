@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Messages;
 using Periapsis.Sim.Orbit;
@@ -80,13 +81,13 @@ public sealed partial class DemoFreePlaySession
     public string? AsteroidSampleRefusal()
     {
         if (PrimaryKind != VesselKind.Eva || OwnPersonPartId(out var selfVessel) is not { } selfPart)
-            return "not outside";
+            return Txt.Get("#PERI_as_not_outside");
         if (SurfaceSampleFacilityRefusal() is { } facility)
             return facility;
         if (AsteroidSampleSourceNear() is not { } source)
-            return "walk up to an asteroid first";
+            return Txt.Get("#PERI_as_walk_up");
         if (AsteroidSampleSubject(source.ExperimentId, out var def) is not { } subject || def is null)
-            return "unknown experiment";
+            return Txt.Get("#PERI_sc_unknown_exp");
         if (def.RequiredExperimentLevel is double need && need > ScienceExperimentLevel)
             return Periapsis.Data.Localization.OwnText.Get("#PERI_ref_needs_facility");
         TryGetPrimaryRelativeState(out _, out var body);
@@ -129,10 +130,13 @@ public sealed partial class DemoFreePlaySession
         var selfPart = OwnPersonPartId(out var selfVessel)!;
         AddToContainer(selfVessel, selfPart, data);
         RaiseScience(ScienceEventKind.Collected, VesselNameOf(selfVessel), selfPart, data, 0.0);
-        var note = source.Name + ", class " + SpaceObjectRules.Letter(source.SizeClass) + (source.CometType is null ? "" : " " + source.CometType + " comet") + ", " + subject.BodyName + " " + subject.Situation.Words();
+        var where = subject.BodyName + " " + subject.Situation.Words();
+        var note = source.CometType is null
+            ? Txt.Get("#PERI_as_note", source.Name, SpaceObjectRules.Letter(source.SizeClass).ToString(), where)
+            : Txt.Get("#PERI_as_note_comet", source.Name, SpaceObjectRules.Letter(source.SizeClass).ToString(), source.CometType, where);
         if (worth is { } w)
-            note += ", " + System.Math.Round(System.Math.Max(0.0, w), 1).ToString("0.#", CultureInfo.InvariantCulture) + " science";
-        PostMessage(MessageCategory.Science, MessageSeverity.Good, def!.Title + " taken", note + ". It is in your pack: keep it, transmit it or bring it home.", toast: true);
+            note += ", " + Txt.Get("#PERI_as_science", System.Math.Round(System.Math.Max(0.0, w), 1).ToString("0.#", CultureInfo.InvariantCulture));
+        PostMessage(MessageCategory.Science, MessageSeverity.Good, Txt.Get("#PERI_as_taken", def!.Title), Txt.Get("#PERI_as_taken_body", note), toast: true);
         return null;
     }
 }

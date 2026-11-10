@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Alarms;
 using Periapsis.Sim.Messages;
 using Periapsis.Sim.Orbit;
@@ -32,7 +33,7 @@ public sealed partial class DemoFreePlaySession
     private long _alarmPredictWallMs;
 
     /// <summary>The title of the message an alarm posts.</summary>
-    public const string AlarmMessageTitlePrefix = "Alarm: ";
+    public static string AlarmMessageTitlePrefix => Txt.Get("#PERI_al_prefix") + " ";
 
     /// <summary>The alarms that fired since the last call, in time order (a copy each; the list is emptied). The head plays the sound and shows them.</summary>
     public IReadOnlyList<Alarm> TakeFiredAlarms()
@@ -109,18 +110,18 @@ public sealed partial class DemoFreePlaySession
     {
         var index = AlarmVesselIndex(alarm);
         if (index < 0)
-            return string.IsNullOrEmpty(alarm.VesselId) ? "no vessel" : "the vessel is gone";
-        return index == PrimaryVesselIndex ? "already controlled" : SwitchRefusal(index);
+            return Txt.Get(string.IsNullOrEmpty(alarm.VesselId) ? "#PERI_al_no_vessel" : "#PERI_al_vessel_gone");
+        return index == PrimaryVesselIndex ? Txt.Get("#PERI_al_controlled") : SwitchRefusal(index);
     }
 
     /// <summary>Plan 1566: why the clock cannot be warped to <paramref name="alarm"/> now (null when it can): it already fired, it is due, or the craft kept in the session bars rails warp.</summary>
     public string? AlarmWarpRefusal(Alarm alarm)
     {
         if (alarm.Triggered)
-            return "already fired";
+            return Txt.Get("#PERI_al_fired");
         if (alarm.Ut <= World.UniversalTime + 0.01)
-            return "already due";
-        return CanWarpOnRails() ? null : "the craft in the air cannot be warped";
+            return Txt.Get("#PERI_al_due");
+        return CanWarpOnRails() ? null : Txt.Get("#PERI_al_no_warp");
     }
 
     private RailsVessel? AlarmRails(int index) =>
@@ -131,16 +132,16 @@ public sealed partial class DemoFreePlaySession
         foreach (var body in World.Bodies)
         {
             if (body.Id == id)
-                return string.IsNullOrEmpty(body.Name) ? "body " + id : body.Name!;
+                return string.IsNullOrEmpty(body.Name) ? Txt.Get("#PERI_al_body", id.ToString(System.Globalization.CultureInfo.InvariantCulture)) : body.Name!;
         }
-        return "body " + id;
+        return Txt.Get("#PERI_al_body", id.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     // ---- making alarms ---------------------------------------------------------------------------------------------------------------
 
     /// <summary>A manual alarm <paramref name="secondsFromNow"/> ahead (the original's raw alarm), optionally about a vessel.</summary>
     public Alarm AddManualAlarm(string title, double secondsFromNow, int vesselIndex = -1) =>
-        Alarms.AddRaw(string.IsNullOrWhiteSpace(title) ? "Alarm" : title.Trim(), World.UniversalTime + System.Math.Max(0.0, secondsFromNow), AlarmVesselId(vesselIndex));
+        Alarms.AddRaw(string.IsNullOrWhiteSpace(title) ? Txt.Get("#PERI_al_default") : title.Trim(), World.UniversalTime + System.Math.Max(0.0, secondsFromNow), AlarmVesselId(vesselIndex));
 
     /// <summary>
     /// An alarm for manoeuvre node <paramref name="nodeIndex"/> of the plan (the controlled vessel's), <paramref name="marginSeconds"/> before the node, or before the burn's start with
@@ -151,14 +152,14 @@ public sealed partial class DemoFreePlaySession
         reason = null;
         if (nodeIndex < 0 || nodeIndex >= ManoeuvrePlan.Count || World.Vessels.Count <= PrimaryVesselIndex)
         {
-            reason = "There is no manoeuvre node to set an alarm for.";
+            reason = Txt.Get("#PERI_al_no_node");
             return null;
         }
         var node = ManoeuvrePlan.Nodes[nodeIndex];
         var vessel = World.Vessels[PrimaryVesselIndex].Vessel.Name;
         var margin = System.Math.Max(0.0, marginSeconds);
         var burnStart = ManoeuvreBurnStartUt(node);
-        var title = (string.IsNullOrWhiteSpace(vessel) ? "Vessel" : vessel) + " manoeuvre";
+        var title = Txt.Get("#PERI_al_manoeuvre", string.IsNullOrWhiteSpace(vessel) ? Txt.Get("#PERI_al_vessel") : vessel);
         return Alarms.AddManeuver(title, node.UniversalTime, burnStart, margin, useBurnTimeMargin, AlarmVesselId(PrimaryVesselIndex),
             AlarmTexts.ManeuverDescription(node.DeltaVPrograde, node.DeltaVNormal, node.DeltaVRadial));
     }
@@ -250,7 +251,7 @@ public sealed partial class DemoFreePlaySession
         reason = null;
         if (PredictedSoiCrossing(index) is not { } crossing)
         {
-            reason = "This path does not change sphere of influence.";
+            reason = Txt.Get("#PERI_al_no_soi");
             return null;
         }
         var title = AlarmEvents.SoiTitle(World.Vessels[index].Vessel.Name, crossing, AlarmBodyName);
@@ -263,11 +264,11 @@ public sealed partial class DemoFreePlaySession
         reason = null;
         if (PredictedApsisUt(index, apoapsis) is not double ut)
         {
-            reason = "This orbit has no " + (apoapsis ? "apoapsis" : "periapsis") + " ahead.";
+            reason = Txt.Get(apoapsis ? "#PERI_al_no_apo" : "#PERI_al_no_peri");
             return null;
         }
         var name = World.Vessels[index].Vessel.Name;
-        var title = (string.IsNullOrWhiteSpace(name) ? "Vessel" : name) + (apoapsis ? " apoapsis" : " periapsis");
+        var title = Txt.Get(apoapsis ? "#PERI_al_apo" : "#PERI_al_peri", string.IsNullOrWhiteSpace(name) ? Txt.Get("#PERI_al_vessel") : name);
         return Alarms.AddEvent(apoapsis ? AlarmType.Apoapsis : AlarmType.Periapsis, title, ut, System.Math.Max(0.0, marginSeconds), AlarmVesselId(index));
     }
 
@@ -285,9 +286,9 @@ public sealed partial class DemoFreePlaySession
     {
         if (TransferWindows.Next(World.Bodies, PadBodyId, destinationBodyId, World.UniversalTime + System.Math.Max(0.0, marginSeconds), out reason) is not { } window)
             return null;
-        var title = AlarmBodyName(PadBodyId) + " to " + AlarmBodyName(destinationBodyId) + " transfer window";
+        var title = Txt.Get("#PERI_al_window", AlarmBodyName(PadBodyId), AlarmBodyName(destinationBodyId));
         var alarm = Alarms.AddEvent(AlarmType.TransferWindow, title, window.DepartureUt, System.Math.Max(0.0, marginSeconds), null,
-            "Hohmann transfer: arrival about " + DateText(window.ArrivalUt));
+            Txt.Get("#PERI_al_hohmann", DateText(window.ArrivalUt)));
         return alarm;
     }
 

@@ -63,40 +63,42 @@ public sealed partial class RecoverySummaryWindow : Control
         body.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
         if (_summary.Funds is { } f)
         {
-            body.AddChild(UiKit.Section("Funds"));
-            body.AddChild(Row("Recovered parts", CareerFormat.Delta(CareerCurrency.Funds, f.PartsRefund), "Funds from recovered parts: " + f.PartsRefund.ToString("N0", inv), UiTheme.ToneColor(CareerFormat.ToneOf(f.PartsRefund))));
-            body.AddChild(Row("Recovered resources", CareerFormat.Delta(CareerCurrency.Funds, f.ResourcesRefund), "Funds from recovered resources: " + f.ResourcesRefund.ToString("N0", inv), UiTheme.ToneColor(CareerFormat.ToneOf(f.ResourcesRefund))));
+            body.AddChild(UiKit.Section(Txt.Get("#PERI_rec_funds")));
+            body.AddChild(Row(Txt.Get("#PERI_rec_parts"), CareerFormat.Delta(CareerCurrency.Funds, f.PartsRefund), Txt.Get("#PERI_rec_l_parts", f.PartsRefund.ToString("N0", inv)), UiTheme.ToneColor(CareerFormat.ToneOf(f.PartsRefund))));
+            body.AddChild(Row(Txt.Get("#PERI_rec_resources"), CareerFormat.Delta(CareerCurrency.Funds, f.ResourcesRefund), Txt.Get("#PERI_rec_l_resources", f.ResourcesRefund.ToString("N0", inv)), UiTheme.ToneColor(CareerFormat.ToneOf(f.ResourcesRefund))));
             var distanceValue = Txt.Get("#PERI_rec_distance_value", (f.DistanceMetres / 1000.0).ToString("N1", inv), (f.Fraction * 100.0).ToString("0.#", inv));
             body.AddChild(Row(Txt.Get("#PERI_rec_distance"), distanceValue, Txt.Get("#PERI_rec_distance") + ": " + distanceValue));
-            body.AddChild(Row("Funds recovered", CareerFormat.Delta(CareerCurrency.Funds, f.Total), "Funds recovered: " + f.Total.ToString("N0", inv), UiTheme.ToneColor(CareerFormat.ToneOf(f.Total))));
+            body.AddChild(Row(Txt.Get("#PERI_rec_funds_total"), CareerFormat.Delta(CareerCurrency.Funds, f.Total), Txt.Get("#PERI_rec_l_total", f.Total.ToString("N0", inv)),UiTheme.ToneColor(CareerFormat.ToneOf(f.Total))));
         }
         if (_summary.ScienceShown)
         {
             AddSectionDivider(body);
-            body.AddChild(UiKit.Section("Science"));
+            body.AddChild(UiKit.Section(Txt.Get("#PERI_rec_science")));
             if (_summary.Science.Count == 0)
-                body.AddChild(Line("No results came home.", UiTheme.FontBody, UiTheme.TextDim, null));
+                body.AddChild(Line(Txt.Get("#PERI_rec_no_results"), UiTheme.FontBody, UiTheme.TextDim, null));
             foreach (var s in _summary.Science)
-                body.AddChild(Row(s.Caption, CareerFormat.Delta(CareerCurrency.Science, s.Points), "Science: " + s.Caption + " +" + s.Points.ToString("0.##", inv), UiTheme.ToneColor(CareerFormat.ToneOf(s.Points))));
-            body.AddChild(Row("Science recovered", CareerFormat.Delta(CareerCurrency.Science, _summary.ScienceTotal), "Science recovered: " + _summary.ScienceTotal.ToString("0.##", inv), UiTheme.ToneColor(CareerFormat.ToneOf(_summary.ScienceTotal))));
+                body.AddChild(Row(s.Caption, CareerFormat.Delta(CareerCurrency.Science, s.Points), Txt.Get("#PERI_rec_l_sci", s.Caption, s.Points.ToString("0.##", inv)), UiTheme.ToneColor(CareerFormat.ToneOf(s.Points))));
+            body.AddChild(Row(Txt.Get("#PERI_rec_sci_total"), CareerFormat.Delta(CareerCurrency.Science, _summary.ScienceTotal), Txt.Get("#PERI_rec_l_sci_total", _summary.ScienceTotal.ToString("0.##", inv)),UiTheme.ToneColor(CareerFormat.ToneOf(_summary.ScienceTotal))));
         }
         if (_summary.Crew.Count > 0)
         {
             AddSectionDivider(body);
-            body.AddChild(UiKit.Section("Crew"));
+            body.AddChild(UiKit.Section(Txt.Get("#PERI_rec_crew")));
             foreach (var c in _summary.Crew)
             {
                 var text = c.Name + " (" + c.Role + ")";
                 string value;
                 if (_summary.ExperienceShown)
                 {
-                    value = "+" + c.PointsGained.ToString("0.##", inv) + " experience, " + (c.LevelledUp ? "level " + c.LevelBefore.ToString(inv) + " to " + c.LevelAfter.ToString(inv) : "level " + c.LevelAfter.ToString(inv));
+                    value = c.LevelledUp
+                        ? Txt.Get("#PERI_rec_xp_up", c.PointsGained.ToString("0.##", inv), c.LevelBefore.ToString(inv), c.LevelAfter.ToString(inv))
+                        : Txt.Get("#PERI_rec_xp", c.PointsGained.ToString("0.##", inv), c.LevelAfter.ToString(inv));
                     text += ": " + value;
                 }
                 else
                 {
-                    value = "back at the space centre";
-                    text += " is " + value;
+                    value = Txt.Get("#PERI_rec_back");
+                    text = Txt.Get("#PERI_rec_crew_back", text);
                 }
                 body.AddChild(Row(c.Name + " (" + c.Role + ")", value, text, c.LevelledUp ? UiTheme.Accent : null));
             }
@@ -112,7 +114,7 @@ public sealed partial class RecoverySummaryWindow : Control
         column.AddChild(scroll);
 
         column.AddChild(UiKit.HorizontalDivider());
-        _continue = UiKit.ActionButton("Continue");
+        _continue = UiKit.ActionButton(Txt.Get("#PERI_rec_continue"));
         _continue.Name = "Continue";
         _continue.Pressed += () => Closed?.Invoke();
         column.AddChild(_continue);
@@ -145,7 +147,7 @@ public sealed partial class RecoverySummaryWindow : Control
         _rowTexts.Add(Txt.Get("#PERI_rec_mission_summary", _summary.VesselName));
         var bar = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "TitleBar" };
         bar.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        var heading = UiKit.Text("MISSION SUMMARY", UiTheme.FontHeading, UiTheme.Text);
+        var heading = UiKit.Text(Txt.Get("#PERI_rec_title"),UiTheme.FontHeading, UiTheme.Text);
         heading.Name = "Heading";
         heading.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         bar.AddChild(heading);

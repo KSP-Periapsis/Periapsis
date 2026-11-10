@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Data.Science;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Messages;
@@ -161,8 +162,8 @@ public sealed partial class DemoFreePlaySession
             IntervalSeconds = antenna.Module.PacketIntervalSeconds,
             ChargePerPacket = antenna.Module.PacketResourceCost,
         });
-        PostMessage(MessageCategory.Science, MessageSeverity.Info, "Transmitting " + data.Title,
-            cost.Packets.ToString(CultureInfo.InvariantCulture) + " packets, " + cost.ChargeUnits.ToString("0.#", CultureInfo.InvariantCulture) + " EC");
+        PostMessage(MessageCategory.Science, MessageSeverity.Info, Txt.Get("#PERI_sc_tx_title", data.Title),
+            Txt.Get("#PERI_sc_tx_body", cost.Packets.ToString(CultureInfo.InvariantCulture), cost.ChargeUnits.ToString("0.#", CultureInfo.InvariantCulture)));
         return null;
     }
 
@@ -216,7 +217,7 @@ public sealed partial class DemoFreePlaySession
             if (ScienceLink.Refusal(job.VesselName) is { } linkRefusal)
             {
                 if (!job.Paused)
-                    PostMessage(MessageCategory.Science, MessageSeverity.Warning, "Transmission paused: " + data.Title, linkRefusal + "; it resumes when the connection returns.");
+                    PostMessage(MessageCategory.Science, MessageSeverity.Warning, Txt.Get("#PERI_sc_tx_pause_title", data.Title), Txt.Get("#PERI_sc_tx_pause_body", linkRefusal));
                 job.Paused = true;
                 job.PauseReason = linkRefusal;
                 continue;
@@ -225,8 +226,8 @@ public sealed partial class DemoFreePlaySession
             {
                 job.Paused = false;
                 job.PauseReason = null;
-                PostMessage(MessageCategory.Science, MessageSeverity.Info, "Transmission resumed: " + data.Title, job.Sent.ToString(CultureInfo.InvariantCulture) + " of "
-                    + job.Packets.ToString(CultureInfo.InvariantCulture) + " packets sent.");
+                PostMessage(MessageCategory.Science, MessageSeverity.Info, Txt.Get("#PERI_sc_tx_resume_title", data.Title), Txt.Get("#PERI_sc_tx_resume_body", job.Sent.ToString(CultureInfo.InvariantCulture),
+                    job.Packets.ToString(CultureInfo.InvariantCulture)));
             }
             // Plan 712 (owner design, 2026-10-28): the data is sent continuously, finer than the antenna's packets. Timer is the seconds of data sent (at the full rate), the charge is drawn
             // every step in proportion to it (ChargePerPacket per IntervalSeconds), and the whole is Packets x IntervalSeconds of data and Packets x ChargePerPacket of charge, as the original's.
@@ -289,8 +290,8 @@ public sealed partial class DemoFreePlaySession
             dropped++;
         }
         if (dropped > 0)
-            PostMessage(MessageCategory.Science, MessageSeverity.Warning, "Transmit all stopped",
-                dropped.ToString(CultureInfo.InvariantCulture) + (dropped == 1 ? " result" : " results") + " not sent: out of electric charge; the data is kept");
+            PostMessage(MessageCategory.Science, MessageSeverity.Warning, Txt.Get("#PERI_sc_txall_stopped"),
+                Txt.Get(dropped == 1 ? "#PERI_sc_txall_stopped_one" : "#PERI_sc_txall_stopped_n", dropped.ToString(CultureInfo.InvariantCulture)));
     }
 
     /// <summary>Plan 773: true when a result's transmission would carry nothing at all (a sample: <c>xmitDataScalar</c> 0 and no lab boost <c>[H]</c>), so "Transmit all" leaves it aboard.</summary>
@@ -360,10 +361,10 @@ public sealed partial class DemoFreePlaySession
                 refused++;
         }
         if (samples > 0 || refused > 0)
-            PostMessage(MessageCategory.Science, MessageSeverity.Info, "Transmit all",
-                started.ToString(CultureInfo.InvariantCulture) + " queued"
-                + (samples > 0 ? ", " + samples.ToString(CultureInfo.InvariantCulture) + " skipped (samples cannot be transmitted)" : "")
-                + (refused > 0 ? ", " + refused.ToString(CultureInfo.InvariantCulture) + " left aboard (already sending or refused)" : ""));
+            PostMessage(MessageCategory.Science, MessageSeverity.Info, Txt.Get("#PERI_sc_txall_title"),
+                Txt.Get("#PERI_sc_txall_queued", started.ToString(CultureInfo.InvariantCulture))
+                + (samples > 0 ? ", " + Txt.Get("#PERI_sc_txall_skipped", samples.ToString(CultureInfo.InvariantCulture)) : "")
+                + (refused > 0 ? ", " + Txt.Get("#PERI_sc_txall_left", refused.ToString(CultureInfo.InvariantCulture)) : ""));
         return null;
     }
 
@@ -462,8 +463,8 @@ public sealed partial class DemoFreePlaySession
                 waiting++;
         }
         if (waiting > 0)
-            PostMessage(MessageCategory.Science, MessageSeverity.Info, "Transmission cancelled",
-                waiting.ToString(CultureInfo.InvariantCulture) + (waiting == 1 ? " result" : " results") + " not sent; the data is kept");
+            PostMessage(MessageCategory.Science, MessageSeverity.Info, Txt.Get("#PERI_sc_tx_cancel_title"),
+                Txt.Get(waiting == 1 ? "#PERI_sc_tx_cancel_one" : "#PERI_sc_tx_cancel_n", waiting.ToString(CultureInfo.InvariantCulture)));
         return null;
     }
 
@@ -499,9 +500,8 @@ public sealed partial class DemoFreePlaySession
                 : 0.0;
             RaiseScience(ScienceEventKind.Transmitted, job.VesselName, job.SourcePartId, sentPart, value);
         }
-        PostMessage(MessageCategory.Science, MessageSeverity.Warning, "Transmission cancelled: " + data.Title,
-            reason + " after " + job.Sent.ToString(CultureInfo.InvariantCulture) + " of " + job.Packets.ToString(CultureInfo.InvariantCulture)
-            + " packets" + (job.Sent > 0 ? "; the rest of the data is kept" : "; the data is kept"));
+        PostMessage(MessageCategory.Science, MessageSeverity.Warning, Txt.Get("#PERI_sc_tx_cancel_for", data.Title),
+            Txt.Get(job.Sent > 0 ? "#PERI_sc_tx_cancel_rest" : "#PERI_sc_tx_cancel_kept", reason, job.Sent.ToString(CultureInfo.InvariantCulture), job.Packets.ToString(CultureInfo.InvariantCulture)));
     }
 
     private void CompleteTransmission(int vesselIndex, ScienceTransmitJob job, string? sourcePartName, ScienceData data)
@@ -526,8 +526,8 @@ public sealed partial class DemoFreePlaySession
             ? ScienceValueEstimate.Transmitted(def, ScienceBodies, data.BodyName, data.Situation, data.TransmitScalar, data.LabBoost)
             : 0.0;
         RaiseScience(ScienceEventKind.Transmitted, job.VesselName, job.SourcePartId, data, value);
-        PostMessage(MessageCategory.Science, MessageSeverity.Good, "Transmitted " + data.Title,
-            data.Amount.ToString("0.#", CultureInfo.InvariantCulture) + " Mits of " + data.BodyName + " " + data.Situation.Words() + " data sent");
+        PostMessage(MessageCategory.Science, MessageSeverity.Good, Txt.Get("#PERI_sc_tx_done_title", data.Title),
+            Txt.Get("#PERI_sc_tx_done_body", data.Amount.ToString("0.#", CultureInfo.InvariantCulture), data.BodyName, data.Situation.Words()));
     }
 
     /// <summary>The line the part window shows for a transmission under way from or by this part, or null.</summary>
@@ -538,8 +538,9 @@ public sealed partial class DemoFreePlaySession
         {
             if (job.VesselName != name || (job.SourcePartId != partId && job.AntennaPartId != partId))
                 continue;
-            return "Transmitting " + job.SubjectId + ": " + job.Sent.ToString(CultureInfo.InvariantCulture) + "/" + job.Packets.ToString(CultureInfo.InvariantCulture)
-                + " packets" + (job.Paused ? " (paused: " + job.PauseReason + ")" : "");
+            return job.Paused
+                ? Txt.Get("#PERI_sc_tx_status_paused", job.SubjectId, job.Sent.ToString(CultureInfo.InvariantCulture), job.Packets.ToString(CultureInfo.InvariantCulture), job.PauseReason ?? "")
+                : Txt.Get("#PERI_sc_tx_status", job.SubjectId, job.Sent.ToString(CultureInfo.InvariantCulture), job.Packets.ToString(CultureInfo.InvariantCulture));
         }
         return null;
     }
@@ -609,9 +610,8 @@ public sealed partial class DemoFreePlaySession
         if (events.Count > 0)
         {
             var mits = events.Where(e => e.Kind == ScienceEventKind.Recovered).Sum(e => e.DataMits);
-            PostMessage(MessageCategory.Science, MessageSeverity.Good, "Science recovered: " + vesselName,
-                events.Count(e => e.Kind == ScienceEventKind.Recovered).ToString(CultureInfo.InvariantCulture) + " results, "
-                + mits.ToString("0.#", CultureInfo.InvariantCulture) + " Mits brought home");
+            PostMessage(MessageCategory.Science, MessageSeverity.Good, Txt.Get("#PERI_sc_rec_title", vesselName),
+                Txt.Get("#PERI_sc_rec_body", events.Count(e => e.Kind == ScienceEventKind.Recovered).ToString(CultureInfo.InvariantCulture), mits.ToString("0.#", CultureInfo.InvariantCulture)));
         }
         return events;
     }
@@ -670,18 +670,18 @@ public sealed partial class DemoFreePlaySession
         var entry = World.Vessels[vesselIndex];
         var crew = entry.Crew is { } c && c.TryGetValue(partId, out var names) ? names.Count : 0;
         if (crew < lab.CrewsRequired)
-            return "needs " + lab.CrewsRequired.ToString(CultureInfo.InvariantCulture) + " crew in the lab";
+            return Txt.Get("#PERI_sc_lab_need_crew", lab.CrewsRequired.ToString(CultureInfo.InvariantCulture));
         if (_scienceJobs.Any(j => j.SourceModule == LabSourceModule && j.SourcePartId == partId))
-            return "sending its science";
+            return Txt.Get("#PERI_sc_lab_sending");
         if (ScientistLevelsIn(entry, partId).Count == 0)
-            return "needs a scientist in the lab"; // plan 791 [P] (wiki): only scientists research; every level counts, level 0 too
+            return Txt.Get("#PERI_sc_lab_need_scientist"); // plan 791 [P] (wiki): only scientists research; every level counts, level 0 too
         var held = ScienceStateOf(vesselIndex, partId);
         if (!held.Stored.Any(d => IsPendingResearch(held, d)))
-            return "no data to research";
+            return Txt.Get("#PERI_sc_lab_no_data");
         if (held.Lab is { } l && TryFindPart(entry, partId, out var labPart) && TryLabOf(labPart.PartName, out _, out var cap) && cap is not null && l.StoredScience >= cap.ScienceCap - 1e-9)
-            return "the lab's science is full; send it first"; // plan 791 [P] (wiki): research stops at 500 stored science until it is sent
+            return Txt.Get("#PERI_sc_lab_full"); // plan 791 [P] (wiki): research stops at 500 stored science until it is sent
         if (entry.Inventory is null || entry.Inventory.PoolElectricCharge <= ElectricalSystem.Epsilon)
-            return "no electric charge";
+            return Txt.Get("#PERI_sc_no_ec");
         return null;
     }
 
@@ -689,7 +689,7 @@ public sealed partial class DemoFreePlaySession
     public string? ToggleLab(int vesselIndex, string partId)
     {
         if (vesselIndex != PrimaryVesselIndex || !TryFindPart(World.Vessels[vesselIndex], partId, out var part) || !TryLabOf(part.PartName, out var lab, out var converter) || converter is null)
-            return "no lab";
+            return Txt.Get("#PERI_sc_no_lab");
         var state = ScienceStateOf(vesselIndex, partId);
         var running = state.Lab?.Running ?? false;
         if (!running && LabCannotRun(vesselIndex, partId, lab) is { } why)
@@ -725,7 +725,7 @@ public sealed partial class DemoFreePlaySession
     private string? FileIntoLab(int vesselIndex, string partId, int module, int dataIndex, ScienceData data, string? onlyLab = null)
     {
         if (LabTargetFor(vesselIndex, partId, data, onlyLab) is not { Why: null } target)
-            return LabTargetFor(vesselIndex, partId, data, onlyLab)?.Why ?? "no lab";
+            return LabTargetFor(vesselIndex, partId, data, onlyLab)?.Why ?? Txt.Get("#PERI_sc_no_lab");
         var source = ScienceStateOf(vesselIndex, partId);
         if (module == ScienceDialogRequest.ContainerModule)
         {
