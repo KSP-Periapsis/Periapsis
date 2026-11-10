@@ -38,7 +38,7 @@ public sealed partial class DemoFreePlaySession
         actionId.StartsWith(ActionTransferCrewPrefix, StringComparison.Ordinal) || string.Equals(actionId, ActionTransferResources, StringComparison.Ordinal);
 
     private string? TransferWindowRefusal(int vesselIndex) =>
-        vesselIndex != PrimaryVesselIndex ? ActionText.NotControlled : PrimaryKind != VesselKind.Craft ? "only on a craft" : null;
+        vesselIndex != PrimaryVesselIndex ? ActionText.NotControlled : PrimaryKind != VesselKind.Craft ? Periapsis.Data.Localization.OwnText.Get("#PERI_xf_only_craft") : null;
 
     private string TitleOfPart(int vesselIndex, string partId) => GetPartInfo(vesselIndex, partId)?.DisplayName ?? partId;
 
@@ -114,7 +114,7 @@ public sealed partial class DemoFreePlaySession
         World.SetCrew(vesselIndex, CrewTransfer.Move(CrewOf(vesselIndex), crewName, destinationPartId));
         SyncCrewMass(); // the person's mass moves with them (plan 471)
         PostMessage(MessageCategory.Crew, MessageSeverity.Info,
-            crewName + " moved to " + TitleOfPart(vesselIndex, destinationPartId), "From " + (from is null ? "" : TitleOfPart(vesselIndex, from)) + ".");
+            Periapsis.Data.Localization.OwnText.Get("#PERI_xf_moved", crewName, TitleOfPart(vesselIndex, destinationPartId)), Periapsis.Data.Localization.OwnText.Get("#PERI_xf_moved_from", from is null ? "" : TitleOfPart(vesselIndex, from)));
         return null;
     }
 
@@ -142,8 +142,8 @@ public sealed partial class DemoFreePlaySession
     public string? ResourceTransferRulesRefusal(int vesselIndex, string partA, string partB) =>
         ResourceTransferRules.Verdict(TransferPathBetween(vesselIndex, partA, partB), ResourceTransferObeysCrossfeed, ResourceTransferGateClosed) switch
         {
-            TransferVerdict.NoCrossfeed => "These parts cannot crossfeed with each other",
-            TransferVerdict.NeedsUpgrade => NeedsUpgrade(FacilityBuildings.ResearchAndDevelopment, "Resources cannot be moved between stages or vessels yet"),
+            TransferVerdict.NoCrossfeed => Periapsis.Data.Localization.OwnText.Get("#PERI_xf_no_crossfeed"),
+            TransferVerdict.NeedsUpgrade => NeedsUpgrade(FacilityBuildings.ResearchAndDevelopment, Periapsis.Data.Localization.OwnText.Get("#PERI_xf_needs_upgrade")),
             _ => null,
         };
 
@@ -153,19 +153,19 @@ public sealed partial class DemoFreePlaySession
         if (TransferWindowRefusal(vesselIndex) is { } why)
             return why;
         if (string.Equals(fromPartId, toPartId, StringComparison.Ordinal))
-            return "That is the source part.";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_xf_is_source");
         if (World.Vessels[vesselIndex].Inventory is not { } inv)
-            return "no resources";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_xf_no_resources");
         var (have, _) = ResourceTransfer.Held(inv, resource, fromPartId);
         var (held, capacity) = ResourceTransfer.Held(inv, resource, toPartId);
         if (capacity <= 0)
-            return "That part does not hold " + resource + ".";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_xf_not_hold", resource);
         if (ResourceTransferRulesRefusal(vesselIndex, fromPartId, toPartId) is { } rule)
             return rule;
         if (have <= 1e-9)
-            return "Nothing to transfer.";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_xf_nothing");
         if (string.Equals(resource, ResourceTransfer.Combined, StringComparison.Ordinal))
-            return ResourceTransfer.CombinedLimit(inv, fromPartId, toPartId) <= 1e-9 ? "The destination is full or lacks one of them." : null;
+            return ResourceTransfer.CombinedLimit(inv, fromPartId, toPartId) <= 1e-9 ? Periapsis.Data.Localization.OwnText.Get("#PERI_xf_dest_full") : null;
         return capacity - held <= 1e-9 ? "The destination is full." : null;
     }
 

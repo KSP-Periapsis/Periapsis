@@ -95,7 +95,7 @@ public sealed partial class DemoFreePlaySession
             return 0.0;
         }
         var charge = LaunchChargeOf(cost);
-        PostMessage(MessageCategory.Vessel, MessageSeverity.Info, "Launch cost: " + FundsText(charge), "Funds in hand: " + FundsText(_funds.Balance) + ".", toast: true);
+        PostMessage(MessageCategory.Vessel, MessageSeverity.Info, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_launch_cost", FundsText(charge)), Periapsis.Data.Localization.OwnText.Get("#PERI_msg_funds_in_hand", FundsText(_funds.Balance)), toast: true);
         // Plan 424: a strategy's discount on the launch has its price in reputation.
         Strategies?.SettleCharge(StrategyReasons.VesselRollout, cost.LaunchCharge);
         return charge;
@@ -147,7 +147,7 @@ public sealed partial class DemoFreePlaySession
             return "Not enough funds.";
         Strategies?.SettleCharge(StrategyReasons.RnDPartPurchase, part.EntryCost ?? 0.0);
         Tech.MarkPurchased(part.Name);
-        PostMessage(MessageCategory.Science, MessageSeverity.Good, "Part bought: " + PartDisplayName(part), FundsText(cost) + " spent. Funds in hand: " + FundsText(_funds.Balance) + ".");
+        PostMessage(MessageCategory.Science, MessageSeverity.Good, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_part_bought", PartDisplayName(part)), Periapsis.Data.Localization.OwnText.Get("#PERI_msg_part_bought_text", FundsText(cost), FundsText(_funds.Balance)));
         return null;
     }
 
@@ -198,8 +198,8 @@ public sealed partial class DemoFreePlaySession
             var lines = FundsLinesFor(index);
             _pendingRecoveryFunds = lines;
             _funds!.Earn(lines.Total, FundsReason.Recovery);
-            PostMessage(MessageCategory.Vessel, MessageSeverity.Good, "Funds recovered: " + FundsText(lines.Total),
-                name + " was worth " + FundsText(lines.PartsRefund + lines.ResourcesRefund) + " at " + (lines.Fraction * 100.0).ToString("0.#", CultureInfo.InvariantCulture) + " % (" + (lines.DistanceMetres / 1000.0).ToString("N1", CultureInfo.InvariantCulture) + " km from the space centre).");
+            PostMessage(MessageCategory.Vessel, MessageSeverity.Good, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_funds_recovered", FundsText(lines.Total)),
+                Periapsis.Data.Localization.OwnText.Get("#PERI_msg_funds_recovered_text", name, FundsText(lines.PartsRefund + lines.ResourcesRefund), (lines.Fraction * 100.0).ToString("0.#", CultureInfo.InvariantCulture), (lines.DistanceMetres / 1000.0).ToString("N1", CultureInfo.InvariantCulture)));
             // Plan 477: no toast. The recovery summary window shows the same funds, so a toast beside it said it twice; the log keeps the message.
         }
         LastRecoveredScience = RecoverScience(World.Vessels[index], name);

@@ -1563,19 +1563,22 @@ public sealed partial class VesselEditor : Node
             mass += e.MassTonnes ?? (known ? def?.MassTonnes ?? 0.0 : 0.0);
         }
         mass += CrewMassTonnes(_draft); // plan 471: dry mass is the craft without propellant, with the people in it
-        var summary = string.Format(CultureInfo.InvariantCulture, "{0} part{1}, {2:F3} t dry", parts, parts == 1 ? "" : "s", mass);
+        var massText = mass.ToString("F3", CultureInfo.InvariantCulture);
+        var summary = parts == 1
+            ? Txt.Get("#PERI_ed_summary_one", massText)
+            : Txt.Get("#PERI_ed_summary_parts", parts.ToString(CultureInfo.InvariantCulture), massText);
         if (_lockedCount > 0)
-            summary += ", " + _lockedCount + " locked";
+            summary += ", " + Txt.Get("#PERI_ed_summary_locked", _lockedCount.ToString(CultureInfo.InvariantCulture));
         // Plans 415 and 427: a career game shows what the craft costs (dry in the bracket once it holds fuel) and the launch charge when launch clamps or a strategy make it differ; the funds are the career bar's.
         if (_cost is { } cost)
         {
-            summary += ", cost " + cost.Text();
+            summary += ", " + Txt.Get("#PERI_ed_summary_cost", cost.Text());
             var session = FundsSession?.Invoke();
             var charge = session?.LaunchChargeOf(cost) ?? cost.LaunchCharge;
             if (System.Math.Abs(charge - cost.Total) > 0.5)
             {
                 var note = session?.StrategyChargeNote(Periapsis.Sim.Career.StrategyReasons.VesselRollout, cost.LaunchCharge);
-                summary += " (launch " + charge.ToString("N0", CultureInfo.InvariantCulture) + (note is null ? "" : ", " + note) + ")";
+                summary += " (" + Txt.Get("#PERI_ed_summary_launch", charge.ToString("N0", CultureInfo.InvariantCulture)) + (note is null ? "" : ", " + note) + ")";
             }
         }
         var line = ActionGroupsMode ? Txt.Get("#PERI_ed_action_groups_pick_a_group_click_a_p") : _placement.Placing || _placement.FairingBuilding ? _placement.DescribeHand() : _gizmo.Selected is not null ? DescribeGizmo() : _lastNote;

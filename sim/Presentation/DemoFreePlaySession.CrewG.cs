@@ -151,13 +151,13 @@ public sealed partial class DemoFreePlaySession
             switch (ev)
             {
                 case CrewGEvent.Warned:
-                    PostMessage(MessageCategory.Crew, MessageSeverity.Warning, name + ": vision greying", name + " is struggling under the load.");
+                    PostMessage(MessageCategory.Crew, MessageSeverity.Warning, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_g_grey", name), Periapsis.Data.Localization.OwnText.Get("#PERI_msg_g_grey_text", name));
                     break;
                 case CrewGEvent.Lost:
-                    PostMessage(MessageCategory.Crew, MessageSeverity.Critical, name + ": lost consciousness!", name + " has passed out under the load.", toast: true);
+                    PostMessage(MessageCategory.Crew, MessageSeverity.Critical, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_g_lost", name), Periapsis.Data.Localization.OwnText.Get("#PERI_msg_g_lost_text", name), toast: true);
                     break;
                 case CrewGEvent.Woke:
-                    PostMessage(MessageCategory.Crew, MessageSeverity.Good, name + ": regained consciousness.", name + " is awake again.", toast: true);
+                    PostMessage(MessageCategory.Crew, MessageSeverity.Good, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_g_woke", name), Periapsis.Data.Localization.OwnText.Get("#PERI_msg_g_woke_text", name), toast: true);
                     break;
             }
             var flagChanged = before.Unconscious != after.Unconscious;

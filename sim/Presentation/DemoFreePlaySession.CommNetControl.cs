@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.CommNet;
 using Periapsis.Sim.Math;
@@ -154,13 +155,13 @@ public sealed partial class DemoFreePlaySession
                 continue;
             if (change.Connected)
             {
-                PostMessage(MessageCategory.Vessel, MessageSeverity.Good, "Signal regained: " + change.Name, "The vessel has a connection home again.");
+                PostMessage(MessageCategory.Vessel, MessageSeverity.Good, Txt.Get("#PERI_msg_signal_regained", change.Name), Txt.Get("#PERI_msg_signal_regained_text"));
             }
             else
             {
                 var state = PrimaryControlState;
-                var what = state == ControlState.None ? "No control until the connection returns." : state == ControlState.Partial ? "Partial control only until the connection returns." : "A crew still flies it.";
-                PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, "Signal lost: " + change.Name, what);
+                var what = state == ControlState.None ? Txt.Get("#PERI_msg_ctl_none") : state == ControlState.Partial ? Txt.Get("#PERI_msg_ctl_partial") : Txt.Get("#PERI_msg_ctl_crew");
+                PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, Txt.Get("#PERI_msg_signal_lost", change.Name), what);
             }
         }
     }

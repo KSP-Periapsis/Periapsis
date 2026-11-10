@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Collections.Generic;
 using System.Globalization;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Career;
 
@@ -142,27 +143,27 @@ public static class FacilityLimitKeys
     /// <summary>The label of a key (the project's own words; the head may show the install's text for the same stat instead).</summary>
     public static string Label(string key) => key switch
     {
-        MaxParts => "Max parts",
-        ActionGroups => "Assigning actions to groups",
-        CustomActionGroups => "Custom action groups",
-        MaxMassTonnes => "Max mass",
-        MaxHeightMetres => "Max height",
-        MaxWidthMetres => "Max width",
-        MaxLengthMetres => "Max length",
-        PatchedConics => "Patched conics in the map",
-        ManeuverNodes => "Manoeuvre nodes",
-        DsnPower => "DSN power",
-        TrackedObjectClass => "Unowned object tracking",
-        MaxContracts => "Max active contracts",
-        FlightPlanning => "Flight planning",
-        MaxCrew => "Crew capacity",
-        Eva => "Crew may go outside",
-        EvaFlags => "Flags may be planted",
-        ScienceLimit => "Research science limit",
-        EvaSurfaceSamples => "Surface samples on foot",
-        ResourceTransfer => "Resource transfer",
-        MaxStrategies => "Max active strategies",
-        MaxCommitmentPercent => "Max commitment",
+        MaxParts => Txt.Get("#PERI_fl_label_maxparts"),
+        ActionGroups => Txt.Get("#PERI_fl_label_actiongroups"),
+        CustomActionGroups => Txt.Get("#PERI_fl_label_customgroups"),
+        MaxMassTonnes => Txt.Get("#PERI_fl_label_maxmass"),
+        MaxHeightMetres => Txt.Get("#PERI_fl_label_maxheight"),
+        MaxWidthMetres => Txt.Get("#PERI_fl_label_maxwidth"),
+        MaxLengthMetres => Txt.Get("#PERI_fl_label_maxlength"),
+        PatchedConics => Txt.Get("#PERI_fl_label_conics"),
+        ManeuverNodes => Txt.Get("#PERI_fl_label_nodes"),
+        DsnPower => Txt.Get("#PERI_fl_label_dsn"),
+        TrackedObjectClass => Txt.Get("#PERI_fl_label_tracking"),
+        MaxContracts => Txt.Get("#PERI_fl_label_contracts"),
+        FlightPlanning => Txt.Get("#PERI_fl_label_planning"),
+        MaxCrew => Txt.Get("#PERI_fl_label_crew"),
+        Eva => Txt.Get("#PERI_fl_label_eva"),
+        EvaFlags => Txt.Get("#PERI_fl_label_flags"),
+        ScienceLimit => Txt.Get("#PERI_fl_label_science"),
+        EvaSurfaceSamples => Txt.Get("#PERI_fl_label_samples"),
+        ResourceTransfer => Txt.Get("#PERI_fl_label_transfer"),
+        MaxStrategies => Txt.Get("#PERI_fl_label_strategies"),
+        MaxCommitmentPercent => Txt.Get("#PERI_fl_label_commitment"),
         _ => key,
     };
 
@@ -276,9 +277,9 @@ public sealed record FacilityLimits
             var value = Value(key);
             string text;
             if (value is null)
-                text = "not recorded";
+                text = Txt.Get("#PERI_fl_not_recorded");
             else if (FacilityLimitKeys.IsFlag(key))
-                text = value.Value != 0.0 ? "yes" : "no";
+                text = Txt.Get(value.Value != 0.0 ? "#PERI_fl_yes" : "#PERI_fl_no");
             else if (key == FacilityLimitKeys.DsnPower)
                 text = Periapsis.Sim.CommNet.AntennaUnits.Format(value.Value); // plan 429: the tooltip shows the DSN range as an antenna range ("2 Gm"), once a figure is recorded
             else

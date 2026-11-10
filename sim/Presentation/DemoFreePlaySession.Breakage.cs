@@ -87,7 +87,7 @@ public sealed partial class DemoFreePlaySession
         // Plan 433: a broken radiator draws nothing (the EC snapshot skips it); a broken antenna is retracted above, so the comm network counts it as unextended.
         if (kind == BreakableKind.Radiator && vesselIndex == PrimaryVesselIndex)
             RebuildEcSnapshot();
-        PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, PartTitleOf(partName) + " broke", cause);
+        PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, Txt.Get("#PERI_msg_broke_title", PartTitleOf(partName)), cause);
         return null;
     }
 

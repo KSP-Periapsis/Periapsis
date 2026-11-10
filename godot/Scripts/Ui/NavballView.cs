@@ -169,7 +169,7 @@ public sealed partial class NavballView : Control
         _speedValue = speedValue;
         _speedCaption = (Label)speedBox.GetChild(0);
         AddChild(_speedBox);
-        var (verticalBox, verticalValue) = UiKit.Readout("VERTICAL VELOCITY", "0.0 m/s", HorizontalAlignment.Left);
+        var (verticalBox, verticalValue) = UiKit.Readout(Periapsis.Data.Localization.OwnText.Get("#PERI_hudt_cap_vertical"), "0.0 m/s", HorizontalAlignment.Left);
         _verticalBox = verticalBox;
         _verticalValue = verticalValue;
         AddChild(_verticalBox);

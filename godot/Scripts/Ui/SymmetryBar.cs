@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Periapsis.Sim.Craft;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -48,8 +49,8 @@ public sealed partial class SymmetryBar : Control
 
         var row = new HBoxContainer();
         row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
-        row.AddChild(UiKit.Text("Symmetry", UiTheme.FontBody, UiTheme.TextDim));
-        _method = UiKit.Segmented(new[] { "Radial", "Mirror" }, 0, // Plan 390: the labels are the code's own names: Radial is the ring (a rotation), Mirror the reflected twin.
+        row.AddChild(UiKit.Text(Txt.Get("#PERI_sym_symmetry"), UiTheme.FontBody, UiTheme.TextDim));
+        _method = UiKit.Segmented(new[] { Txt.Get("#PERI_sym_radial"), Txt.Get("#PERI_sym_mirror") }, 0, // Plan 390: the labels are the code's own names: Radial is the ring (a rotation), Mirror the reflected twin.
              i =>
         {
             _draft().ToolMethod = i == 0 ? EditorSymmetryMethod.Radial : EditorSymmetryMethod.Mirror;
@@ -64,7 +65,7 @@ public sealed partial class SymmetryBar : Control
         });
         _count.Name = "Count";
         row.AddChild(_count);
-        _snap = new Button { Text = "Snap", ToggleMode = false, FocusMode = Control.FocusModeEnum.None, Name = "Snap" };
+        _snap = new Button { Text = Txt.Get("#PERI_sym_snap"), ToggleMode = false, FocusMode = Control.FocusModeEnum.None, Name = "Snap" };
         _snap.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton + 2));
         UiKit.WithHotkey(_snap, "editor.toggle_surface_snap");
         _snap.Pressed += () =>
@@ -117,13 +118,13 @@ public sealed partial class SymmetryBar : Control
         if (_method is null || _count is null || _snap is null || _state is null || _axes is null)
             return;
         var draft = _draft();
-        _axes.Text = draft.GizmoLocalAxes ? "Axes: Local" : "Axes: Absolute";
-        _axes.TooltipText = "Move and Rotate handles follow the part's own axes (Local) or the assembly's (Absolute)";
+        _axes.Text = Txt.Get(draft.GizmoLocalAxes ? "#PERI_sym_axes_local" : "#PERI_sym_axes_absolute");
+        _axes.TooltipText = Txt.Get("#PERI_sym_axes_tip");
         var shownMethod = ShownMethod(draft);
         UiKit.SetSegment(_method, shownMethod == EditorSymmetryMethod.Mirror ? 1 : 0);
         UiKit.SetSegment(_count, Math.Max(0, Array.IndexOf(EditorSymmetry.CopyCounts, ShownCount(draft))));
         // Plan 561: Radial is the plane mirror, so only 1x and 2x exist; the other counts are greyed with the reason.
-        var reason = "Radial is one twin across a plane: only 1x and 2x (Mirror has the larger counts)";
+        var reason = Txt.Get("#PERI_sym_radial_limit");
         for (var i = 0; i < _count.GetChildCount(); i++)
         {
             if (_count.GetChild(i) is not Button b || i >= EditorSymmetry.CopyCounts.Length)
@@ -133,12 +134,13 @@ public sealed partial class SymmetryBar : Control
             b.TooltipText = allowed ? "" : reason;
         }
         UiKit.SetButtonLook(_snap, draft.SurfaceSnap ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
-        var about = shownMethod == EditorSymmetryMethod.Mirror ? "reflected twin opposite the aim" : "turned evenly about the target";
-        var word = shownMethod == EditorSymmetryMethod.Mirror ? "Mirror" : "Radial";
+        var about = Txt.Get(shownMethod == EditorSymmetryMethod.Mirror ? "#PERI_sym_about_mirror" : "#PERI_sym_about_radial");
+        var word = Txt.Get(shownMethod == EditorSymmetryMethod.Mirror ? "#PERI_sym_mirror" : "#PERI_sym_radial");
+        var snap8 = draft.SurfaceSnap ? ", " + Txt.Get("#PERI_sym_snap_8") : "";
         var shown = ShownCount(draft);
         _state.Text = shown <= 1
-            ? "x1" + (draft.SurfaceSnap ? ", snap 8" : "")
-            : $"{word} x{shown} ({about}{(draft.SurfaceSnap ? ", snap 8" : "")})";
+            ? "x1" + snap8
+            : Txt.Get("#PERI_sym_state", word, shown.ToString(System.Globalization.CultureInfo.InvariantCulture), about + snap8);
     }
 
     /// <summary>The method button row (the harness presses its buttons).</summary>

@@ -86,7 +86,7 @@ public static class ControlRules
     {
         if (Refusal(state, ControlAction.ManoeuvreNode) is { } why)
             return why;
-        return networkOn && crewed && !connected && !hasPilot ? "no connection: a pilot is needed to plan manoeuvres" : null;
+        return networkOn && crewed && !connected && !hasPilot ? Periapsis.Data.Localization.OwnText.Get("#PERI_ctl_no_pilot") : null;
     }
 
     /// <summary>
@@ -97,5 +97,5 @@ public static class ControlRules
 
     /// <summary>The message a head shows when a command is refused in <paramref name="state"/> (null when it is allowed).</summary>
     public static string? Refusal(ControlState state, ControlAction action) =>
-        Allows(state, action) ? null : state == ControlState.None ? "no connection: the vessel cannot be commanded" : "no connection: partial control only";
+        Allows(state, action) ? null : state == ControlState.None ? Periapsis.Data.Localization.OwnText.Get("#PERI_ctl_none") : Periapsis.Data.Localization.OwnText.Get("#PERI_ctl_partial");
 }

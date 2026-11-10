@@ -53,6 +53,11 @@ public sealed record EditorBodyChoice(string Name, double Mu, double RadiusMetre
 /// <summary>Plan 592: where on the body the readout is for: an altitude above the surface, or vacuum (<see cref="AltitudeMetres"/> null).</summary>
 public readonly record struct EditorCondition(string Label, double? AltitudeMetres)
 {
+    /// <summary>What the player reads: <see cref="Label"/> (English, what code compares) in the active language for sea level and vacuum; the heights are numbers.</summary>
+    public string DisplayLabel => AltitudeMetres is null
+        ? Periapsis.Data.Localization.OwnText.Get("#PERI_ed_vacuum")
+        : AltitudeMetres is <= 0.0 ? Periapsis.Data.Localization.OwnText.Get("#PERI_ed_sea_level") : Label;
+
     /// <summary>The choices the editor offers.</summary>
     public static IReadOnlyList<EditorCondition> All { get; } = new[]
     {

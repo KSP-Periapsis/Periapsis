@@ -7,6 +7,7 @@ using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Career;
 
@@ -27,17 +28,17 @@ public readonly record struct FacilityViolation(string Building, int Level, stri
     /// <summary>"40 parts: the Vehicle Assembly Building (level 1) supports 30; upgrade it." and the like.</summary>
     public string Text()
     {
-        var name = "the " + HubFacilityRules.DisplayName(Building) + " (level " + Level.ToString(CultureInfo.InvariantCulture) + ")";
+        var name = Txt.Get("#PERI_fl_building", HubFacilityRules.DisplayName(Building), Level.ToString(CultureInfo.InvariantCulture));
         var actual = Actual.ToString("0.##", CultureInfo.InvariantCulture);
         var limit = Limit.ToString("0.##", CultureInfo.InvariantCulture);
         return Key switch
         {
-            FacilityLimitKeys.MaxParts => actual + " parts: " + name + " supports " + limit + ".",
-            FacilityLimitKeys.MaxMassTonnes => "mass " + actual + " t: " + name + " lifts " + limit + " t.",
-            FacilityLimitKeys.MaxHeightMetres => "height " + actual + " m: " + name + " takes " + limit + " m.",
-            FacilityLimitKeys.MaxWidthMetres => "width " + actual + " m: " + name + " takes " + limit + " m.",
-            FacilityLimitKeys.MaxLengthMetres => "length " + actual + " m: " + name + " takes " + limit + " m.",
-            _ => FacilityLimitKeys.Label(Key) + " " + actual + ": " + name + " allows " + limit + ".",
+            FacilityLimitKeys.MaxParts => Txt.Get("#PERI_fl_v_parts", actual, name, limit),
+            FacilityLimitKeys.MaxMassTonnes => Txt.Get("#PERI_fl_v_mass", actual, name, limit),
+            FacilityLimitKeys.MaxHeightMetres => Txt.Get("#PERI_fl_v_height", actual, name, limit),
+            FacilityLimitKeys.MaxWidthMetres => Txt.Get("#PERI_fl_v_width", actual, name, limit),
+            FacilityLimitKeys.MaxLengthMetres => Txt.Get("#PERI_fl_v_length", actual, name, limit),
+            _ => Txt.Get("#PERI_fl_v_other", FacilityLimitKeys.Label(Key), actual, name, limit),
         };
     }
 }
@@ -62,11 +63,11 @@ public static class FacilityLimitRules
             return null;
         var building = EditorBuildingOf(facility);
         var limits = levels.LimitsOf(building);
-        string? what = limits.ActionGroups == false ? "Action groups are locked"
-            : group >= Periapsis.Sim.Craft.ActionGroupFlags.Custom01 && limits.CustomActionGroups == false ? "Custom action groups are locked"
+        string? what = limits.ActionGroups == false ? Txt.Get("#PERI_fl_ag_locked")
+            : group >= Periapsis.Sim.Craft.ActionGroupFlags.Custom01 && limits.CustomActionGroups == false ? Txt.Get("#PERI_fl_cag_locked")
             : null;
         return what is null ? null
-            : what + ": upgrade the " + HubFacilityRules.DisplayName(building) + " (it is at level " + levels.LevelOf(building).ToString(System.Globalization.CultureInfo.InvariantCulture) + ").";
+            : Txt.Get("#PERI_fl_ag_upgrade", what, HubFacilityRules.DisplayName(building), levels.LevelOf(building).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     /// <summary>The building a launch site belongs to: the runway's, or the pad's for any other site.</summary>
@@ -104,7 +105,7 @@ public static class FacilityLimitRules
         var violations = Violations(levels, editorBuilding, siteBuilding, stats);
         if (violations.Count == 0)
             return null;
-        return "Cannot launch: " + string.Join(" ", violations.Select(v => v.Text())) + " Upgrade the building to launch this craft.";
+        return Txt.Get("#PERI_fl_cannot_launch", string.Join(" ", violations.Select(v => v.Text())));
     }
 
     /// <summary>The part count the editor building supports, or null for no limit.</summary>

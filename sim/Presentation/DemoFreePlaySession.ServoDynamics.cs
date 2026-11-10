@@ -316,8 +316,8 @@ public sealed partial class DemoFreePlaySession
         {
             JointOverloadCount++;
             JointBreakCount++;
-            PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, PartTitleOf(b.PartName) + " broke off",
-                string.Format(ci, "The joint carried {0:0} % of its limit ({1:0.#} kN, {2:0.#} kN m) and came apart.", b.Result.Ratio * 100.0, b.Result.Force / 1000.0, b.Result.Torque / 1000.0));
+            PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_joint_broke", PartTitleOf(b.PartName)),
+                Periapsis.Data.Localization.OwnText.Get("#PERI_msg_joint_broke_text", (b.Result.Ratio * 100.0).ToString("0", ci), (b.Result.Force / 1000.0).ToString("0.#", ci), (b.Result.Torque / 1000.0).ToString("0.#", ci)));
         }
     }
 
@@ -325,7 +325,7 @@ public sealed partial class DemoFreePlaySession
     {
         JointOverloadCount++;
         var ci = System.Globalization.CultureInfo.InvariantCulture;
-        PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, PartTitleOf(partName) + " overloaded",
-            string.Format(ci, "The joint carries {0:0} % of its limit ({1:0.#} kN, {2:0.#} kN m) and holds until the load falls.", result.Ratio * 100.0, result.Force / 1000.0, result.Torque / 1000.0));
+        PostMessage(MessageCategory.Vessel, MessageSeverity.Warning, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_joint_over", PartTitleOf(partName)),
+            Periapsis.Data.Localization.OwnText.Get("#PERI_msg_joint_over_text", (result.Ratio * 100.0).ToString("0", ci), (result.Force / 1000.0).ToString("0.#", ci), (result.Torque / 1000.0).ToString("0.#", ci)));
     }
 }

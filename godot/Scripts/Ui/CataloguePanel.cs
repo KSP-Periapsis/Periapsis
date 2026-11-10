@@ -312,7 +312,7 @@ public sealed partial class CataloguePanel : Control
             var searching = !string.IsNullOrWhiteSpace(_search);
             _count.Text = shown.Count == 0
                 ? (searching ? Txt.Get("#PERI_cat_no_subassembly_matches") : Txt.Get("#PERI_cat_no_subassemblies_yet_right_click_a_p"))
-                : $"{shown.Count} subassembl{(shown.Count == 1 ? "y" : "ies")}" + (searching ? " matching" : "");
+                : Txt.Get(shown.Count == 1 ? (searching ? "#PERI_cat_sub_one_match" : "#PERI_cat_sub_one") : (searching ? "#PERI_cat_sub_n_match" : "#PERI_cat_sub_n"), shown.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
     }
 
@@ -327,7 +327,7 @@ public sealed partial class CataloguePanel : Control
         label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         label.CustomMinimumSize = new Vector2(0, captionHeight);
         label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        var line = $"{info.PartCount} part{(info.PartCount == 1 ? "" : "s")}, {info.MassTonnes.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} t"
+        var line = Txt.Get(info.PartCount == 1 ? "#PERI_cat_sub_line_one" : "#PERI_cat_sub_line", info.PartCount.ToString(System.Globalization.CultureInfo.InvariantCulture), info.MassTonnes.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))
             + (ShowSubassemblyCost?.Invoke() == true ? ", " + info.Cost.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) : "");
         var detail = UiKit.Text(line, UiTheme.FontCaption, UiTheme.TextDim);
         detail.HorizontalAlignment = HorizontalAlignment.Center;
@@ -523,10 +523,10 @@ public sealed partial class CataloguePanel : Control
             };
             filterRow.AddChild(_sizeDropdown);
         }
-        _sortDropdown = new OptionButton { Name = "SortBy", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = "Sort the parts by" };
+        _sortDropdown = new OptionButton { Name = "SortBy", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_cat_sort_tip") };
         _sortDropdown.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
         foreach (var key in Enum.GetValues<PartSortKey>())
-            _sortDropdown.AddItem(Txt.Get("#PERI_cat_sort_x", key.ToString().ToLowerInvariant()));
+            _sortDropdown.AddItem(Txt.Get("#PERI_cat_sort_x", Txt.Get(key switch { PartSortKey.Mass => "#PERI_cat_key_mass", PartSortKey.Cost => "#PERI_cat_key_cost", PartSortKey.Size => "#PERI_cat_key_size", _ => "#PERI_cat_key_name" })));
         _sortDropdown.Select((int)SessionSortKey);
         _sortDropdown.ItemSelected += index =>
         {
@@ -734,7 +734,11 @@ public sealed partial class CataloguePanel : Control
         if (_count is not null)
         {
             var hidden = gated && !_showLocked ? PartSizeRules.Filter(searching ? PartCatalogueQuery.Filter(_parts, _displayName, _search) : PartCatalogueQuery.Filter(_parts, _displayName, null, _category), _sizes).Count - shown.Count : 0;
-            _count.Text = $"{shown.Count} part{(shown.Count == 1 ? "" : "s")}" + (searching ? " matching" : " in " + _category) + (_sizes.Count > 0 ? " of size " + string.Join(", ", _sizes.Select(PartSizeRules.LabelOf)) : "") + (hidden > 0 ? $" ({hidden} locked, hidden)" : "");
+            var one = shown.Count == 1;
+            var n = shown.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            _count.Text = (searching ? Txt.Get(one ? "#PERI_cat_n_match_one" : "#PERI_cat_n_match", n) : Txt.Get(one ? "#PERI_cat_n_in_one" : "#PERI_cat_n_in", n, _category))
+                + (_sizes.Count > 0 ? " " + Txt.Get("#PERI_cat_of_size", string.Join(", ", _sizes.Select(PartSizeRules.LabelOf))) : "")
+                + (hidden > 0 ? " " + Txt.Get("#PERI_cat_hidden_locked", hidden.ToString(System.Globalization.CultureInfo.InvariantCulture)) : "");
         }
     }
 

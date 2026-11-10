@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Craft;
 
@@ -91,8 +92,8 @@ public sealed partial class EditorStaging
     /// <summary>The card title: <c>Stage N</c>, with <c>(current)</c> on the stage that fires first.</summary>
     public static string Title(EditorAssemblyDraft draft, int rawStage) =>
         IsActive(draft, rawStage)
-            ? "Stage " + DisplayNumber(draft, rawStage).ToString(CultureInfo.InvariantCulture) + " (current)"
-            : "Stage " + DisplayNumber(draft, rawStage).ToString(CultureInfo.InvariantCulture);
+            ? Txt.Get("#PERI_stg_title_current", DisplayNumber(draft, rawStage).ToString(CultureInfo.InvariantCulture))
+            : Txt.Get("#PERI_stg_title", DisplayNumber(draft, rawStage).ToString(CultureInfo.InvariantCulture));
 
     /// <summary>The stage rows in the order the column shows them: the stage that fires first at the bottom, so the list is the draft's rows reversed.</summary>
     public static IReadOnlyList<EditorStageRow> ColumnRows(EditorAssemblyDraft draft)
@@ -456,8 +457,8 @@ public sealed partial class EditorStaging
     /// <summary>The footer text: the craft's total delta-v, or a dash when there is none.</summary>
     public static string TotalText(EditorStageReadout readout) =>
         readout.TotalDeltaV is { } total && total > 0
-            ? "Total dV " + ((int)total).ToString(CultureInfo.InvariantCulture) + " m/s"
-            : "Total dV -";
+            ? Txt.Get("#PERI_stg_total_dv", ((int)total).ToString(CultureInfo.InvariantCulture))
+            : Txt.Get("#PERI_stg_total_dv_none");
 
     /// <summary>A card's delta-v and thrust-to-weight text (empty when the stage has neither).</summary>
     public static string ReadoutText(EditorStageAnalysis.StageAnalysisRow row) =>

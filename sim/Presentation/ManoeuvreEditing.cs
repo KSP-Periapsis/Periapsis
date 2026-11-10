@@ -53,6 +53,9 @@ public static class ManoeuvreEditing
     /// <summary>Axis names by component: 0 prograde, 1 normal, 2 radial.</summary>
     public static readonly string[] AxisNames = { "prograde", "normal", "radial" };
 
+    /// <summary>The axis name the player reads, in the active language (<see cref="AxisNames"/> stay the English ids).</summary>
+    public static string AxisLabel(int axis) => Periapsis.Data.Localization.OwnText.Get(axis switch { 0 => "#PERI_man_axis_prograde", 1 => "#PERI_man_axis_normal", _ => "#PERI_man_axis_radial" });
+
     /// <summary>Length of a node's Δv vector, m/s.</summary>
     public static double DeltaVMagnitude(in ManoeuvreNode node) =>
         System.Math.Sqrt(
@@ -157,7 +160,7 @@ public static class ManoeuvreEditing
 
     /// <summary>The panel's title: "delta-v   node 2/3".</summary>
     public static string TitleText(int selectedIndex, int count) =>
-        string.Format(System.Globalization.CultureInfo.InvariantCulture, "delta-v   node {0}/{1}", selectedIndex + 1, count);
+        Periapsis.Data.Localization.OwnText.Get("#PERI_man_title", (selectedIndex + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), count.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>One axis readout value with its sign: "+12.50", "-3.00", "0.00" (two decimals since plan 413, so a fine step shows).</summary>
     public static string ValueText(double metresPerSecond) =>
@@ -165,7 +168,7 @@ public static class ManoeuvreEditing
 
     /// <summary>The total line: "total  12.5 m/s".</summary>
     public static string TotalText(double metresPerSecond) =>
-        string.Format(System.Globalization.CultureInfo.InvariantCulture, "total  {0:F1} m/s", metresPerSecond);
+        Periapsis.Data.Localization.OwnText.Get("#PERI_man_total", metresPerSecond.ToString("F1", System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>
     /// The point of a sampled path closest to a ray, by the angle it subtends at the ray's origin (so the nearest in screen space on a pinhole camera): the time there

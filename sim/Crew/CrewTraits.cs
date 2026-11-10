@@ -69,7 +69,7 @@ public static class CrewTraits
     public static string? ScienceResetRefusal(TraitCatalogue? catalogue, CrewRole role, int level)
     {
         var need = ScienceResetLevel(catalogue);
-        return role == CrewRole.Scientist && level >= need ? null : $"Needs a level {need} scientist";
+        return role == CrewRole.Scientist && level >= need ? null : Periapsis.Data.Localization.OwnText.Get("#PERI_crew_need_scientist", need.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     /// <summary>
@@ -85,25 +85,27 @@ public static class CrewTraits
     }
 
     /// <summary>Why a person cannot repack a parachute, or null when they can.</summary>
-    public static string? RepackRefusal(int level) => level >= RepackMinLevel ? null : $"needs level {RepackMinLevel}";
+    public static string? RepackRefusal(int level) => level >= RepackMinLevel ? null : Periapsis.Data.Localization.OwnText.Get("#PERI_crew_need_level", RepackMinLevel.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>Why a person cannot repair a landing leg, or null when they can (an engineer of level 2).</summary>
     public static string? LegRepairRefusal(CrewRole role, int level) =>
-        role != CrewRole.Engineer ? "only an engineer can repair" : level >= LegRepairMinLevel ? null : $"needs engineer level {LegRepairMinLevel}";
+        role != CrewRole.Engineer ? Periapsis.Data.Localization.OwnText.Get("#PERI_crew_only_engineer") : level >= LegRepairMinLevel ? null : NeedEngineer(LegRepairMinLevel);
 
     /// <summary>Why a person cannot repair a deployable antenna, or null when they can (an engineer of level 4; an owner design choice, plan 433).</summary>
     public static string? AntennaRepairRefusal(CrewRole role, int level) =>
-        role != CrewRole.Engineer ? "only an engineer can repair" : level >= AntennaRepairMinLevel ? null : $"needs engineer level {AntennaRepairMinLevel}";
+        role != CrewRole.Engineer ? Periapsis.Data.Localization.OwnText.Get("#PERI_crew_only_engineer") : level >= AntennaRepairMinLevel ? null : NeedEngineer(AntennaRepairMinLevel);
 
     /// <summary>Why a person cannot repair a deployable radiator, or null when they can (an engineer of level 4; an owner design choice, plan 433).</summary>
     public static string? RadiatorRepairRefusal(CrewRole role, int level) =>
-        role != CrewRole.Engineer ? "only an engineer can repair" : level >= RadiatorRepairMinLevel ? null : $"needs engineer level {RadiatorRepairMinLevel}";
+        role != CrewRole.Engineer ? Periapsis.Data.Localization.OwnText.Get("#PERI_crew_only_engineer") : level >= RadiatorRepairMinLevel ? null : NeedEngineer(RadiatorRepairMinLevel);
 
     /// <summary>Why a person cannot repair a solar panel, or null when they can (an engineer of level 5; an owner design choice).</summary>
     public static string? SolarRepairRefusal(CrewRole role, int level) =>
-        role != CrewRole.Engineer ? "only an engineer can repair" : level >= SolarRepairMinLevel ? null : $"needs engineer level {SolarRepairMinLevel}";
+        role != CrewRole.Engineer ? Periapsis.Data.Localization.OwnText.Get("#PERI_crew_only_engineer") : level >= SolarRepairMinLevel ? null : NeedEngineer(SolarRepairMinLevel);
 
     /// <summary>Why a person cannot repair a wheel, or null when they can (an engineer of level 3).</summary>
     public static string? WheelRepairRefusal(CrewRole role, int level) =>
-        role != CrewRole.Engineer ? "only an engineer can repair" : level >= WheelRepairMinLevel ? null : $"needs engineer level {WheelRepairMinLevel}";
+        role != CrewRole.Engineer ? Periapsis.Data.Localization.OwnText.Get("#PERI_crew_only_engineer") : level >= WheelRepairMinLevel ? null : NeedEngineer(WheelRepairMinLevel);
+
+    private static string NeedEngineer(int level) => Periapsis.Data.Localization.OwnText.Get("#PERI_crew_need_engineer", level.ToString(System.Globalization.CultureInfo.InvariantCulture));
 }

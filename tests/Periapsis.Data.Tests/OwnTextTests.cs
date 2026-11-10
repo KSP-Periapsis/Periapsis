@@ -89,6 +89,20 @@ public class OwnTextTests
         Assert.Empty(copied);
     }
 
+    /// <summary>Plan 1600: the editor chrome, refusal and flight-message texts are translated in zh-cn and ru (not left as English).</summary>
+    [Theory]
+    [InlineData("zh-cn")]
+    [InlineData("ru")]
+    public void The_plan_1600_texts_are_translated_not_copied(string code)
+    {
+        var prefixes = new[] { "#PERI_et_", "#PERI_sym_", "#PERI_fl_", "#PERI_msg_", "#PERI_xf_", "#PERI_fac_", "#PERI_ctl_", "#PERI_man_", "#PERI_mc_", "#PERI_stg_staging", "#PERI_stg_hint", "#PERI_cat_key_" };
+        var copied = OwnText.Dictionary.Keys("en-us")
+            .Where(k => prefixes.Any(p => k.StartsWith(p, StringComparison.Ordinal)) && k != "#PERI_sym_state") // sym_state is only a layout of its arguments
+            .Where(k => OwnText.Dictionary.Lookup(code, k) == OwnText.Dictionary.Lookup("en-us", k))
+            .ToList();
+        Assert.Empty(copied);
+    }
+
     [Fact]
     public void The_bundled_fallback_font_is_in_the_repository_with_its_licence()
     {

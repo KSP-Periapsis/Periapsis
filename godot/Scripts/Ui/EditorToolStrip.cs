@@ -3,6 +3,7 @@
 using System;
 using Godot;
 using Periapsis.Sim.Craft;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -87,14 +88,14 @@ public sealed partial class EditorToolStrip : Control
         Theme = UiKit.BuildTheme();
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        _row = UiKit.Segmented(new[] { "Place", "Move", "Rotate", "Re-root" }, 0, i => Choose(Tools[i]));
+        _row = UiKit.Segmented(new[] { Txt.Get("#PERI_et_place"), Txt.Get("#PERI_et_move"), Txt.Get("#PERI_et_rotate"), Txt.Get("#PERI_et_reroot") }, 0, i => Choose(Tools[i]));
         _row.Name = "Tools";
         var strip = new HFlowContainer(); // plan 716: wraps to two rows where the room between the side panels is short
         _strip = strip;
         strip.AddThemeConstantOverride("h_separation", UiTheme.PxI(UiTheme.Gap));
         strip.AddThemeConstantOverride("v_separation", UiTheme.PxI(UiTheme.Gap));
         strip.AddChild(_row);
-        _clear = StripButton(ToolIcons.Trash, "Clear", "Clear: empty the craft (asks first)");
+        _clear = StripButton(ToolIcons.Trash, Txt.Get("#PERI_et_clear"), Txt.Get("#PERI_et_clear_tip"));
         _clear.Name = "Clear";
         _clear.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         StripStyle(_clear);
@@ -102,25 +103,25 @@ public sealed partial class EditorToolStrip : Control
         _clear.Pressed += () => ClearRequested?.Invoke();
         strip.AddChild(_clear);
         // Plan 751: saves the selected part and what hangs beneath it as a subassembly (the part window's row does the same for the part it belongs to).
-        _subassembly = UiKit.ActionButton("Subassembly", "Subassembly: save the selected part (Move or Rotate tool) and everything attached beneath it as a subassembly");
+        _subassembly = UiKit.ActionButton(Txt.Get("#PERI_et_subassembly"), Txt.Get("#PERI_et_subassembly_tip"));
         _subassembly.Name = "SaveSubassembly";
         _subassembly.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         StripStyle(_subassembly);
         _subassembly.Pressed += () => SubassemblyRequested?.Invoke();
         strip.AddChild(_subassembly);
-        _markers =StripButton(ToolIcons.CentreOfMass, "CoM", "CoM: show the centre of mass (yellow); only parts connected to the root count");
+        _markers =StripButton(ToolIcons.CentreOfMass, Txt.Get("#PERI_et_com"), Txt.Get("#PERI_et_com_tip"));
         _markers.Name = "Markers";
         _markers.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         StripStyle(_markers);
         _markers.Pressed += () => MarkersToggled?.Invoke();
         strip.AddChild(_markers);
-        _thrust = StripButton(ToolIcons.CentreOfThrust, "CoT", "CoT: show the centre of thrust (cyan) of the craft's engines, with the thrust direction arrow");
+        _thrust = StripButton(ToolIcons.CentreOfThrust, Txt.Get("#PERI_et_cot"), Txt.Get("#PERI_et_cot_tip"));
         _thrust.Name = "ThrustMarker";
         _thrust.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         StripStyle(_thrust);
         _thrust.Pressed += () => ThrustToggled?.Invoke();
         strip.AddChild(_thrust);
-        _lift = StripButton(ToolIcons.CentreOfLift, "CoL", "CoL: show the centre of lift (blue), where the wings and control surfaces lift, at 100 m/s and 5 degrees of attack");
+        _lift = StripButton(ToolIcons.CentreOfLift, Txt.Get("#PERI_et_col"), Txt.Get("#PERI_et_col_tip"));
         _lift.Name = "LiftMarker";
         _lift.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         StripStyle(_lift);

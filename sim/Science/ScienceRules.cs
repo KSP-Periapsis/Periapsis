@@ -26,15 +26,15 @@ public static class ScienceUsage
         if (!module.HasUsageMasks)
             return null;
         if ((module.UsageReqMaskInternal & InternalAllowed) == 0)
-            return "cannot be run from inside";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_sci_no_inside");
         if ((module.UsageReqMaskInternal & InternalNeedsCrew) != 0 && crewAboard <= 0)
-            return "needs a crew member aboard";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_sci_need_crew");
         return null;
     }
 
     /// <summary>Null when a person outside could run the module, else why not.</summary>
     public static string? ExternalRefusal(ScienceExperimentModule module) =>
-        !module.HasUsageMasks || (module.UsageReqMaskExternal & ExternalAllowed) != 0 ? null : "cannot be run from outside";
+        !module.HasUsageMasks || (module.UsageReqMaskExternal & ExternalAllowed) != 0 ? null : Periapsis.Data.Localization.OwnText.Get("#PERI_sci_no_outside");
 }
 
 /// <summary>
@@ -196,12 +196,11 @@ public static class ScienceLabRules
     public static string StatusText(bool running, int pending, double dataHeld, double dataCap, double science, double scienceCap, double sciencePerDay, string? stopReason)
     {
         var inv = System.Globalization.CultureInfo.InvariantCulture;
-        var text = "Lab: " + (running ? "researching" : "idle") + ", " + pending.ToString(inv) + " to research, data " + HeldOfCap(dataHeld, dataCap)
-            + " Mits, science " + HeldOfCap(science, scienceCap);
+        var text = Periapsis.Data.Localization.OwnText.Get("#PERI_sci_lab_status", Periapsis.Data.Localization.OwnText.Get(running ? "#PERI_sci_lab_researching" : "#PERI_sci_lab_idle"), pending.ToString(inv), HeldOfCap(dataHeld, dataCap), HeldOfCap(science, scienceCap));
         if (running)
-            text += ", " + sciencePerDay.ToString("0.##", inv) + " science/day";
+            text += ", " + Periapsis.Data.Localization.OwnText.Get("#PERI_sci_lab_rate", sciencePerDay.ToString("0.##", inv));
         else if (stopReason is not null)
-            text += ", stopped: " + stopReason;
+            text += ", " + Periapsis.Data.Localization.OwnText.Get("#PERI_sci_lab_stopped", stopReason);
         return text;
     }
 

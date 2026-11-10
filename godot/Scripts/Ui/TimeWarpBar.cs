@@ -59,7 +59,7 @@ public sealed partial class TimeWarpBar : VBoxContainer
     /// <summary>The label text for a rate in force.</summary>
     public static string RateLabel(double rate) =>
         // Plan 436: physics warp (2x to 5x, the Alt keys) reads PHYS, apart from on-rails WARP.
-        (rate > 1.0 + 1e-9 && TimeWarp.AllowsPhysics(rate) ? "PHYS " : "WARP ") + rate.ToString("0", CultureInfo.InvariantCulture) + "x";
+        Periapsis.Data.Localization.OwnText.Get(rate > 1.0 + 1e-9 && TimeWarp.AllowsPhysics(rate) ? "#PERI_tw_phys" : "#PERI_tw_warp", rate.ToString("0", CultureInfo.InvariantCulture));
 
     /// <summary>Shows <paramref name="rate"/> as in force; <paramref name="refused"/> is a rate the session just refused, or null.</summary>
     public void Refresh(double rate, double? refused)
@@ -72,7 +72,7 @@ public sealed partial class TimeWarpBar : VBoxContainer
         _rate = rate;
         _refused = refused;
         ShowsRefusal = refusal;
-        _label.Text = refused is double r ? r.ToString("0", CultureInfo.InvariantCulture) + "x refused" : RateLabel(rate);
+        _label.Text = refused is double r ? Periapsis.Data.Localization.OwnText.Get("#PERI_tw_refused", r.ToString("0", CultureInfo.InvariantCulture)) : RateLabel(rate);
         _label.AddThemeColorOverride("font_color", ShowsRefusal ? UiTheme.Warning : TimeWarp.AllowsPhysics(rate) ? UiTheme.Text : UiTheme.Accent);
         UiKit.SetButtonLook(_back, UiKit.ButtonLook.Idle);
         UiKit.SetButtonLook(_forward, UiKit.ButtonLook.Idle);

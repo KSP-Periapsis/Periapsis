@@ -99,7 +99,7 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
                 handle.Clicked += OnClicked;
                 handle.Scrolled += OnScrolled;
             }
-            var name = UiKit.Text(ManoeuvreEditing.AxisNames[axis], UiTheme.FontBody, colours[axis]);
+            var name = UiKit.Text(ManoeuvreEditing.AxisLabel(axis), UiTheme.FontBody, colours[axis]);
             name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             _values[axis] = ValueField(axis);
             line.AddChild(minus);

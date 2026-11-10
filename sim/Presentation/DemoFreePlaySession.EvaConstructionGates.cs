@@ -189,7 +189,7 @@ public sealed partial class DemoFreePlaySession
         if (holderVessel == PrimaryVesselIndex && !EvaHasItem(EvaJetpackItem))
             RcsEnabled = false;
         var title = PartDisplayName(def!);
-        PostMessage(MessageCategory.Crew, MessageSeverity.Info, title + " attached", "Attached " + title + ".");
+        PostMessage(MessageCategory.Crew, MessageSeverity.Info, Txt.Get("#PERI_msg_item_attached", title), Txt.Get("#PERI_msg_item_attached_text", title));
         return null;
     }
 
@@ -264,7 +264,7 @@ public sealed partial class DemoFreePlaySession
         }
         ConstructionMoveCount++;
         var title = DisplayNameOfItem(part.PartName);
-        PostMessage(MessageCategory.Crew, MessageSeverity.Info, title + " moved", "Moved " + title + ".");
+        PostMessage(MessageCategory.Crew, MessageSeverity.Info, Txt.Get("#PERI_msg_item_moved", title), Txt.Get("#PERI_msg_item_moved_text", title));
         return null;
     }
 
@@ -437,7 +437,7 @@ public sealed partial class DemoFreePlaySession
             return failed;
         holder.Items.TryAdd(ItemCatalogue!.Get(removed.PartName)!.Value);
         SaveHolder(PrimaryVesselIndex, own, holder);
-        PostMessage(MessageCategory.Crew, MessageSeverity.Info, title + " removed", "Took " + title + " off and put it in the pack.");
+        PostMessage(MessageCategory.Crew, MessageSeverity.Info, Txt.Get("#PERI_msg_item_removed", title), Txt.Get("#PERI_msg_item_removed_text", title));
         return null;
     }
 }

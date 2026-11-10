@@ -100,7 +100,7 @@ public sealed partial class EditorStagingColumn : Control
         var column = new VBoxContainer();
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         var head = new HBoxContainer();
-        var title = UiKit.Text("Staging", UiTheme.FontHeading);
+        var title = UiKit.Text(Txt.Get("#PERI_stg_staging"), UiTheme.FontHeading);
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         head.AddChild(title);
         _addStage = UiKit.ActionButton(Txt.Get("#PERI_stg_add_stage"), Txt.Get("#PERI_stg_add_stage_tip"));
@@ -110,7 +110,9 @@ public sealed partial class EditorStagingColumn : Control
         _addStage.Pressed += () => _draft().AddStage();
         head.AddChild(_addStage);
         column.AddChild(head);
-        column.AddChild(UiKit.Text("Drag parts between stages, drag a stage to reorder it", UiTheme.FontCaption, UiTheme.TextDim));
+        var hint = UiKit.Text(Txt.Get("#PERI_stg_hint"), UiTheme.FontCaption, UiTheme.TextDim);
+        hint.AutowrapMode = TextServer.AutowrapMode.WordSmart; // a longer translation wraps instead of widening the column
+        column.AddChild(hint);
         BuildBodyChoice(column);
         column.AddChild(UiKit.HorizontalDivider());
 
@@ -119,7 +121,7 @@ public sealed partial class EditorStagingColumn : Control
         var scroll = UiKit.Scroll(_list);
         scroll.SizeFlagsVertical = SizeFlags.ExpandFill;
         column.AddChild(scroll);
-        _footer = UiKit.Text("Total dV -", UiTheme.FontBody);
+        _footer = UiKit.Text(Txt.Get("#PERI_stg_total_dv_none"), UiTheme.FontBody);
         _footer.HorizontalAlignment = HorizontalAlignment.Right;
         column.AddChild(_footer);
 
@@ -148,14 +150,14 @@ public sealed partial class EditorStagingColumn : Control
             return;
         var row = new HBoxContainer { Name = "BodyChoiceRow" };
         row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        BodyChoice = new OptionButton { Name = "BodyChoice", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = "The body the thrust-to-weight and delta-v are for" };
-        ConditionChoice = new OptionButton { Name = "ConditionChoice", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = "The altitude (or vacuum) the thrust-to-weight and delta-v are for" };
+        BodyChoice = new OptionButton { Name = "BodyChoice", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_stg_body_tip") };
+        ConditionChoice = new OptionButton { Name = "ConditionChoice", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_stg_condition_tip") };
         foreach (var option in new[] { BodyChoice, ConditionChoice })
             option.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
         foreach (var body in bodies)
             BodyChoice.AddItem(body.Name);
         foreach (var condition in EditorCondition.All)
-            ConditionChoice.AddItem(condition.Label);
+            ConditionChoice.AddItem(condition.DisplayLabel);
         BodyChoice.Select(Math.Max(0, bodies.ToList().FindIndex(b => b == _staging.Body)));
         ConditionChoice.Select(Math.Max(0, EditorCondition.All.ToList().FindIndex(c => c == _staging.Condition)));
         void Apply(long _)
@@ -292,7 +294,7 @@ public sealed partial class EditorStagingColumn : Control
         _unstagedZone = zone;
         var body = new VBoxContainer();
         body.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
-        body.AddChild(UiKit.Text("Unstaged", UiTheme.FontBody));
+        body.AddChild(UiKit.Text(Txt.Get("#PERI_stg_unstaged"), UiTheme.FontBody));
         foreach (var member in _staging.FilterShowable(draft.GetUnstagedEntries()))
             _unstaged.Add(AddChip(body, member));
         zone.AddChild(body);

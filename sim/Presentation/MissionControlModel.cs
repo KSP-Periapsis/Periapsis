@@ -102,11 +102,11 @@ public sealed class MissionControlModel
         get
         {
             if (!_session.ContractsActive)
-                return "Contracts are a career rule: this game has none.";
+                return Periapsis.Data.Localization.OwnText.Get("#PERI_mc_no_contracts");
             if (_session.ActiveContractLimit is 0)
             {
                 var level = _session.Facilities?.LevelOf(FacilityBuildings.MissionControl) ?? 1;
-                return "Mission Control is at level " + level.ToString(Inv) + " and runs no contracts yet. Upgrade it to take them on.";
+                return Periapsis.Data.Localization.OwnText.Get("#PERI_mc_level_low", level.ToString(Inv));
             }
             return null;
         }
@@ -120,19 +120,19 @@ public sealed class MissionControlModel
             if (!_session.ContractsActive)
                 return "";
             var active = Engine.ActiveCount.ToString(Inv);
-            return _session.ActiveContractLimit is int max ? "Active contracts: " + active + " (at most " + max.ToString(Inv) + ")" : "Active contracts: " + active;
+            return _session.ActiveContractLimit is int max ? Periapsis.Data.Localization.OwnText.Get("#PERI_mc_limit_max", active, max.ToString(Inv)) : Periapsis.Data.Localization.OwnText.Get("#PERI_mc_limit", active);
         }
     }
 
     /// <summary>The reputation line of the top of the screen.</summary>
-    public string ReputationLine => _session.ReputationActive ? "Reputation: " + _session.Reputation!.Value.ToString("N0", Inv) : "";
+    public string ReputationLine => _session.ReputationActive ? Periapsis.Data.Localization.OwnText.Get("#PERI_mc_reputation", _session.Reputation!.Value.ToString("N0", Inv)) : "";
 
     public static string TypeLabel(string type) => type switch
     {
-        ContractTypes.Recovery => "Rescue",
-        ContractTypes.Progression => "Milestone",
-        ContractTypes.Explore => "Exploration",
-        ContractTypes.Base => "Outpost",
+        ContractTypes.Recovery => Periapsis.Data.Localization.OwnText.Get("#PERI_mc_type_rescue"),
+        ContractTypes.Progression => Periapsis.Data.Localization.OwnText.Get("#PERI_mc_type_milestone"),
+        ContractTypes.Explore => Periapsis.Data.Localization.OwnText.Get("#PERI_mc_type_exploration"),
+        ContractTypes.Base => Periapsis.Data.Localization.OwnText.Get("#PERI_mc_type_outpost"),
         _ => type,
     };
 
@@ -209,7 +209,7 @@ public sealed class MissionControlModel
     private string AgentTitle(Contract c)
     {
         if (string.IsNullOrEmpty(c.Agent))
-            return "Mission Control";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_mc_agent_default");
         var agent = _session.ContractCatalogue?.FindAgent(c.Agent);
         return agent is null ? c.Agent : Texts.Render(agent.TitleKey) is { Length: > 0 } title && title != agent.TitleKey ? title : c.Agent;
     }
@@ -224,7 +224,7 @@ public sealed class MissionControlModel
             case ContractState.Offered:
                 return c.ExpireUt is double e ? Texts.Render(ContractTextKeys.ExpiresLabel) + " " + Span(e - ut) : "";
             case ContractState.Active:
-                return c.DeadlineUt is double d ? (d - ut <= 0 ? "Overdue" : Texts.Render(ContractTextKeys.DeadlineLabel) + " " + Span(d - ut)) : "";
+                return c.DeadlineUt is double d ? (d - ut <= 0 ? Periapsis.Data.Localization.OwnText.Get("#PERI_mc_overdue") : Texts.Render(ContractTextKeys.DeadlineLabel) + " " + Span(d - ut)) : "";
             default:
                 return StateWord(c.State);
         }
@@ -237,9 +237,9 @@ public sealed class MissionControlModel
         ContractState.Completed => Texts.Render(ContractTextKeys.CompletedTab),
         ContractState.Failed => Texts.Render(ContractTextKeys.FailedTab),
         ContractState.Cancelled => Texts.Render(ContractTextKeys.CancelledTab),
-        ContractState.Declined => "Declined",
-        ContractState.Withdrawn => "Withdrawn",
-        ContractState.DeadlineExpired => "Deadline passed",
+        ContractState.Declined => Periapsis.Data.Localization.OwnText.Get("#PERI_mc_declined"),
+        ContractState.Withdrawn => Periapsis.Data.Localization.OwnText.Get("#PERI_mc_withdrawn"),
+        ContractState.DeadlineExpired => Periapsis.Data.Localization.OwnText.Get("#PERI_mc_deadline_passed"),
         ContractState.Active => Texts.Render(ContractTextKeys.ActiveTab),
         _ => Texts.Render(ContractTextKeys.AvailableTab),
     };

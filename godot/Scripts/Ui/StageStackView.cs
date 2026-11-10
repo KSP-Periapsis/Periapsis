@@ -144,7 +144,7 @@ public sealed partial class StageStackView : VBoxContainer
                 continue;
             }
             var card = new Card { Stage = row.Stage };
-            card.Title = UiKit.Text("Stage " + row.Stage, UiTheme.FontBody, UiTheme.Text);
+            card.Title = UiKit.Text(Periapsis.Data.Localization.OwnText.Get("#PERI_stg_title", row.Stage.ToString(System.Globalization.CultureInfo.InvariantCulture)), UiTheme.FontBody, UiTheme.Text);
             card.DeltaV = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
             card.Fuel = UiKit.Bar(0, UiTheme.ResourceTint("LiquidFuel"));
             card.Fuel.Visible = false;

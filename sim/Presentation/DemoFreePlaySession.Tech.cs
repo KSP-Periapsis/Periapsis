@@ -91,8 +91,10 @@ public sealed partial class DemoFreePlaySession
         if (result == ResearchResult.Researched && tree.Find(nodeId) is { } node)
         {
             var parts = TechParts is null ? 0 : TechRules.PartsOf(TechParts, node.Id).Count;
-            PostMessage(MessageCategory.Science, MessageSeverity.Good, "Technology researched: " + node.Title,
-                parts > 0 ? parts + (parts == 1 ? " part is" : " parts are") + " available now. Balance " + ledger.Balance.ToString("0.##", CultureInfo.InvariantCulture) + " science." : "Balance " + ledger.Balance.ToString("0.##", CultureInfo.InvariantCulture) + " science.");
+            PostMessage(MessageCategory.Science, MessageSeverity.Good, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_tech_title", node.Title),
+                parts > 1 ? Periapsis.Data.Localization.OwnText.Get("#PERI_msg_tech_n", parts.ToString(CultureInfo.InvariantCulture), ledger.Balance.ToString("0.##", CultureInfo.InvariantCulture))
+                : parts == 1 ? Periapsis.Data.Localization.OwnText.Get("#PERI_msg_tech_one", ledger.Balance.ToString("0.##", CultureInfo.InvariantCulture))
+                : Periapsis.Data.Localization.OwnText.Get("#PERI_msg_tech_balance", ledger.Balance.ToString("0.##", CultureInfo.InvariantCulture)));
         }
         return result;
     }

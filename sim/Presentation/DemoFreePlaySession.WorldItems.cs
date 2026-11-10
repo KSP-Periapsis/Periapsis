@@ -90,7 +90,7 @@ public sealed partial class DemoFreePlaySession
         SaveHolder(PrimaryVesselIndex, own, holder);
         var title = DisplayNameOfItem(part.PartName!);
         RemoveVesselAt(vesselIndex);
-        PostMessage(MessageCategory.Crew, MessageSeverity.Info, title + " taken", "Picked up " + title + ".");
+        PostMessage(MessageCategory.Crew, MessageSeverity.Info, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_item_taken", title), Periapsis.Data.Localization.OwnText.Get("#PERI_msg_item_picked", title));
         return null;
     }
 
@@ -163,7 +163,7 @@ public sealed partial class DemoFreePlaySession
             Kind: VesselKind.Craft,
             TypeName: VesselTypes.Debris));
         World.SetLandedBodyFixed(World.Vessels.Count - 1, BodyFixedFrame.FromInertial(position, theta));
-        PostMessage(MessageCategory.Crew, MessageSeverity.Info, title + " placed", "Put " + title + " on the ground.");
+        PostMessage(MessageCategory.Crew, MessageSeverity.Info, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_item_placed", title), Periapsis.Data.Localization.OwnText.Get("#PERI_msg_item_put", title));
         return null;
     }
 }

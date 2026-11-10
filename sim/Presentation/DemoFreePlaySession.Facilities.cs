@@ -22,7 +22,7 @@ public sealed partial class DemoFreePlaySession
     private FacilityLimits LimitsOf(string building) => Facilities?.LimitsOf(building) ?? FacilityLimits.None;
 
     private string NeedsUpgrade(string building, string what) =>
-        what + ": upgrade the " + HubFacilityRules.DisplayName(building) + " (it is at level " + (Facilities?.LevelOf(building) ?? FacilityBuildings.MaxLevel).ToString(System.Globalization.CultureInfo.InvariantCulture) + ").";
+        Periapsis.Data.Localization.OwnText.Get("#PERI_fl_ag_upgrade", what, HubFacilityRules.DisplayName(building), (Facilities?.LevelOf(building) ?? FacilityBuildings.MaxLevel).ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>Why a person cannot go outside now, or null: the astronaut complex's level does not allow it.</summary>
     public string? EvaFacilityRefusal()
@@ -36,13 +36,13 @@ public sealed partial class DemoFreePlaySession
                 if (levels.Table.For(FacilityBuildings.AstronautComplex, level).Eva != false)
                     needed = level;
         return needed > 0
-            ? "Needs " + HubFacilityRules.DisplayName(FacilityBuildings.AstronautComplex) + " level " + needed.ToString(System.Globalization.CultureInfo.InvariantCulture)
-            : NeedsUpgrade(FacilityBuildings.AstronautComplex, "Crew cannot go outside yet away from the home body's surface");
+            ? Periapsis.Data.Localization.OwnText.Get("#PERI_fac_eva_need", HubFacilityRules.DisplayName(FacilityBuildings.AstronautComplex), needed.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            : NeedsUpgrade(FacilityBuildings.AstronautComplex, Periapsis.Data.Localization.OwnText.Get("#PERI_fac_eva_no"));
     }
 
     /// <summary>Why a person outside cannot plant a flag now, or null.</summary>
     public string? FlagFacilityRefusal() =>
-        LimitsOf(FacilityBuildings.AstronautComplex).EvaFlags == false && !OnHomeBodySurface() ? NeedsUpgrade(FacilityBuildings.AstronautComplex, "Flags cannot be planted yet away from the home body's surface") : null;
+        LimitsOf(FacilityBuildings.AstronautComplex).EvaFlags == false && !OnHomeBodySurface() ? NeedsUpgrade(FacilityBuildings.AstronautComplex, Periapsis.Data.Localization.OwnText.Get("#PERI_fac_flag_no")) : null;
 
     /// <summary>
     /// Plan 477 (owner, 2026-10-21): the original lets crew go outside, and plant flags, before the astronaut complex upgrade while the vessel is landed or splashed on the home body; only
@@ -55,7 +55,7 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Why surface samples cannot be collected on foot now, or null (the research building's level).</summary>
     public string? SurfaceSampleFacilityRefusal() =>
-        LimitsOf(FacilityBuildings.ResearchAndDevelopment).EvaSurfaceSamples == false ? NeedsUpgrade(FacilityBuildings.ResearchAndDevelopment, "Surface samples cannot be collected on foot yet") : null;
+        LimitsOf(FacilityBuildings.ResearchAndDevelopment).EvaSurfaceSamples == false ? NeedsUpgrade(FacilityBuildings.ResearchAndDevelopment, Periapsis.Data.Localization.OwnText.Get("#PERI_fac_sample_no")) : null;
 
     /// <summary>
     /// Why a manoeuvre node cannot be placed now, or null. Plan 1381 (owner, 2026-11-02): both the Tracking Station (patched conics) and Mission Control (flight planning) must be at

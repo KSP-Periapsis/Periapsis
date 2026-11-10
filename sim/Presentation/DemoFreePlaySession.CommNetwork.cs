@@ -70,9 +70,9 @@ public sealed partial class DemoFreePlaySession
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return;
         if (next)
-            PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Warning, "Radio blackout: " + VesselNameOf(PrimaryVesselIndex), "Re-entry plasma blocks the signal until it fades.");
+            PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Warning, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_blackout", VesselNameOf(PrimaryVesselIndex)), Periapsis.Data.Localization.OwnText.Get("#PERI_msg_blackout_text"));
         else
-            PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Good, "Blackout over: " + VesselNameOf(PrimaryVesselIndex), "The plasma has faded; the signal can return.");
+            PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Good, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_blackout_over", VesselNameOf(PrimaryVesselIndex)), Periapsis.Data.Localization.OwnText.Get("#PERI_msg_blackout_over_text"));
     }
 
     /// <summary>The node id of vessel <paramref name="vesselIndex"/> in a solution.</summary>

@@ -206,8 +206,8 @@ public sealed partial class DemoFreePlaySession
                 continue; // Plan 1488: tourists leave after recovery and get no experience line.
             lines.Add(new RecoveredCrewLine(person, after.Role.ToString(), System.Math.Max(0.0, afterSummary.Points - beforeSummary.Points), afterSummary.Points, before, afterSummary.Level));
             if (CrewExperienceEnabled && ExperienceOf(after).Level > levelBeforeAtOnce)
-                PostMessage(MessageCategory.Crew, MessageSeverity.Good, person + " reached level " + ExperienceOf(after).Level.ToString(CultureInfo.InvariantCulture),
-                    person + " is now " + LevelText(after) + ".");
+                PostMessage(MessageCategory.Crew, MessageSeverity.Good, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_level_reached", person, ExperienceOf(after).Level.ToString(CultureInfo.InvariantCulture)),
+                    Periapsis.Data.Localization.OwnText.Get("#PERI_msg_level_reached_text", person, LevelText(after)));
         }
         return lines;
     }
@@ -430,7 +430,7 @@ public sealed partial class DemoFreePlaySession
         if (FireRefusal(name) is { } refusal)
             return refusal;
         World.Roster.Remove(name);
-        PostMessage(MessageCategory.Crew, MessageSeverity.Info, name + " dismissed", name + " left the roster.");
+        PostMessage(MessageCategory.Crew, MessageSeverity.Info, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_dismissed", name), Periapsis.Data.Localization.OwnText.Get("#PERI_msg_dismissed_text", name));
         return null;
     }
 
