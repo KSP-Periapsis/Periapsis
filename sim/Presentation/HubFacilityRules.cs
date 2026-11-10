@@ -11,9 +11,6 @@ public enum HubClickKind
     /// <summary>Nothing: the building is not a click target.</summary>
     None,
 
-    /// <summary>Leave the hub and go on with the flight in progress (the pad, when a vessel is in the world).</summary>
-    ResumeFlight,
-
     /// <summary>Open the craft picker for <see cref="HubClick.Facility"/>'s craft; the pick launches at <see cref="HubClick.Site"/>.</summary>
     OpenCraftPicker,
 
@@ -51,8 +48,8 @@ public readonly record struct HubClick(HubClickKind Kind, CraftFacility Facility
 
 /// <summary>
 /// The click rules of the space-centre hub (plan 273), one place for every head: which facility does what (the shared <see cref="FacilitySelection"/> map
-/// says which are targets; this says what a target asks for), and the facilities' plain names. The pad launches a vehicle-assembly craft on the pad, or goes on
-/// with the flight when a vessel is in the world (the Unity head's behaviour); the runway launches a spaceplane-hangar craft on the runway.
+/// says which are targets; this says what a target asks for), and the facilities' plain names. The pad launches a vehicle-assembly craft on the pad (plan 1608: it always
+/// lists the craft, a flight in progress is resumed with the hub's button); the runway launches a spaceplane-hangar craft on the runway.
 /// </summary>
 public static class HubFacilityRules
 {
@@ -61,7 +58,7 @@ public static class HubFacilityRules
 
     /// <summary>What a click on the roster node named <paramref name="nodeName"/> asks for.</summary>
     /// <param name="nodeName">The roster node's name (<c>LaunchPad</c>, <c>Runway</c>, …).</param>
-    /// <param name="vesselInWorld">True when the session holds a vessel (the hub was entered from a flight that is kept).</param>
+    /// <param name="vesselInWorld">True when the session holds a vessel. Since plan 1608 it changes no answer (the pad opens the craft list either way); kept so callers need not change.</param>
     public static HubClick Resolve(string nodeName, bool vesselInWorld)
     {
         if (nodeName == RunwayNodeName)
@@ -70,9 +67,8 @@ public static class HubFacilityRules
         switch (FacilitySelection.ActionFor(nodeName))
         {
             case FacilityAction.LaunchPad:
-                return vesselInWorld
-                    ? new HubClick(HubClickKind.ResumeFlight, CraftFacility.Vab, SpawnSite.Pad, null)
-                    : new HubClick(HubClickKind.OpenCraftPicker, CraftFacility.Vab, SpawnSite.Pad, null);
+                // Plan 1608: the pad always lists the saved craft, whatever is in the world; a flight in progress is resumed from the hub's Resume flight button or the tracking station.
+                return new HubClick(HubClickKind.OpenCraftPicker, CraftFacility.Vab, SpawnSite.Pad, null);
             case FacilityAction.VesselEditor:
                 return new HubClick(
                     HubClickKind.OpenVesselEditor,

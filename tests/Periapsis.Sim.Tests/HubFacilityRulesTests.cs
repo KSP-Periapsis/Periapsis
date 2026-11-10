@@ -10,14 +10,16 @@ namespace Periapsis.Sim.Tests;
 public sealed class HubFacilityRulesTests
 {
     [Fact]
-    public void Pad_OpensThePickerForVabCraftOnThePad_OrResumesAFlightInProgress()
+    public void Pad_OpensThePickerForVabCraftOnThePad_WhateverIsInTheWorld()
     {
-        var empty = HubFacilityRules.Resolve("LaunchPad", vesselInWorld: false);
-        Assert.Equal(HubClickKind.OpenCraftPicker, empty.Kind);
-        Assert.Equal(CraftFacility.Vab, empty.Facility);
-        Assert.Equal(SpawnSite.Pad, empty.Site);
-
-        Assert.Equal(HubClickKind.ResumeFlight, HubFacilityRules.Resolve("LaunchPad", vesselInWorld: true).Kind);
+        // Plan 1608: with vessels in orbit a pad click once resumed the flight (a random vessel); it always lists the craft now.
+        foreach (var vessel in new[] { false, true })
+        {
+            var click = HubFacilityRules.Resolve("LaunchPad", vesselInWorld: vessel);
+            Assert.Equal(HubClickKind.OpenCraftPicker, click.Kind);
+            Assert.Equal(CraftFacility.Vab, click.Facility);
+            Assert.Equal(SpawnSite.Pad, click.Site);
+        }
     }
 
     [Fact]

@@ -141,7 +141,6 @@ public sealed partial class HubController : Node
     public static string HintFor(HubClick click) => click.Kind switch
     {
         HubClickKind.OpenCraftPicker => Txt.Get("#PERI_hubc_pick_craft"),
-        HubClickKind.ResumeFlight => Txt.Get("#PERI_hubc_resume_flight"),
         HubClickKind.EnterTrackingStation => Txt.Get("#PERI_hubc_tracking"),
         HubClickKind.OpenScienceArchive => Txt.Get("#PERI_hubc_science_archive"),
         HubClickKind.OpenTechTree => Txt.Get("#PERI_hubc_tech_tree"),

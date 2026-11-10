@@ -691,8 +691,15 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
     private void OnPadResume(Boot flight)
     {
         var session = flight.Session!;
-        _report["resumeViaPad"] = new Dictionary<string, object?> { ["hubActive"] = flight.HubActive, ["frozen"] = session.Frozen, ["vessels"] = session.VesselCount };
-        Check(!flight.HubActive && !session.Frozen && session.VesselCount == 1, "a pad click with a vessel in the world must resume the flight");
+        // Plan 1608: a pad click with a vessel in the world lists the craft; it must not jump into the flight.
+        var picker = flight.OpenCraftPickerWindow;
+        _report["padClickWithVessel"] = new Dictionary<string, object?> { ["hubActive"] = flight.HubActive, ["frozen"] = session.Frozen, ["vessels"] = session.VesselCount, ["pickerOpen"] = picker is not null };
+        Check(picker is not null && flight.HubActive && session.Frozen && session.VesselCount == 1, "a pad click with a vessel in the world must open the craft list and stay in the hub");
+        picker?.Cancel();
+        // The Resume flight button is the way back into the flight.
+        (flight.Hub!.View.FindChild("ResumeFlight", true, false) as Button)?.EmitSignal(BaseButton.SignalName.Pressed);
+        _report["resumeViaButton"] = new Dictionary<string, object?> { ["hubActive"] = flight.HubActive, ["frozen"] = session.Frozen };
+        Check(!flight.HubActive && !session.Frozen, "the Resume flight button must go on with the flight");
         flight.FlightHud!.RequestSpaceCentre();
         Next(Step.ReturnAgain);
     }

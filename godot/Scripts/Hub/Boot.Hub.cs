@@ -293,7 +293,7 @@ public partial class Boot
     /// <summary>Plan 788: true while the save that leaves the flight for the hub is written.</summary>
     private bool _savingFromHub;
 
-    /// <summary>Pad click with a vessel in the world: leaves the hub and goes on with the flight.</summary>
+    /// <summary>The hub's Resume flight button (plan 1608: not a pad click) with a vessel in the world: leaves the hub and goes on with the flight.</summary>
     private void ResumeFlightFromHub()
     {
         if (!_hubActive || _session is null || _session.VesselCount == 0)
@@ -314,9 +314,6 @@ public partial class Boot
         {
             case HubClickKind.OpenCraftPicker:
                 OpenCraftPicker(nodeName, click);
-                break;
-            case HubClickKind.ResumeFlight:
-                ResumeFlightFromHub();
                 break;
             case HubClickKind.EnterTrackingStation:
                 // Plan 334: the station is a scene of its own (the map with no active flight), not the flight with the map toggled.
