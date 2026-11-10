@@ -86,17 +86,29 @@ public static class ParachuteSafety
     /// <summary>The install's text of a mode (<c>#autoLOC_6001344</c> to <c>6001346</c>).</summary>
     public static string ModeText(ChuteDeployMode mode) => mode switch
     {
-        ChuteDeployMode.WhenRisky => "When Risky",
-        ChuteDeployMode.Immediate => "Immediate",
-        _ => "When Safe",
+        ChuteDeployMode.WhenRisky => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ps_when_risky"),
+        ChuteDeployMode.Immediate => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ps_immediate"),
+        _ => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ps_when_safe"),
+    };
+
+    /// <summary>The word for a parachute's phase in the player's language.</summary>
+    public static string PhaseWord(ParachutePhase phase) => phase switch
+    {
+        ParachutePhase.Stowed => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cph_stowed"),
+        ParachutePhase.Armed => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cph_armed"),
+        ParachutePhase.SemiDeploying => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cph_semi_deploying"),
+        ParachutePhase.SemiDeployed => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cph_semi_deployed"),
+        ParachutePhase.Deploying => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cph_deploying"),
+        ParachutePhase.Deployed => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cph_deployed"),
+        _ => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cph_cut"),
     };
 
     /// <summary>The install's text of a state (<c>#autoLOC_7003409</c> to <c>7003411</c>).</summary>
     public static string SafetyText(ChuteSafety safety) => safety switch
     {
-        ChuteSafety.Risky => "Risky",
-        ChuteSafety.Unsafe => "Unsafe",
-        _ => "Safe",
+        ChuteSafety.Risky => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ps_risky"),
+        ChuteSafety.Unsafe => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ps_unsafe"),
+        _ => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ps_safe"),
     };
 
     /// <summary>The install's message when a chute fails (<c>#autoLOC_215326</c>).</summary>

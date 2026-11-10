@@ -883,7 +883,7 @@ public static class UiKit
         bar.AddChild(heading);
         foreach (var control in extra)
             bar.AddChild(control);
-        close = new Button { Text = "X", TooltipText = "Close", FocusMode = Control.FocusModeEnum.None, Name = "Close", CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight)) };
+        close = new Button { Text = "X", TooltipText = Txt.Get("#PERI_l4_ui_close"), FocusMode = Control.FocusModeEnum.None, Name = "Close", CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight)) };
         close.Pressed += () => window.Visible = false;
         bar.AddChild(close);
         window.Handle = bar;

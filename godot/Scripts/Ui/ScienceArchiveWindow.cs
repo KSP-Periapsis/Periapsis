@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using Godot;
+using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Science;
 
@@ -30,7 +31,7 @@ public sealed partial class ScienceArchiveWindow : DraggablePanel
     /// <summary>Share of the screen's height the list may take (plan 412: the window is larger than a part window, with a maximum, not full screen).</summary>
     public const float ListScreenShare = 0.62f;
 
-    private const string AnyText = "All";
+    private static string AnyText => Txt.Get("#PERI_l4_sa_all");
 
     private readonly DemoFreePlaySession _session;
     private readonly Label _header;
@@ -59,7 +60,7 @@ public sealed partial class ScienceArchiveWindow : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        column.AddChild(UiKit.TitleBar(this, "SCIENCE ARCHIVE", out _));
+        column.AddChild(UiKit.TitleBar(this, Txt.Get("#PERI_l4_sa_title"), out _));
 
         _header = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _header.Name = "Header";
@@ -69,14 +70,14 @@ public sealed partial class ScienceArchiveWindow : DraggablePanel
 
         var filters = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         filters.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _body = Choice("BodyFilter", "Body");
-        _situation = Choice("SituationFilter", "Situation");
-        _experiment = Choice("ExperimentFilter", "Experiment");
+        _body = Choice("BodyFilter", Txt.Get("#PERI_l4_sa_body"));
+        _situation = Choice("SituationFilter", Txt.Get("#PERI_l4_sa_situation"));
+        _experiment = Choice("ExperimentFilter", Txt.Get("#PERI_l4_sa_experiment"));
         filters.AddChild(_body);
         filters.AddChild(_situation);
         filters.AddChild(_experiment);
         column.AddChild(filters);
-        _onlyRemaining = UiKit.ActionButton("Only subjects with science left", "Hide the subjects that are used up");
+        _onlyRemaining = UiKit.ActionButton(Txt.Get("#PERI_l4_sa_only_left"), Txt.Get("#PERI_l4_sa_tip_only_left"));
         _onlyRemaining.Name = "OnlyRemaining";
         _onlyRemaining.ToggleMode = true;
         column.AddChild(_onlyRemaining);
@@ -171,7 +172,7 @@ public sealed partial class ScienceArchiveWindow : DraggablePanel
         Fill(_experiment, model.Experiments.Select(e => e.Title).ToList(), model.Experiments.Where(e => e.Id == _filter.ExperimentId).Select(e => e.Title).FirstOrDefault());
         _building = false;
         _empty.Visible = model.Rows.Count == 0;
-        _empty.Text = !model.Enabled ? "" : model.AllRows.Count == 0 ? "Nothing collected yet. Run an experiment and bring the data home." : "No subject matches the filter.";
+        _empty.Text = !model.Enabled ? "" : model.AllRows.Count == 0 ? Txt.Get("#PERI_l4_sa_empty") : Txt.Get("#PERI_l4_sa_no_match");
         _scroll.Visible = model.Rows.Count > 0;
         var signature = Signature(model);
         if (signature == _shown)
@@ -248,7 +249,7 @@ public sealed partial class ScienceArchiveWindow : DraggablePanel
         var bar = UiKit.Bar(row.Fraction, row.Remaining > 1e-9 ? UiTheme.Accent : UiTheme.Good);
         bar.Name = "Bar";
         box.AddChild(bar);
-        var left = UiKit.Text(row.Remaining > 1e-9 ? row.Remaining.ToString("0.##", CultureInfo.InvariantCulture) + " remaining" : "complete", UiTheme.FontCaption, UiTheme.TextDim);
+        var left = UiKit.Text(row.Remaining > 1e-9 ? Txt.Get("#PERI_l4_sa_remaining", row.Remaining.ToString("0.##", CultureInfo.InvariantCulture)) : Txt.Get("#PERI_l4_sa_complete"), UiTheme.FontCaption, UiTheme.TextDim);
         left.Name = "Remaining";
         box.AddChild(left);
         _rows.AddChild(box);

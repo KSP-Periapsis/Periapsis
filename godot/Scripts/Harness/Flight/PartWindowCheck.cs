@@ -545,10 +545,10 @@ public sealed class PartWindowCheck
         _script.Add(("chute window shot", () =>
         {
             var model = PartWindowModel.Build(_session, _session.GetPartInfo(0, _chuteId)!.Value);
-            Check("chute window: a Safe to deploy? line", model.Info.Any(r => r.Text.StartsWith("Safe to deploy?: Safe", StringComparison.Ordinal)), string.Join(" | ", model.Info.Select(r => r.Text)));
-            Check("chute window: a Deploy mode button", model.Actions.Any(a => a.Label == "Deploy mode: When Safe"), string.Join(" | ", model.Actions.Select(a => a.Label)));
+            Check("chute window: a Safe to deploy? line", model.Info.Any(r => r.Text.StartsWith(Periapsis.Data.Localization.OwnText.Get("#PERI_l4_pw_chute_safe", Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ps_safe"), ""), StringComparison.Ordinal) || r.Text == Periapsis.Data.Localization.OwnText.Get("#PERI_l4_pw_chute_safe", Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ps_safe"), Periapsis.Sim.Craft.ParachuteSafety.ModeText(Periapsis.Sim.Craft.ChuteDeployMode.WhenSafe))), string.Join(" | ", model.Info.Select(r => r.Text)));
+            Check("chute window: a Deploy mode button", model.Actions.Any(a => a.Label == Periapsis.Data.Localization.OwnText.Get("#PERI_act_deploy_mode", Periapsis.Sim.Craft.ParachuteSafety.ModeText(Periapsis.Sim.Craft.ChuteDeployMode.WhenSafe))), string.Join(" | ", model.Actions.Select(a => a.Label)));
             _session.ExecuteAction(0, _chuteId, DemoFreePlaySession.ActionChuteMode);
-            Check("chute window: a click cycles the mode", PartWindowModel.Build(_session, _session.GetPartInfo(0, _chuteId)!.Value).Actions.Any(a => a.Label == "Deploy mode: When Risky"), "");
+            Check("chute window: a click cycles the mode", PartWindowModel.Build(_session, _session.GetPartInfo(0, _chuteId)!.Value).Actions.Any(a => a.Label == Periapsis.Data.Localization.OwnText.Get("#PERI_act_deploy_mode", Periapsis.Sim.Craft.ParachuteSafety.ModeText(Periapsis.Sim.Craft.ChuteDeployMode.WhenRisky))), "");
             return 6;
         }));
         _script.Add(("chute window picture", () =>

@@ -43,9 +43,9 @@ public sealed partial class CareerBar : PanelContainer
 
         var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
-        _scienceCell = Cell("Science", _scienceValue, _scienceDelta, "ScienceValue", "ScienceDelta", "Science points in hand", null, "99,999.9", "+9,999.9");
-        _fundsCell = Cell("Funds", _fundsValue, _fundsDelta, "FundsValue", "FundsDelta", "Funds in hand");
-        _reputationCell = Cell("Reputation", _reputationValue, _reputationDelta, "ReputationValue", "ReputationDelta", "Reputation", _trend, "9,999", "+999");
+        _scienceCell = Cell(CareerFormat.Caption(CareerCurrency.Science), _scienceValue, _scienceDelta, "ScienceValue", "ScienceDelta", Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cb_tip_science"), null, "99,999.9", "+9,999.9");
+        _fundsCell = Cell(CareerFormat.Caption(CareerCurrency.Funds), _fundsValue, _fundsDelta, "FundsValue", "FundsDelta", Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cb_tip_funds"));
+        _reputationCell = Cell(CareerFormat.Caption(CareerCurrency.Reputation), _reputationValue, _reputationDelta, "ReputationValue", "ReputationDelta", CareerFormat.Caption(CareerCurrency.Reputation), _trend, "9,999", "+999");
         row.AddChild(_scienceCell);
         row.AddChild(_fundsCell);
         row.AddChild(_reputationCell);

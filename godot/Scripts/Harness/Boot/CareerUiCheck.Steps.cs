@@ -22,6 +22,9 @@ public sealed partial class CareerUiCheck
 
     private CareerBar Bar => Flight.Hub!.View.ResourcePill;
 
+    /// <summary>The words of an own-text key before its first value, in the active language (a check compares against the key, never an English literal).</summary>
+    private static string Before(string key) => Periapsis.Data.Localization.OwnText.Get(key, "\u0001").Split('\u0001')[0];
+
     /// <summary>One career window: open, inside the screen, with a Close button; the shot is taken before it is closed.</summary>
     private void CheckWindow(string label, string shot, Control? window, bool escape)
     {
@@ -109,8 +112,8 @@ public sealed partial class CareerUiCheck
             _report["hubBar"] = new[] { bar.ScienceText, bar.FundsText, bar.ReputationText, bar.StrategyText };
             Check(bar.Visible && bar.ScienceText is not null && bar.FundsText is not null && bar.ReputationText is not null, "the career hub must show science, funds and reputation");
             Check(bar.DeltaText(CareerCurrency.Funds) is null, "a change is held a few seconds and then gone");
-            Check(bar.StrategyText is { } marker && marker.StartsWith("CONVERTING", StringComparison.Ordinal), $"the converting marker must show (read '{bar.StrategyText}')");
-            Check(bar.StrategyTooltip.Contains("Appreciation Campaign", StringComparison.Ordinal) && bar.StrategyTooltip.Contains("% of the funds becomes reputation", StringComparison.Ordinal), $"the marker's tooltip must name the strategy and what it does (read '{bar.StrategyTooltip}')");
+            Check(bar.StrategyText is { } marker && marker.StartsWith(Periapsis.Data.Localization.OwnText.Get("#PERI_cs_converting"), StringComparison.Ordinal), $"the converting marker must show (read '{bar.StrategyText}')");
+            Check(bar.StrategyTooltip.Contains("Appreciation Campaign", StringComparison.Ordinal) && bar.StrategyTooltip.Contains(Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cur_funds"), StringComparison.Ordinal) && bar.StrategyTooltip.Contains(Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cur_reputation"), StringComparison.Ordinal), $"the marker's tooltip must name the strategy and what it does (read '{bar.StrategyTooltip}')");
             var rect = bar.GetGlobalRect();
             var view = bar.GetViewport().GetVisibleRect();
             Check(Math.Abs(rect.End.X - (view.Size.X - UiTheme.Px(UiTheme.Margin))) < 4 && rect.Position.Y < view.Size.Y * 0.2 && rect.Position.X >= 0, "the bar is in the top right corner and inside the screen (plan 485)");
@@ -183,8 +186,8 @@ public sealed partial class CareerUiCheck
             var limitsText = editor.TopBar.LimitsText;
             _report["limitsLine"] = limitsText;
             _report["limitsTooltip"] = editor.TopBar.LimitsTooltip;
-            Check(limitsText.StartsWith("Parts ", StringComparison.Ordinal) && !limitsText.Contains("Vehicle Assembly", StringComparison.Ordinal), $"the limits line is compact and has no building name (read '{limitsText}')");
-            Check(editor.TopBar.LimitsTooltip.Contains("Vehicle Assembly Building", StringComparison.Ordinal), "the tooltip keeps the building and its level");
+            Check(limitsText.StartsWith(Before("#PERI_ed_lim_pill_parts"), StringComparison.Ordinal) && !limitsText.Contains(Periapsis.Data.Localization.OwnText.Get("#PERI_hudt_fac_vab"), StringComparison.Ordinal), $"the limits line is compact and has no building name (read '{limitsText}')");
+            Check(editor.TopBar.LimitsTooltip.Contains(Periapsis.Data.Localization.OwnText.Get("#PERI_hudt_fac_vab"), StringComparison.Ordinal), "the tooltip keeps the building and its level");
             if (stats is { Visible: true })
             {
                 var statsRect = stats.GetGlobalRect();
@@ -216,7 +219,7 @@ public sealed partial class CareerUiCheck
             var status = editor.TopBar.StatusText;
             var cost = editor.Cost;
             Check(cost is not null && Flight.Session!.LaunchChargeOf(cost) < cost.LaunchCharge - 1.0, "the strategy must discount the launch charge");
-            Check(status.Contains("launch ", StringComparison.Ordinal) && status.Contains("strategy -", StringComparison.Ordinal), $"the cost readout must show the launch charge with the strategy's discount (read '{status}')");
+            Check(status.Contains(Before("#PERI_ed_summary_launch"), StringComparison.Ordinal) && status.Contains(Before("#PERI_st_charge") + "-", StringComparison.Ordinal), $"the cost readout must show the launch charge with the strategy's discount (read '{status}')");
             var tank = editor.Draft.Entries.First(e => e.PartName.StartsWith("fuelTank", StringComparison.Ordinal));
             _report["tankTile"] = editor.PartCostLine(editor.Models.Definition(tank.PartName)!);
             Shot("career-ui-editor.png");
@@ -230,7 +233,7 @@ public sealed partial class CareerUiCheck
         {
             var hud = Flight.FlightHud!;
             _report["launchToast"] = hud.Messages?.Current;
-            Check(hud.Messages?.Current?.Contains("Launch cost", StringComparison.Ordinal) == true, $"the launch charge must be toasted in the flight (read '{hud.Messages?.Current}')");
+            Check(hud.Messages?.Current?.Contains(Before("#PERI_msg_launch_cost"), StringComparison.Ordinal) == true, $"the launch charge must be toasted in the flight (read '{hud.Messages?.Current}')");
             var pill = hud.Messages!.PillRect;
             var screen = hud.GetViewport().GetVisibleRect();
             Check(screen.Encloses(pill), $"the toast must lie on the screen ({pill})");
@@ -262,7 +265,7 @@ public sealed partial class CareerUiCheck
                 Check(window.FindChild("Heading", true, false) is not null, "the recovery summary has the windows' heading");
             }
             _report["recoveryToast"] = Flight.Hub!.View.Notice.Current;
-            Check(Flight.Hub.View.Notice.Current?.Contains("Funds recovered", StringComparison.Ordinal) != true, $"the recovery summary shows the funds, so no toast may say it again (read '{Flight.Hub.View.Notice.Current}')");
+            Check(Flight.Hub.View.Notice.Current?.Contains(Before("#PERI_rec_l_total"), StringComparison.Ordinal) != true, $"the recovery summary shows the funds, so no toast may say it again (read '{Flight.Hub.View.Notice.Current}')");
             Check(Flight.Hub.View.Notice.Current is null || Flight.Hub.View.GetViewport().GetVisibleRect().Encloses(Flight.Hub.View.Notice.PillRect), $"the toast in the space centre must lie on the screen ({Flight.Hub.View.Notice.PillRect})");
             Shot("career-ui-recovery.png");
         });

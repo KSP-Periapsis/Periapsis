@@ -68,13 +68,18 @@ public static class CareerFormat
     /// <summary>The caption of a currency, as the bar writes it.</summary>
     public static string Caption(CareerCurrency currency) => currency switch
     {
-        CareerCurrency.Funds => "Funds",
-        CareerCurrency.Science => "Science",
-        _ => "Reputation",
+        CareerCurrency.Funds => Periapsis.Data.Localization.OwnText.Get("#PERI_rec_funds"),
+        CareerCurrency.Science => Periapsis.Data.Localization.OwnText.Get("#PERI_rec_science"),
+        _ => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cb_reputation"),
     };
 
     /// <summary>The unit word a sentence uses ("funds", "science", "reputation").</summary>
-    public static string Noun(CareerCurrency currency) => Caption(currency).ToLowerInvariant();
+    public static string Noun(CareerCurrency currency) => currency switch
+    {
+        CareerCurrency.Funds => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cur_funds"),
+        CareerCurrency.Science => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cur_science"),
+        _ => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cur_reputation"),
+    };
 
     /// <summary>"+1,200 funds" for a toast or a log line.</summary>
     public static string Amount(CareerCurrency currency, double delta) => Delta(currency, delta) + " " + Noun(currency);

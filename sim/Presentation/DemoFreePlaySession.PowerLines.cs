@@ -32,13 +32,13 @@ public sealed partial class DemoFreePlaySession
             return Array.Empty<PartPowerLine>();
         var entry = World.Vessels[vesselIndex];
         var lines = new List<PartPowerLine>(2);
-        var clamp = vesselIndex == PrimaryVesselIndex && IsClampHeld ? "supplied by the launch clamps" : "";
+        var clamp = vesselIndex == PrimaryVesselIndex && IsClampHeld ? Periapsis.Data.Localization.OwnText.Get("#PERI_l4_pl_note_clamps") : "";
 
         if (_commandModulesByPartName is not null && _commandModulesByPartName.TryGetValue(name, out var cmd) && cmd.EcRatePerSecond > 0)
         {
             var asleep = IsHibernationPart(name) && IsHibernating(entry, part);
             var rate = asleep ? cmd.EcRatePerSecond * HibernationByPartName[name].DrawMultiplier : cmd.EcRatePerSecond;
-            lines.Add(new PartPowerLine("Command", rate, true, asleep ? "hibernating" : clamp));
+            lines.Add(new PartPowerLine("Command", rate, true, asleep ? Periapsis.Data.Localization.OwnText.Get("#PERI_l4_pl_note_hib") : clamp));
         }
         if (_sasModulesByPartName is not null && _sasModulesByPartName.TryGetValue(name, out var sas) && sas.EcRatePerSecond > 0)
             lines.Add(new PartPowerLine("SAS", sas.EcRatePerSecond, true, clamp));
@@ -58,7 +58,7 @@ public sealed partial class DemoFreePlaySession
                 && EngineThrustFractions(entry).TryGetValue(partInstanceId, out var f))
                 fraction = System.Math.Clamp(f, 0.0, 1.0);
             lines.Add(new PartPowerLine("Alternator", alternator.EcRatePerSecond * fraction, false,
-                string.Format(System.Globalization.CultureInfo.InvariantCulture, "up to {0:0.00} EC/s", alternator.EcRatePerSecond)));
+                Periapsis.Data.Localization.OwnText.Get("#PERI_l4_pl_note_upto", PartWindowModel.RateText(alternator.EcRatePerSecond))));
         }
         return lines;
     }

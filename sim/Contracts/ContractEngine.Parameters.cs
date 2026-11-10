@@ -3,6 +3,7 @@
 using Periapsis.Data.Contracts;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Math;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Contracts;
 
@@ -74,7 +75,7 @@ public sealed partial class ContractEngine
         anchor.Count = vessel.CrewCapacity + added;
         anchor.Capabilities.RemoveAll(vessel.Can);
         if (anchor.TitleArgs.Count > 1)
-            anchor.TitleArgs[1] = "can seat " + anchor.Count.Value.ToString(Inv) + " kerbals";
+            anchor.TitleArgs[1] = Txt.Get("#PERI_l4_cp_can_seat", anchor.Count.Value.ToString(Inv));
         foreach (var row in c.Parameters.Where(r => r.Asked is not null))
         {
             var asked = row.Asked!.Value;
@@ -127,7 +128,7 @@ public sealed partial class ContractEngine
                         continue;
                     all = false;
                     if (anchored)
-                        companion.Detail = companion.Kind == ParameterKind.HasPart ? "the vessel in orbit lacks it" : v.Name + " lacks it";
+                        companion.Detail = companion.Kind == ParameterKind.HasPart ? Txt.Get("#PERI_l4_cp_lacks_orbit") : Txt.Get("#PERI_l4_cp_lacks", v.Name);
                 }
                 if (anchored && all)
                 {
@@ -279,11 +280,11 @@ public sealed partial class ContractEngine
         var missing = p.Capabilities.Where(cap => !v.Can(cap)).ToList();
         var parts = new List<string>();
         if (!typeOk)
-            parts.Add("its type is " + v.VesselType + ", not " + p.VesselType);
+            parts.Add(Txt.Get("#PERI_l4_cp_b_type", v.VesselType ?? "", p.VesselType ?? ""));
         if (!crewOk)
-            parts.Add("it seats " + v.CrewCapacity.ToString(Inv) + " of " + (p.Count ?? 0).ToString(Inv));
+            parts.Add(Txt.Get("#PERI_l4_cp_b_seats", v.CrewCapacity.ToString(Inv), (p.Count ?? 0).ToString(Inv)));
         if (missing.Count > 0)
-            parts.Add("it cannot yet: " + string.Join(", ", missing));
+            parts.Add(Txt.Get("#PERI_l4_cp_b_cannot", string.Join(", ", missing)));
         note = parts.Count == 0 ? null : v.Name + ": " + string.Join("; ", parts);
         return parts.Count == 0;
     }
@@ -333,27 +334,27 @@ public sealed partial class ContractEngine
             return false;
         if (p.NeedsEva && !v.IsPerson)
         {
-            why = "the experiment has to be run on EVA";
+            why = Txt.Get("#PERI_l4_cp_w_eva");
             return false;
         }
         if (p.NeedsCrew && v.Crew.Count == 0)
         {
-            why = "the vessel needs crew";
+            why = Txt.Get("#PERI_l4_cp_w_crew");
             return false;
         }
         if (!InBand(p, v))
         {
-            why = "not " + (p.Band == WaypointBand.Ground ? "on the ground" : p.Band == WaypointBand.Low ? "low enough" : "high enough");
+            why = Txt.Get(p.Band == WaypointBand.Ground ? "#PERI_l4_cp_w_not_ground" : p.Band == WaypointBand.Low ? "#PERI_l4_cp_w_not_low" : "#PERI_l4_cp_w_not_high");
             return false;
         }
         if (WaypointDistance(p, v) is not double distance)
         {
-            why = "position unknown";
+            why = Txt.Get("#PERI_l4_cp_w_unknown");
             return false;
         }
         if (distance > (p.RangeMetres ?? 0.0))
         {
-            why = (distance / 1000.0).ToString("0.#", Inv) + " km from the site";
+            why = Txt.Get("#PERI_l4_cp_w_km", (distance / 1000.0).ToString("0.#", Inv));
             return false;
         }
         return true;
@@ -364,7 +365,8 @@ public sealed partial class ContractEngine
         note = null;
         if (OrbitMatchOf(p, v) is not { } match)
             return false;
-        note = v.Name + ": periapsis " + (match.PeriapsisOk ? "ok" : "off") + ", apoapsis " + (match.ApoapsisOk ? "ok" : "off") + ", inclination " + (match.InclinationOk ? "ok" : "off");
+        string Ok(bool ok) => Txt.Get(ok ? "#PERI_l4_cp_ok" : "#PERI_l4_cp_off");
+        note = Txt.Get("#PERI_l4_cp_orbit", v.Name, Ok(match.PeriapsisOk), Ok(match.ApoapsisOk), Ok(match.InclinationOk));
         return match.Met;
     }
 
@@ -394,7 +396,7 @@ public sealed partial class ContractEngine
     private bool EvaluateTest(Contract c, ContractParameter p, double ut, IReadOnlyList<VesselObservation> vessels)
     {
         var changed = false;
-        string detail = "not activated";
+        string detail = Txt.Get("#PERI_l4_cp_t_not_activated");
         var rank = 0;
         foreach (var v in vessels)
         {
@@ -417,7 +419,7 @@ public sealed partial class ContractEngine
                     p.Excluded.Add(v.Key + "|" + a.Id);
                 changed = true;
                 // Wrong place first (the owner saw "not activated" for an engine staged in flight on a splashed-down test); then the limit.
-                note = placeOk ? "activated, but " + why + "; activate it again inside the limits" : TestPlaceNote(p, v);
+                note = placeOk ? Txt.Get("#PERI_l4_cp_t_again", why) : TestPlaceNote(p, v);
                 noteRank = placeOk ? 3 : 1;
             }
             else if (!placeOk)
@@ -427,12 +429,12 @@ public sealed partial class ContractEngine
             }
             else if (v.ActivatedParts.Any(a => ContractPartNames.Same(a.Name, p.PartName)))
             {
-                note = "already active; it has to be activated again inside the limits";
+                note = Txt.Get("#PERI_l4_cp_t_already");
                 noteRank = 3;
             }
             else
             {
-                note = "not activated";
+                note = Txt.Get("#PERI_l4_cp_t_not_activated");
                 noteRank = 2;
             }
             if (noteRank > rank)
@@ -461,21 +463,21 @@ public sealed partial class ContractEngine
 
     private static string SituationWords(ContractSituation s) => s switch
     {
-        ContractSituation.PreLaunch => "at the launch site",
-        ContractSituation.Landed => "landed",
-        ContractSituation.Splashed => "splashed down",
-        ContractSituation.Flying => "flying",
-        ContractSituation.SubOrbital => "sub-orbital",
-        ContractSituation.Orbiting => "orbiting",
-        _ => "escaping",
+        ContractSituation.PreLaunch => Txt.Get("#PERI_l4_cp_s_prelaunch"),
+        ContractSituation.Landed => Txt.Get("#PERI_l4_cp_s_landed"),
+        ContractSituation.Splashed => Txt.Get("#PERI_l4_cp_s_splashed"),
+        ContractSituation.Flying => Txt.Get("#PERI_l4_cp_s_flying"),
+        ContractSituation.SubOrbital => Txt.Get("#PERI_l4_cp_s_suborbital"),
+        ContractSituation.Orbiting => Txt.Get("#PERI_l4_cp_s_orbiting"),
+        _ => Txt.Get("#PERI_l4_cp_s_escaping"),
     };
 
     private static string PlaceWords(ContractSituation s, string? body) =>
-        s == ContractSituation.PreLaunch || string.IsNullOrEmpty(body) ? SituationWords(s) : SituationWords(s) + " at " + body;
+        s == ContractSituation.PreLaunch || string.IsNullOrEmpty(body) ? SituationWords(s) : Txt.Get("#PERI_l4_cp_at_body", SituationWords(s), body);
 
     /// <summary>"needs: splashed down at Kerbin, now flying": the place a test asks for against where the vessel is.</summary>
     private static string TestPlaceNote(ContractParameter p, VesselObservation v) =>
-        "needs: " + PlaceWords(p.TestSituation ?? v.Situation, p.Body) + ", now " + PlaceWords(v.Situation, v.Body);
+        Txt.Get("#PERI_l4_cp_needs", PlaceWords(p.TestSituation ?? v.Situation, p.Body), PlaceWords(v.Situation, v.Body));
 
     /// <summary>
     /// Why <paramref name="v"/> cannot run the test of <paramref name="p"/> by hand now, the first unmet condition (the place, then the limits), or null when it can (the "Run test" action of a part that is not staged).
@@ -515,7 +517,7 @@ public sealed partial class ContractEngine
     /// </summary>
     public string? RunTest(VesselObservation v, PartRef part, double ut)
     {
-        string? refusal = "no contract tests this part";
+        string? refusal = Txt.Get("#PERI_l4_cp_no_test");
         foreach (var c in _book.ActiveContracts.ToList())
         {
             foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.TestPart && p.State == ParameterState.Incomplete && ContractPartNames.Same(p.PartName, part.Name)).ToList())
@@ -548,7 +550,7 @@ public sealed partial class ContractEngine
                 {
                     if (TestRefusal(p, v) is { } why)
                     {
-                        p.Detail = "activated, but " + why;
+                        p.Detail = Txt.Get("#PERI_l4_cp_t_but", why);
                         continue;
                     }
                     MarkComplete(c, p, v.Name, ut);
@@ -576,16 +578,16 @@ public sealed partial class ContractEngine
                 case "ALTITUDE":
                 case "ALTITUDEENV":
                     value = v.AltitudeMetres;
-                    name = "altitude";
+                    name = Txt.Get("#PERI_l4_cp_c_altitude");
                     break;
                 case "SPEED":
                 case "SPEEDENV":
                     value = v.SpeedMetresPerSecond;
-                    name = "speed";
+                    name = Txt.Get("#PERI_l4_cp_c_speed");
                     break;
                 case "DENSITY":
                     value = v.AirDensity;
-                    name = "air density";
+                    name = Txt.Get("#PERI_l4_cp_c_density");
                     break;
                 default:
                     continue;
@@ -593,7 +595,7 @@ public sealed partial class ContractEngine
             var ok = c.Test == "GT" ? value > limit : c.Test == "LT" ? value < limit : true;
             if (!ok)
             {
-                why = name + " " + value.ToString("0.##", Inv) + " is " + (c.Test == "GT" ? "not above " : "not below ") + limit.ToString("0.##", Inv);
+                why = Txt.Get(c.Test == "GT" ? "#PERI_l4_cp_c_not_above" : "#PERI_l4_cp_c_not_below", name, value.ToString("0.##", Inv), limit.ToString("0.##", Inv));
                 return false;
             }
         }
@@ -759,7 +761,7 @@ public sealed partial class ContractEngine
                 continue;
             c.SpawnedPartId = null;
             foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.RecoverPart && p.State == ParameterState.Incomplete).ToList())
-                MarkFailed(c, p, ut, (p.PartName ?? "The part") + " was lost");
+                MarkFailed(c, p, ut, p.PartName is { } lostPart ? Txt.Get("#PERI_l4_cp_lost", lostPart) : Txt.Get("#PERI_l4_cp_part_lost"));
         }
         _save?.Invoke();
     }
@@ -770,9 +772,9 @@ public sealed partial class ContractEngine
         foreach (var c in _book.ActiveContracts.ToList())
         {
             foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.RescuePerson && p.State == ParameterState.Incomplete && p.PersonName is { } who && names.Contains(who)).ToList())
-                MarkFailed(c, p, ut, p.PersonName + " was lost");
+                MarkFailed(c, p, ut, Txt.Get("#PERI_l4_cp_lost", p.PersonName ?? ""));
             foreach (var p in c.Parameters.Where(p => p.Kind == ParameterKind.ReturnPeople && p.State == ParameterState.Incomplete && p.People.Any(names.Contains)).ToList())
-                MarkFailed(c, p, ut, p.People.First(names.Contains) + " was lost");
+                MarkFailed(c, p, ut, Txt.Get("#PERI_l4_cp_lost", p.People.First(names.Contains)));
         }
         _save?.Invoke();
     }

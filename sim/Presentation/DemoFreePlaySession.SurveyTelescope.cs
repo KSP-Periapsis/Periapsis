@@ -100,10 +100,10 @@ public sealed partial class DemoFreePlaySession
     public string? SetSurveyTelescope(int vesselIndex, bool on)
     {
         if (SurveyTelescopeOf(vesselIndex) is null)
-            return "no survey telescope";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_l4_tel_none");
         var entry = World.Vessels[vesselIndex];
         if (string.IsNullOrEmpty(entry.Pid))
-            return "vessel has no id";
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_l4_tel_no_id");
         if (on && SurveyTelescopeRefusal(vesselIndex) is { } why)
             return why;
         _ = ResourceSeed; // makes the scenario node a game without one needs
@@ -123,15 +123,15 @@ public sealed partial class DemoFreePlaySession
         if (string.IsNullOrEmpty(text) || text == key)
             text = key switch
             {
-                SurveyTelescopeRules.StartKey => "Start Object Tracking",
-                SurveyTelescopeRules.StopKey => "Stop Object Tracking",
-                SurveyTelescopeRules.MappingKey => "Mapping <<1>>",
-                SurveyTelescopeRules.MisalignedKey => "Misaligned with <<1>>",
-                "#autoLOC_6002289" => "Off",
-                "#autoLOC_6002290" => "Error",
-                "#autoLOC_6002293" => "The <<1>> cannot activate without a power generator to provide electric charge.",
-                "#autoLOC_6002294" => "The <<1>> cannot activate without an antenna present to transmit the data it gathers.",
-                _ => "The <<1>> needs to be activated on a solar orbit.",
+                SurveyTelescopeRules.StartKey => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_tel_start"),
+                SurveyTelescopeRules.StopKey => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_tel_stop"),
+                SurveyTelescopeRules.MappingKey => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_tel_mapping", "<<1>>"),
+                SurveyTelescopeRules.MisalignedKey => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_tel_misaligned", "<<1>>"),
+                "#autoLOC_6002289" => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_tel_off"),
+                "#autoLOC_6002290" => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_tel_error"),
+                "#autoLOC_6002293" => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_tel_no_power", "<<1>>"),
+                "#autoLOC_6002294" => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_tel_no_antenna", "<<1>>"),
+                _ => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_tel_not_solar", "<<1>>"),
             };
         return text.Replace("<<1>>", first ?? string.Empty, StringComparison.Ordinal);
     }

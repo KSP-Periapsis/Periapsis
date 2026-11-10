@@ -58,14 +58,14 @@ public sealed partial class TechTreeWindow : DraggablePanel
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ExpandFill };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
         // Plan 412: find a technology or a part by name; the matches light up, the rest dim, and Enter steps through them.
-        _search = new LineEdit { PlaceholderText = "Search technologies and parts", ClearButtonEnabled = true, Name = "Search", CustomMinimumSize = new Vector2(UiTheme.Px(260), 0), TooltipText = "Find a technology or a part; Enter jumps to the next match" };
+        _search = new LineEdit { PlaceholderText = Txt.Get("#PERI_l4_tt_search"), ClearButtonEnabled = true, Name = "Search", CustomMinimumSize = new Vector2(UiTheme.Px(260), 0), TooltipText = Txt.Get("#PERI_l4_tt_search_tip") };
         _search.TextChanged += OnSearchChanged;
         _search.TextSubmitted += _ => StepSearch();
         _searchCount = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _searchCount.Name = "SearchCount";
-        var fit = new Button { Text = "Fit", TooltipText = "Show the whole tree", FocusMode = FocusModeEnum.None, Name = "Fit" };
+        var fit = new Button { Text = Txt.Get("#PERI_l4_tt_fit"), TooltipText = Txt.Get("#PERI_l4_tt_fit_tip"), FocusMode = FocusModeEnum.None, Name = "Fit" };
         fit.Pressed += () => _canvas!.FitAll(smooth: true);
-        var archive = new Button { Text = "Archive", TooltipText = "What has been collected and what is left to collect", FocusMode = FocusModeEnum.None, Name = "Archive" };
+        var archive = new Button { Text = Txt.Get("#PERI_l4_tt_archive"), TooltipText = Txt.Get("#PERI_l4_tt_archive_tip"), FocusMode = FocusModeEnum.None, Name = "Archive" };
         archive.Pressed += () => openArchive?.Invoke();
         archive.Visible = openArchive is not null;
         column.AddChild(UiKit.TitleBar(this, Txt.Get("#PERI_tt_research_and_development"), out _, _search, _searchCount, fit, archive));

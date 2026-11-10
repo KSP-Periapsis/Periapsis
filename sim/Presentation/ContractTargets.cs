@@ -67,7 +67,7 @@ public sealed record ContractWaypointTarget(
     public string NumberedTitle => (ContractNumber > 0 ? "#" + ContractNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " : "") + Title;
 
     /// <summary>Plan 484: "Site 2 of 4".</summary>
-    public string SiteText => "Site " + SiteIndex.ToString(System.Globalization.CultureInfo.InvariantCulture) + " of " + SiteCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    public string SiteText => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ct_site", SiteIndex.ToString(System.Globalization.CultureInfo.InvariantCulture), SiteCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>Plan 484: the one number that names this waypoint (<see cref="WaypointIds.Pack"/>).</summary>
     public int PackedId => WaypointIds.Pack(ContractId, ParameterId);
@@ -91,8 +91,8 @@ public static class WaypointAltitude
     /// <summary>"at 70,000 m altitude or higher" style words for a place line; empty for a ground waypoint.</summary>
     public static string Words(WaypointBand band, double threshold) => band switch
     {
-        WaypointBand.High => "flying above " + threshold.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " m altitude",
-        WaypointBand.Low => "flying below " + threshold.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " m altitude",
+        WaypointBand.High => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ct_above", threshold.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)),
+        WaypointBand.Low => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ct_below", threshold.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)),
         _ => "",
     };
 }

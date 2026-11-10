@@ -87,10 +87,10 @@ public static class StrategyDescriber
             switch (e.Kind)
             {
                 case StrategyEffectKind.CurrencyConverter when e.Input is { } input && e.Output is { } output:
-                    lines.Add(prefix + Percent(e.Share.At(commitment)) + " of the " + Name(input) + " becomes " + Name(output) + ", " + Rate(e.Rate.At(commitment)) + " " + Name(output) + " per " + Name(input));
+                    lines.Add(prefix + OwnText.Get("#PERI_l4_sd_converter", Percent(e.Share.At(commitment)), Name(input), Name(output), Rate(e.Rate.At(commitment))));
                     break;
                 case StrategyEffectKind.CurrencyExchanger when e.Input is { } input && e.Output is { } output:
-                    lines.Add("Once, on activation: " + Percent(e.Share.At(commitment)) + " of the " + Name(input) + " in hand becomes " + Name(output) + ", " + Rate(e.Rate.At(commitment)) + " " + Name(output) + " per " + Name(input));
+                    lines.Add(OwnText.Get("#PERI_l4_sd_exchanger", Percent(e.Share.At(commitment)), Name(input), Name(output), Rate(e.Rate.At(commitment))));
                     break;
                 case StrategyEffectKind.CurrencyOperation when e.Currency is { } currency:
                     var value = e.Value.At(commitment);
@@ -106,9 +106,9 @@ public static class StrategyDescriber
 
     private static string Name(StrategyCurrency c) => c switch
     {
-        StrategyCurrency.Funds => "funds",
-        StrategyCurrency.Science => "science",
-        _ => "reputation",
+        StrategyCurrency.Funds => OwnText.Get("#PERI_l4_cur_funds"),
+        StrategyCurrency.Science => OwnText.Get("#PERI_l4_cur_science"),
+        _ => OwnText.Get("#PERI_l4_cur_reputation"),
     };
 
     private static string Percent(double share) => (share * 100.0).ToString("0.#", CultureInfo.InvariantCulture) + " %";

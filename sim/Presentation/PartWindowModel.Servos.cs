@@ -4,6 +4,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Data.Robotics;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Robotics;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -42,8 +43,11 @@ public sealed partial class PartWindowModel
     {
         var tracks = program.Tracks.Count;
         var keys = program.Tracks.Sum(t => t.Keys.Count);
-        var mode = program.Mode switch { KalMode.Loop => "loop", KalMode.PingPong => "ping-pong", _ => "once" };
-        return tracks == 0 ? "empty" : string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} track{1}, {2} key frame{3}, {4:0.0} s, {5}", tracks, tracks == 1 ? "" : "s", keys, keys == 1 ? "" : "s", program.Duration, mode);
+        var mode = program.Mode switch { KalMode.Loop => Txt.Get("#PERI_l4_kp_loop"), KalMode.PingPong => Txt.Get("#PERI_l4_kp_pingpong"), _ => Txt.Get("#PERI_l4_kp_once") };
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        return tracks == 0 ? Txt.Get("#PERI_l4_kp_empty")
+            : Txt.Get("#PERI_l4_kp_line", Txt.Get(tracks == 1 ? "#PERI_l4_kp_tracks_one" : "#PERI_l4_kp_tracks_n", tracks.ToString(ci)),
+                Txt.Get(keys == 1 ? "#PERI_l4_kp_keys_one" : "#PERI_l4_kp_keys_n", keys.ToString(ci)), program.Duration.ToString("0.0", ci), mode);
     }
 
     /// <summary>True for an action id of the servo rows.</summary>
@@ -56,46 +60,46 @@ public sealed partial class PartWindowModel
         var speedUnit = spec.Kind == RoboticKind.Rotor ? "rpm" : angular ? "deg/s" : "m/s";
         if (spec.Kind == RoboticKind.Rotor)
         {
-            m.SlidersTitle = "Rotor";
+            m.SlidersTitle = Txt.Get("#PERI_l4_sv_rotor");
             var limit = spec.RpmLimit ?? spec.TraverseMax;
-            m.Sliders.Add(new PartWindowSliderRow(EditorActionServoTarget, "RPM target", System.Math.Clamp(s.Target ?? 0.0, 0.0, limit), 0.0, limit, unit));
-            m.Sliders.Add(new PartWindowSliderRow(EditorActionServoTorque, "Torque limit", (s.TorqueLimit ?? 1.0) * 100.0, 0.0, 100.0, "%"));
+            m.Sliders.Add(new PartWindowSliderRow(EditorActionServoTarget, Txt.Get("#PERI_l4_sv_rpm_target"), System.Math.Clamp(s.Target ?? 0.0, 0.0, limit), 0.0, limit, unit));
+            m.Sliders.Add(new PartWindowSliderRow(EditorActionServoTorque, Txt.Get("#PERI_l4_sv_torque"), (s.TorqueLimit ?? 1.0) * 100.0, 0.0, 100.0, "%"));
             // plan 458: the pitch of the blades the rotor carries, as a share of their control range (negative pitches the other way).
-            m.Sliders.Add(new PartWindowSliderRow(EditorActionServoPitch, "Blade pitch", RotorDynamics.CommandedPitch(s) * 100.0, -100.0, 100.0, "%"));
-            m.Actions.Add(new PartWindowActionRow(EditorActionServoLock, s.Locked ? "Brake: on" : "Brake: off", true, null));
-            m.Actions.Add(new PartWindowActionRow(EditorActionServoMotor, s.MotorOn ? "Motor: on" : "Motor: off", true, null));
-            m.Actions.Add(new PartWindowActionRow(EditorActionServoInvert, s.Inverted ? "Direction: reversed" : "Direction: normal", true, null));
+            m.Sliders.Add(new PartWindowSliderRow(EditorActionServoPitch, Txt.Get("#PERI_l4_sv_pitch"), RotorDynamics.CommandedPitch(s) * 100.0, -100.0, 100.0, "%"));
+            m.Actions.Add(new PartWindowActionRow(EditorActionServoLock, Txt.Get(s.Locked ? "#PERI_l4_sv_brake_on" : "#PERI_l4_sv_brake_off"), true, null));
+            m.Actions.Add(new PartWindowActionRow(EditorActionServoMotor, Txt.Get(s.MotorOn ? "#PERI_l4_sv_motor_on" : "#PERI_l4_sv_motor_off"), true, null));
+            m.Actions.Add(new PartWindowActionRow(EditorActionServoInvert, Txt.Get(s.Inverted ? "#PERI_l4_sv_dir_rev" : "#PERI_l4_sv_dir_norm"), true, null));
             return;
         }
 
-        m.SlidersTitle = spec.Kind switch { RoboticKind.Hinge => "Hinge", RoboticKind.Piston => "Piston", _ => "Rotation servo" };
+        m.SlidersTitle = spec.Kind switch { RoboticKind.Hinge => Txt.Get("#PERI_l4_sv_hinge"), RoboticKind.Piston => Txt.Get("#PERI_l4_sv_piston"), _ => Txt.Get("#PERI_l4_sv_servo") };
         var (softMin, softMax) = ServoMotion.SoftLimits(spec, s);
         var hardMin = spec.HardMin ?? softMin;
         var hardMax = spec.HardMax ?? softMax;
-        m.Sliders.Add(new PartWindowSliderRow(EditorActionServoTarget, "Target", System.Math.Clamp(ServoMotion.RawTarget(spec, s), softMin, softMax), softMin, softMax, unit));
-        m.Sliders.Add(new PartWindowSliderRow(EditorActionServoSpeed, "Speed", ServoMotion.Speed(spec, s), spec.TraverseMin, System.Math.Max(spec.TraverseMin, spec.TraverseMax), speedUnit));
-        m.Sliders.Add(new PartWindowSliderRow(EditorActionServoSoftMin, "Soft limit min", softMin, hardMin, hardMax, unit));
-        m.Sliders.Add(new PartWindowSliderRow(EditorActionServoSoftMax, "Soft limit max", softMax, hardMin, hardMax, unit));
+        m.Sliders.Add(new PartWindowSliderRow(EditorActionServoTarget, Txt.Get("#PERI_l4_sv_target"), System.Math.Clamp(ServoMotion.RawTarget(spec, s), softMin, softMax), softMin, softMax, unit));
+        m.Sliders.Add(new PartWindowSliderRow(EditorActionServoSpeed, Txt.Get("#PERI_l4_sv_speed"), ServoMotion.Speed(spec, s), spec.TraverseMin, System.Math.Max(spec.TraverseMin, spec.TraverseMax), speedUnit));
+        m.Sliders.Add(new PartWindowSliderRow(EditorActionServoSoftMin, Txt.Get("#PERI_l4_sv_softmin"), softMin, hardMin, hardMax, unit));
+        m.Sliders.Add(new PartWindowSliderRow(EditorActionServoSoftMax, Txt.Get("#PERI_l4_sv_softmax"), softMax, hardMin, hardMax, unit));
         if (spec.SpringMultiplier is { } spring && spring > 0)
-            m.Sliders.Add(new PartWindowSliderRow(EditorActionServoSpring, "Drive spring", s.Spring ?? spring, 0.0, spring * 2.0, "x"));
+            m.Sliders.Add(new PartWindowSliderRow(EditorActionServoSpring, Txt.Get("#PERI_l4_sv_spring"), s.Spring ?? spring, 0.0, spring * 2.0, "x"));
         if (spec.DampingMultiplier is { } damping && damping > 0)
-            m.Sliders.Add(new PartWindowSliderRow(EditorActionServoDamping, "Drive damper", s.Damping ?? damping, 0.0, damping * 2.0, "x"));
-        m.Sliders.Add(new PartWindowSliderRow(EditorActionServoIncrement, "Increment step", ServoMotion.IncrementStep(spec, s), 0.0, System.Math.Max(1e-6, softMax - softMin), unit));
-        m.Sliders.Add(new PartWindowSliderRow(EditorActionServoPreview, "Preview", ServoMotion.EffectiveTarget(spec, s), softMin, softMax, unit, ViewOnly: true));
-        m.Actions.Add(new PartWindowActionRow(EditorActionServoLock, s.Locked ? "Lock: on" : "Lock: off", true, null));
-        m.Actions.Add(new PartWindowActionRow(EditorActionServoMotor, s.MotorOn ? "Motor: on" : "Motor: off", true, null));
-        m.Actions.Add(new PartWindowActionRow(EditorActionServoInvert, s.Inverted ? "Direction: reversed" : "Direction: normal", true, null));
-        m.Actions.Add(new PartWindowActionRow(EditorActionServoSweep, "Sweep range of motion", true, null));
+            m.Sliders.Add(new PartWindowSliderRow(EditorActionServoDamping, Txt.Get("#PERI_l4_sv_damper"), s.Damping ?? damping, 0.0, damping * 2.0, "x"));
+        m.Sliders.Add(new PartWindowSliderRow(EditorActionServoIncrement, Txt.Get("#PERI_l4_sv_increment"), ServoMotion.IncrementStep(spec, s), 0.0, System.Math.Max(1e-6, softMax - softMin), unit));
+        m.Sliders.Add(new PartWindowSliderRow(EditorActionServoPreview, Txt.Get("#PERI_l4_sv_preview"), ServoMotion.EffectiveTarget(spec, s), softMin, softMax, unit, ViewOnly: true));
+        m.Actions.Add(new PartWindowActionRow(EditorActionServoLock, Txt.Get(s.Locked ? "#PERI_l4_sv_lock_on" : "#PERI_l4_sv_lock_off"), true, null));
+        m.Actions.Add(new PartWindowActionRow(EditorActionServoMotor, Txt.Get(s.MotorOn ? "#PERI_l4_sv_motor_on" : "#PERI_l4_sv_motor_off"), true, null));
+        m.Actions.Add(new PartWindowActionRow(EditorActionServoInvert, Txt.Get(s.Inverted ? "#PERI_l4_sv_dir_rev" : "#PERI_l4_sv_dir_norm"), true, null));
+        m.Actions.Add(new PartWindowActionRow(EditorActionServoSweep, Txt.Get("#PERI_l4_sv_sweep"), true, null));
         if (servos is not null && EditorServoRules.IsLoopLocked(draft, entryId, servos))
-            m.Info.Add(new PartWindowInfoRow("Servo", "Locked by a loop: a strut or another path joins both sides of this joint, so it will not move."));
+            m.Info.Add(new PartWindowInfoRow("Servo", Txt.Get("#PERI_l4_sv_loop_locked")));
     }
 
     private static string? ApplyServoEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string actionId, double value, ServoCatalogue? servos)
     {
         if (part.Robotics?.Servo is not { } spec)
-            return "the part is not a servo or rotor";
+            return Txt.Get("#PERI_l4_sv_not_servo");
         if (double.IsNaN(value) || double.IsInfinity(value))
-            return "invalid value";
+            return Txt.Get("#PERI_l4_sv_invalid");
         Func<RoboticSettings, RoboticSettings>? change = null;
         switch (actionId)
         {
@@ -157,7 +161,7 @@ public sealed partial class PartWindowModel
                 break;
         }
         if (change is null)
-            return "unknown editor action " + actionId;
+            return Txt.Get("#PERI_l4_pe_unknown_action", actionId);
         return EditorServoRules.Change(draft, entryId, part, servos, change);
     }
 }

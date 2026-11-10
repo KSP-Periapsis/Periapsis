@@ -149,13 +149,13 @@ public sealed partial class ScanMapWindow : DraggablePanel
 
         var controls = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         controls.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _body = new OptionButton { Name = "ScanBody", FocusMode = FocusModeEnum.None, TooltipText = "The body to show", CustomMinimumSize = new Vector2(UiTheme.Px(150f), 0) };
+        _body = new OptionButton { Name = "ScanBody", FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_l4_sm_tip_body"), CustomMinimumSize = new Vector2(UiTheme.Px(150f), 0) };
         _body.ItemSelected += index => ChooseBody(index >= 0 && index < _bodyNames.Count ? _bodyNames[(int)index] : null);
         controls.AddChild(_body);
         _layerRow = UiKit.Segmented(Layers.Select(l => l.Label).ToList(), 0, i => ChooseLayer(Layers[i].Layer));
         _layerRow.Name = "ScanLayers";
         controls.AddChild(_layerRow);
-        _resource = new OptionButton { Name = "ScanResource", FocusMode = FocusModeEnum.None, TooltipText = "The resource of the Resource layer", Visible = false };
+        _resource = new OptionButton { Name = "ScanResource", FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_l4_sm_tip_resource"), Visible = false };
         _resource.ItemSelected += _ => Refresh(true);
         controls.AddChild(_resource);
         column.AddChild(controls);
@@ -164,16 +164,16 @@ public sealed partial class ScanMapWindow : DraggablePanel
         _paletteRow = new HBoxContainer { Name = "ScanPaletteRow", MouseFilter = MouseFilterEnum.Ignore };
         _paletteRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         _paletteRow.AddChild(UiKit.Text(Txt.Get("#PERI_scan_palette"), UiTheme.FontCaption, UiTheme.TextDim));
-        _palette = new OptionButton { Name = "ScanPalette", FocusMode = FocusModeEnum.None, TooltipText = "The colours of the height ramp: the built-in one or a palette of the scanner mod's colour files", CustomMinimumSize = new Vector2(UiTheme.Px(130f), 0) };
+        _palette = new OptionButton { Name = "ScanPalette", FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_l4_sm_tip_palette"), CustomMinimumSize = new Vector2(UiTheme.Px(130f), 0) };
         _palette.ItemSelected += _ => PaletteControlsChanged(true);
         _paletteRow.AddChild(_palette);
-        _paletteSize = new OptionButton { Name = "ScanPaletteSize", FocusMode = FocusModeEnum.None, TooltipText = "How many colours the palette has" };
+        _paletteSize = new OptionButton { Name = "ScanPaletteSize", FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_l4_sm_tip_palette_size") };
         _paletteSize.ItemSelected += _ => PaletteControlsChanged(false);
         _paletteRow.AddChild(_paletteSize);
-        _reverse = new CheckBox { Name = "ScanReverse", Text = "Reverse", FocusMode = FocusModeEnum.None, TooltipText = "Turn the palette round (high to low)" };
+        _reverse = new CheckBox { Name = "ScanReverse", Text = Txt.Get("#PERI_l4_sm_reverse"), FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_l4_sm_tip_reverse") };
         _reverse.Toggled += _ => PaletteControlsChanged(false);
         _paletteRow.AddChild(_reverse);
-        _discrete = new CheckBox { Name = "ScanDiscrete", Text = "Banded", FocusMode = FocusModeEnum.None, TooltipText = "Steps of one colour instead of a blend" };
+        _discrete = new CheckBox { Name = "ScanDiscrete", Text = Txt.Get("#PERI_l4_sm_banded"), FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_l4_sm_tip_banded") };
         _discrete.Toggled += _ => PaletteControlsChanged(false);
         _paletteRow.AddChild(_discrete);
         column.AddChild(_paletteRow);
@@ -186,16 +186,16 @@ public sealed partial class ScanMapWindow : DraggablePanel
 
         var bottom = new HBoxContainer { Name = "ScanBottom", MouseFilter = MouseFilterEnum.Ignore };
         bottom.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _hiDef = new CheckBox { Name = "ScanHiDef", Text = "Hi-def zoom", ButtonPressed = true, FocusMode = FocusModeEnum.None, TooltipText = "Redraw the zoomed part at its own resolution once the view has rested" };
+        _hiDef = new CheckBox { Name = "ScanHiDef", Text = Txt.Get("#PERI_l4_sm_hidef"), ButtonPressed = true, FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_l4_sm_tip_hidef") };
         _hiDef.Toggled += _ => Refresh(true);
         bottom.AddChild(_hiDef);
-        var png = new Button { Name = "ScanExportPng", Text = "Export PNG", FocusMode = FocusModeEnum.None, TooltipText = "Save the layer as a picture into the game's ScanExport folder" };
+        var png = new Button { Name = "ScanExportPng", Text = Txt.Get("#PERI_l4_sm_png"), FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_l4_sm_tip_png") };
         png.Pressed += () => StartExport(true);
         bottom.AddChild(png);
-        var csv = new Button { Name = "ScanExportCsv", Text = "Export CSV", FocusMode = FocusModeEnum.None, TooltipText = "Save the scanned cells (height, slope, biome, resources) as a table into the game's ScanExport folder" };
+        var csv = new Button { Name = "ScanExportCsv", Text = Txt.Get("#PERI_l4_sm_csv"), FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_l4_sm_tip_csv") };
         csv.Pressed += () => StartExport(false);
         bottom.AddChild(csv);
-        var open = new Button { Name = "ScanExportOpen", Text = "Open folder", FocusMode = FocusModeEnum.None };
+        var open = new Button { Name = "ScanExportOpen", Text = Txt.Get("#PERI_l4_sm_open"), FocusMode = FocusModeEnum.None };
         open.Pressed += () =>
         {
             var folder = ResolveExportFolder();
@@ -421,7 +421,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
         _canvas.Anomalies = _session.ScanMapAnomalies(body);
         _canvas.Track = _session.ScanGroundTrack(DemoFreePlaySession.PrimaryVesselIndex);
         _coverage.Text = CoverageLine(body);
-        if (_export is null && !_status.Text.StartsWith("Saved", StringComparison.Ordinal))
+        if (_export is null && !(LastExportPath is not null && _status.Text == Txt.Get("#PERI_scan_saved_x", LastExportPath)))
             _status.Text = ground is not null ? (GroundHas(ground) ? "" : Txt.Get("#PERI_scan_this_body_has_no_surface_data_for_th")) : Txt.Get("#PERI_scan_reading_the_ground");
         _canvas.QueueRedraw();
     }

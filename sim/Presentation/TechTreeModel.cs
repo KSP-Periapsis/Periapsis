@@ -75,8 +75,8 @@ public sealed class TechTreeModel
 
     /// <summary>The headline of the screen.</summary>
     public string Header => !Enabled
-        ? "Sandbox: every part is available, so there is no tree to research."
-        : "Science " + Balance.ToString("0.##", CultureInfo.InvariantCulture) + "   |   " + ResearchedCount + " of " + Nodes.Count + " technologies researched";
+        ? Periapsis.Data.Localization.OwnText.Get("#PERI_l4_tt_sandbox")
+        : Periapsis.Data.Localization.OwnText.Get("#PERI_l4_tt_header", Balance.ToString("0.##", CultureInfo.InvariantCulture), ResearchedCount.ToString(CultureInfo.InvariantCulture), Nodes.Count.ToString(CultureInfo.InvariantCulture));
 
     /// <summary>The bounding box of the nodes' positions (minX, minY, maxX, maxY), for fitting the view; zeros when empty.</summary>
     public (double MinX, double MinY, double MaxX, double MaxY) Bounds()

@@ -3,6 +3,7 @@
 using System.Globalization;
 using Periapsis.Data.Contracts;
 using Periapsis.Sim.Career;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Contracts;
 
@@ -125,23 +126,23 @@ public sealed partial class ContractEngine
     public string? AcceptRefusal(Contract c)
     {
         if (c.State != ContractState.Offered)
-            return "This contract is not on offer.";
+            return Txt.Get("#PERI_l4_ce_not_offered");
         if (ActiveLimit() is int max && ActiveCount >= max)
-            return "Mission Control runs " + max.ToString(Inv) + (max == 1 ? " contract" : " contracts") + " at a time; finish or cancel one, or upgrade Mission Control.";
+            return Txt.Get(max == 1 ? "#PERI_l4_ce_limit_one" : "#PERI_l4_ce_limit_n", max.ToString(Inv));
         if (c.Parameters.Any(p => p.Kind == ParameterKind.RescuePerson) && Host is null)
-            return "A stranded person cannot be placed in this game.";
+            return Txt.Get("#PERI_l4_ce_no_person");
         if (c.Parameters.Any(p => p.Kind == ParameterKind.RecoverPart) && Host is null)
-            return "A stranded part cannot be placed in this game.";
+            return Txt.Get("#PERI_l4_ce_no_part");
         if (c.Parameters.Any(p => p.Kind == ParameterKind.ReturnPeople) && Host is null)
-            return "Tourists cannot join the roster in this game.";
+            return Txt.Get("#PERI_l4_ce_no_tourists");
         return null;
     }
 
     /// <summary>Why the contract cannot be cancelled, or null when it can.</summary>
-    public string? CancelRefusal(Contract c) => c.State == ContractState.Active ? null : "Only an accepted contract can be cancelled.";
+    public string? CancelRefusal(Contract c) => c.State == ContractState.Active ? null : Txt.Get("#PERI_l4_ce_cancel_only");
 
     /// <summary>Why the offer cannot be declined, or null when it can.</summary>
-    public string? DeclineRefusal(Contract c) => c.State == ContractState.Offered ? null : "Only an offer can be declined.";
+    public string? DeclineRefusal(Contract c) => c.State == ContractState.Offered ? null : Txt.Get("#PERI_l4_ce_decline_only");
 
     // ---- accept, decline, cancel ------------------------------------------------------------------------------------------------------
 
@@ -169,7 +170,7 @@ public sealed partial class ContractEngine
     public string? Accept(int id, double ut, IReadOnlyList<VesselObservation>? current = null)
     {
         if (_book.Find(id) is not { } c)
-            return "No such contract.";
+            return Txt.Get("#PERI_l4_ce_no_contract");
         if (AcceptRefusal(c) is { } refusal)
             return refusal;
         // Plan 609: the stranded part goes first, so a person who cannot be placed takes it away again.
@@ -178,13 +179,13 @@ public sealed partial class ContractEngine
             var info = World();
             var body = info?.Find(strand.Body ?? "");
             var title = info is null ? strand.PartName ?? "" : info.PartTitle(strand.PartName ?? "");
-            var vesselName = title + " (stranded)";
+            var vesselName = Txt.Get("#PERI_l4_ce_stranded", title);
             var onGround = strand.TestSituation == ContractSituation.Landed;
             var strandedId = info is null || body is null
                 ? null
                 : Host!.SpawnStrandedPart(vesselName, strand.PartName ?? "", body.Name, _generator.RescueAltitude(body), onGround ? strand.Latitude : null, onGround ? strand.Longitude : null);
             if (strandedId is null)
-                return "The stranded part cannot be placed.";
+                return Txt.Get("#PERI_l4_ce_part_fail");
             c.SpawnedPartId = strandedId;
             c.SpawnedPartVessel = vesselName;
         }
@@ -195,7 +196,7 @@ public sealed partial class ContractEngine
             // Plan 742: a rescue that names a part (never a cockpit, always one with a working EVA hatch) seats the person in it; one that names none (every contract saved before) puts them outside.
             if (info is not null && body is not null && !string.IsNullOrEmpty(rescue.PartName) && c.SpawnedPartId is null)
             {
-                var cabinVessel = info.PartTitle(rescue.PartName) + " (stranded)";
+                var cabinVessel = Txt.Get("#PERI_l4_ce_stranded", info.PartTitle(rescue.PartName));
                 if (Host!.SpawnStrandedCabin(cabinVessel, rescue.PartName, rescue.PersonName ?? "", body.Name, _generator.RescueAltitude(body)) is { } cabinId)
                 {
                     c.SpawnedPartId = cabinId;
@@ -207,7 +208,7 @@ public sealed partial class ContractEngine
             if (info is null || body is null || !Host!.SpawnStranded(rescue.PersonName ?? "", body.Name, _generator.RescueAltitude(body)))
             {
                 RemoveStrandedPart(c);
-                return "The stranded person cannot be placed.";
+                return Txt.Get("#PERI_l4_ce_person_fail");
             }
             c.SpawnedPerson = rescue.PersonName;
         rescued:;
@@ -217,7 +218,7 @@ public sealed partial class ContractEngine
             // Plan 744: every tourist has own parameters; the roster takes all of them.
             var tourists = c.Parameters.Where(p => p.Kind == ParameterKind.ReturnPeople).SelectMany(p => p.People).Distinct().ToList();
             if (!Host!.AddTourists(tourists))
-                return "The tourists cannot join the roster.";
+                return Txt.Get("#PERI_l4_ce_tourists_fail");
             c.SpawnedPeople = new List<string>(tourists);
         }
         // plan 1405: a configured contract's people (SpawnPassengers) join the roster before the contract starts, so one that cannot be placed refuses the accept
@@ -239,7 +240,7 @@ public sealed partial class ContractEngine
     public string? Decline(int id, double ut)
     {
         if (_book.Find(id) is not { } c)
-            return "No such contract.";
+            return Txt.Get("#PERI_l4_ce_no_contract");
         if (DeclineRefusal(c) is { } refusal)
             return refusal;
         c.State = ContractState.Declined;
@@ -256,7 +257,7 @@ public sealed partial class ContractEngine
     public string? Cancel(int id, double ut)
     {
         if (_book.Find(id) is not { } c)
-            return "No such contract.";
+            return Txt.Get("#PERI_l4_ce_no_contract");
         if (CancelRefusal(c) is { } refusal)
             return refusal;
         c.State = ContractState.Cancelled;

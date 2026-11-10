@@ -153,8 +153,8 @@ public sealed partial class KalWindow : DraggablePanel
         column.AddChild(UiKit.Section(Txt.Get("#PERI_kal_tracks")));
         var add = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         add.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _partChoice = new OptionButton { Name = "PartChoice", FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true, TooltipText = "The servo or rotor to drive" };
-        _fieldChoice = new OptionButton { Name = "FieldChoice", FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true, TooltipText = "The field to drive" };
+        _partChoice = new OptionButton { Name = "PartChoice", FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true, TooltipText = Txt.Get("#PERI_l4_kal_tip_part") };
+        _fieldChoice = new OptionButton { Name = "FieldChoice", FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipText = true, TooltipText = Txt.Get("#PERI_l4_kal_tip_field") };
         _mirrors = UiKit.ActionButton(Txt.Get("#PERI_kal_with_mirrors"), Txt.Get("#PERI_kal_add_a_track_for_the_part_s_mirror_pa"));
         _mirrors.Name = "Mirrors";
         _mirrors.ToggleMode = true;

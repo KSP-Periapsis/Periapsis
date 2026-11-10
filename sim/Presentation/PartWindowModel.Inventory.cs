@@ -5,6 +5,7 @@ using Periapsis.Data.Parts;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Inventory;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -78,7 +79,7 @@ public sealed partial class PartWindowModel
             var spec = context.Items.Get(item.Name);
             string? why = null;
             if (context.Availability?.LockOf(item) is { } locked)
-                why = "locked: " + locked.Words;
+                why = Txt.Get("#PERI_l4_inv_locked", locked.Words);
             else if (spec is { } s)
             {
                 // The refusal a click would get, worked out on a copy so the row says it before the player tries.
@@ -101,13 +102,13 @@ public sealed partial class PartWindowModel
         {
             if (items[i] is not { } slot)
             {
-                cells.Add(new PartWindowInventoryCell(i, null, "", 0, "Empty slot " + (i + 1).ToString(ci)));
+                cells.Add(new PartWindowInventoryCell(i, null, "", 0, Txt.Get("#PERI_l4_inv_empty_slot", (i + 1).ToString(ci))));
                 continue;
             }
             var label = StackLabel(nameOf(slot.PartName), slot.Quantity);
-            cells.Add(new PartWindowInventoryCell(i, slot.PartName, label, slot.Quantity, label + " (slot " + (i + 1).ToString(ci) + ")"));
+            cells.Add(new PartWindowInventoryCell(i, slot.PartName, label, slot.Quantity, Txt.Get("#PERI_l4_inv_slot_label", label, (i + 1).ToString(ci))));
         }
-        var detail = items.StoredMassKg > 0.0 ? "Stored mass " + (items.StoredMassKg / 1000.0).ToString("0.####", ci) + " t" : "";
+        var detail = items.StoredMassKg > 0.0 ? Txt.Get("#PERI_l4_inv_stored_mass", (items.StoredMassKg / 1000.0).ToString("0.####", ci)) : "";
         return new PartWindowInventoryRow(cells, EditorInventory.Summary(items), choices, detail, ownerVessel, ownerPart);
     }
 
@@ -138,9 +139,9 @@ public sealed partial class PartWindowModel
     private static string? ApplyInventoryEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, PartLaunchSettings settings, string actionId, EditorInventoryContext? context)
     {
         if (context is null)
-            return "no inventory data";
+            return Txt.Get("#PERI_l4_inv_no_data");
         if (EditorInventory.Open(part, settings.InventoryModule, context.Items) is not { } holder)
-            return "the part has no inventory";
+            return Txt.Get("#PERI_l4_inv_no_inventory");
         var ci = CultureInfo.InvariantCulture;
 
         string? Commit()
@@ -165,11 +166,11 @@ public sealed partial class PartWindowModel
             else
                 name = actionId.Substring(EditorActionInvAddPrefix.Length);
             if (context.Lookup(name) is not { } def || context.Items.Get(name) is not { } spec)
-                return "unknown item " + name;
+                return Txt.Get("#PERI_l4_inv_unknown_item", name);
             if (context.Availability?.LockOf(def) is { } locked)
-                return "locked: " + locked.Words;
+                return Txt.Get("#PERI_l4_inv_locked", locked.Words);
             if (toSlot >= 0 && (toSlot >= holder.Items.SlotCount || holder.Items[toSlot] is { } taken && !string.Equals(taken.PartName, name, StringComparison.Ordinal)))
-                return "that slot is taken";
+                return Txt.Get("#PERI_l4_inv_slot_taken");
             var added = holder.Items.TryAdd(spec);
             if (!added.Ok)
                 return EditorInventory.RefusalText(added.Refusal);
@@ -190,7 +191,7 @@ public sealed partial class PartWindowModel
             if (!int.TryParse(actionId.AsSpan(EditorActionInvRemovePrefix.Length), NumberStyles.Integer, ci, out var slot))
                 return "bad slot in " + actionId;
             if (holder.Items[slot] is not { } stack)
-                return "nothing there";
+                return Txt.Get("#PERI_l4_inv_nothing_there");
             var removed = holder.Items.TryRemove(slot, stack.Quantity, out _);
             return removed.Ok ? Commit() : EditorInventory.RefusalText(removed.Refusal);
         }
@@ -206,14 +207,14 @@ public sealed partial class PartWindowModel
                 return same.Ok ? Commit() : EditorInventory.RefusalText(same.Refusal);
             }
             if (!draft.TryGetEntry(sourceId, out var sourceEntry) || context.Lookup(sourceEntry.PartName) is not { } sourcePart)
-                return "no such part in the draft";
+                return Txt.Get("#PERI_l4_pe_no_draft_part");
             // Symmetry copies share their contents: moving between them would copy over what was just moved.
             if (draft.GetGroupMembers(entryId).Any(m => string.Equals(m.EntryId, sourceId, StringComparison.Ordinal)))
-                return "those parts are symmetry copies of each other";
+                return Txt.Get("#PERI_l4_inv_symmetry_copies");
             if (EditorInventory.Open(sourcePart, sourceEntry.LaunchSettings?.InventoryModule, context.Items) is not { } sourceHolder)
-                return "the other part has no inventory";
+                return Txt.Get("#PERI_l4_inv_other_no_inventory");
             if (sourceHolder.Items[fromSlot] is not { } stack)
-                return "nothing there";
+                return Txt.Get("#PERI_l4_inv_nothing_there");
             var moved = ItemInventory.TryTransfer(sourceHolder.Items, fromSlot, stack.Quantity, holder.Items);
             if (!moved.Ok)
                 return EditorInventory.RefusalText(moved.Refusal);
@@ -223,6 +224,6 @@ public sealed partial class PartWindowModel
             draft.UpdateLaunchSettings(sourceId, s => s.WithInventory(sourceText));
             return Commit();
         }
-        return "unknown editor action " + actionId;
+        return Txt.Get("#PERI_l4_pe_unknown_action", actionId);
     }
 }

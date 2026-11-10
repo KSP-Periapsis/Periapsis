@@ -8,12 +8,16 @@ namespace Periapsis.Sim.Presentation;
 
 /// <summary>One place a craft can launch from besides the space centre's pad and runway (plan 346, docs/17 §13.6).</summary>
 /// <param name="Site">The site's identity (what <see cref="DemoFreePlaySession.PrimaryLaunchSite"/> stores).</param>
-/// <param name="Label">What the craft picker shows.</param>
+/// <param name="LabelKey">The own-text key of what the craft picker shows (<see cref="Label"/> reads it in the player's language).</param>
 /// <param name="ObjectName">The placed object that carries the spawn marker (a data literal).</param>
 /// <param name="MarkerName">The marker node's name (a data literal).</param>
 /// <param name="IsRunway">A runway (the craft lies level, nose along the strip) or a pad (it stands on its tail).</param>
 /// <param name="NoseAlongMarkerX">For a runway: +1 when the craft's nose points along the marker's x axis, -1 against it (the strip is along that axis, docs/17 §13.5).</param>
-public sealed record SurfaceLaunchSite(SpawnSite Site, string Label, string ObjectName, string MarkerName, bool IsRunway, double NoseAlongMarkerX = 1.0);
+public sealed record SurfaceLaunchSite(SpawnSite Site, string LabelKey, string ObjectName, string MarkerName, bool IsRunway, double NoseAlongMarkerX = 1.0)
+{
+    /// <summary>What the craft picker shows, in the player's language.</summary>
+    public string Label => Periapsis.Data.Localization.OwnText.Get(LabelKey);
+}
 
 /// <summary>
 /// The placed surface objects' sim-side rules (plan 346): which of them level the ground under them, and which are launch sites. Everything here
@@ -25,12 +29,12 @@ public static class SurfaceSites
     public static readonly IReadOnlyList<SurfaceLaunchSite> LaunchSites = new[]
     {
         // The marker's +x axis is the take-off heading, as on the space centre's runway (End09: x axis (1, 0, 0), End27: (-1, 0, 0), docs/17 §13.6): east, 89.6 degrees.
-        new SurfaceLaunchSite(SpawnSite.IslandRunway, "Island airfield runway", "IslandAirfield", "SpawnPoint", true),
-        new SurfaceLaunchSite(SpawnSite.SecondaryPad, "Second space centre launch pad", "KSC2", "ZZZZZZZship_spawn", false),
-        new SurfaceLaunchSite(SpawnSite.CovePad, "Cove mobile launch pad", "Cove_Launch_Site", "SpawnPoint", false),
-        new SurfaceLaunchSite(SpawnSite.GlacierLakePad, "Glacier lake mobile launch pad", "GlacierLake_Launch_Site", "SpawnPoint", false),
-        new SurfaceLaunchSite(SpawnSite.MahiMahiPad, "Mahi-mahi mobile launch pad", "MahiMahi_Launch_Site", "SpawnPoint", false),
-        new SurfaceLaunchSite(SpawnSite.CraterPad, "Crater mobile launch pad", "Crater_Launch_Site", "SpawnPoint", false),
+        new SurfaceLaunchSite(SpawnSite.IslandRunway, "#PERI_l4_site_island", "IslandAirfield", "SpawnPoint", true),
+        new SurfaceLaunchSite(SpawnSite.SecondaryPad, "#PERI_l4_site_ksc2", "KSC2", "ZZZZZZZship_spawn", false),
+        new SurfaceLaunchSite(SpawnSite.CovePad, "#PERI_l4_site_cove", "Cove_Launch_Site", "SpawnPoint", false),
+        new SurfaceLaunchSite(SpawnSite.GlacierLakePad, "#PERI_l4_site_glacier", "GlacierLake_Launch_Site", "SpawnPoint", false),
+        new SurfaceLaunchSite(SpawnSite.MahiMahiPad, "#PERI_l4_site_mahimahi", "MahiMahi_Launch_Site", "SpawnPoint", false),
+        new SurfaceLaunchSite(SpawnSite.CraterPad, "#PERI_l4_site_crater", "Crater_Launch_Site", "SpawnPoint", false),
     };
 
     /// <summary>The launch sites a building offers: pads for the assembly building, runways for the spaceplane hangar.</summary>

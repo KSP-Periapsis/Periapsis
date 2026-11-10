@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -54,17 +55,17 @@ public sealed partial class FacilityInfoPanel : DraggablePanel
         _level = UiKit.Text("", UiTheme.FontBody, UiTheme.Text);
         _level.Name = "Level";
         column.AddChild(_level);
-        column.AddChild(UiKit.Section("This level"));
+        column.AddChild(UiKit.Section(Txt.Get("#PERI_l4_fi_this")));
         _now = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Now" };
         column.AddChild(_now);
-        _nextHeading = UiKit.Section("Next level");
+        _nextHeading = UiKit.Section(Txt.Get("#PERI_l4_fi_next"));
         column.AddChild(_nextHeading);
         _next = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Next" };
         column.AddChild(_next);
         _cost = UiKit.Text("", UiTheme.FontBody, UiTheme.Text);
         _cost.Name = "Cost";
         column.AddChild(_cost);
-        _upgrade = UiKit.ActionButton("Upgrade", "");
+        _upgrade = UiKit.ActionButton(Txt.Get("#PERI_l4_fi_upgrade"), "");
         _upgrade.Name = "Upgrade";
         _upgrade.Pressed += OnUpgrade;
         column.AddChild(_upgrade);
@@ -144,7 +145,7 @@ public sealed partial class FacilityInfoPanel : DraggablePanel
         _cost.Visible = info.ShowsUpgrade;
         _upgrade.Visible = info.ShowsUpgrade;
         _upgrade.Disabled = !info.CanUpgrade;
-        _upgrade.TooltipText = info.UpgradeRefusal ?? "Buy the next level";
+        _upgrade.TooltipText = info.UpgradeRefusal ?? Txt.Get("#PERI_l4_fi_tip_upgrade");
         if (_status.Text.Length == 0 && info.UpgradeRefusal is { } why && info.ShowsUpgrade)
             _status.Text = why;
         else if (info.CanUpgrade && _status.Text == info.UpgradeRefusal)
@@ -171,7 +172,7 @@ public sealed partial class FacilityInfoPanel : DraggablePanel
         var refusal = levels.TryUpgrade(building);
         if (refusal is null)
         {
-            _status.Text = "Upgraded to level " + levels.LevelOf(building).ToString(CultureInfo.InvariantCulture) + ".";
+            _status.Text = Txt.Get("#PERI_l4_fi_upgraded", levels.LevelOf(building).ToString(CultureInfo.InvariantCulture));
             Upgraded?.Invoke(building, levels.LevelOf(building));
         }
         else

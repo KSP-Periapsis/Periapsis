@@ -87,10 +87,10 @@ public sealed class ScienceArchiveModel
         get
         {
             if (!Enabled)
-                return "Sandbox: no science points are earned, so there is nothing to archive.";
+                return Periapsis.Data.Localization.OwnText.Get("#PERI_l4_sa_sandbox");
             var inv = CultureInfo.InvariantCulture;
-            return "Science " + Balance.ToString("0.##", inv) + ". " + Rows.Count.ToString(inv) + (Rows.Count == 1 ? " subject: " : " subjects: ")
-                + TotalEarned.ToString("0.##", inv) + " collected, " + TotalRemaining.ToString("0.##", inv) + " remaining.";
+            return Periapsis.Data.Localization.OwnText.Get(Rows.Count == 1 ? "#PERI_l4_sa_header_one" : "#PERI_l4_sa_header_n", Balance.ToString("0.##", inv), Rows.Count.ToString(inv),
+                TotalEarned.ToString("0.##", inv), TotalRemaining.ToString("0.##", inv));
         }
     }
 
@@ -102,7 +102,7 @@ public sealed class ScienceArchiveModel
     {
         var inv = CultureInfo.InvariantCulture;
         var where = row.Biome.Length > 0 ? row.BiomeWords + ": " : "";
-        return where + row.Experiment + "  " + row.Earned.ToString("0.##", inv) + " of " + row.Cap.ToString("0.##", inv) + " (" + (row.Fraction * 100.0).ToString("0", inv) + "%)";
+        return where + row.Experiment + "  " + Periapsis.Data.Localization.OwnText.Get("#PERI_l4_sa_earned", row.Earned.ToString("0.##", inv), row.Cap.ToString("0.##", inv), (row.Fraction * 100.0).ToString("0", inv));
     }
 
     /// <summary>Inserts a space before each capital that follows a lower-case letter: <c>LaunchPad</c> reads "Launch Pad".</summary>

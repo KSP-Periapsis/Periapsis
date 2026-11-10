@@ -112,7 +112,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
         }
         var spacer = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore };
         tabRow.AddChild(spacer);
-        _filter = new OptionButton { Name = "TypeFilter", FocusMode = FocusModeEnum.None, TooltipText = "Show one kind of contract" };
+        _filter = new OptionButton { Name = "TypeFilter", FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_l4_mc_tip_filter") };
         _filter.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
         _filter.ItemSelected += index =>
         {

@@ -218,7 +218,7 @@ public sealed partial class DemoFreePlaySession
     {
         Guard.ThrowIfNull(change);
         if (GetKalState(vesselIndex, partInstanceId) is not { } kal)
-            return "not a KAL";
+            return Txt.Get("#PERI_l4_not_kal");
         var entry = World.Vessels[vesselIndex];
         var next = change(kal);
         var held = entry.ServoStates is { } existing && existing.TryGetValue(partInstanceId, out var value) ? value : new ServoState(new RoboticSettings(), 0.0);
@@ -245,7 +245,7 @@ public sealed partial class DemoFreePlaySession
     private string? ExecuteKalAction(int vesselIndex, string partInstanceId, string actionId)
     {
         if (GetKalState(vesselIndex, partInstanceId) is null)
-            return "not a KAL";
+            return Txt.Get("#PERI_l4_not_kal");
         Func<KalState, KalState>? change = actionId switch
         {
             ActionKalToggle => KalPlayback.Toggle,
@@ -264,7 +264,7 @@ public sealed partial class DemoFreePlaySession
         };
         if (actionId == ActionKalOpenEditor)
             return null;
-        return change is null ? "unknown KAL action " + actionId : ChangeKalState(vesselIndex, partInstanceId, change);
+        return change is null ? Txt.Get("#PERI_l4_unknown_kal_action", actionId) : ChangeKalState(vesselIndex, partInstanceId, change);
     }
 
     private void AddKalActions(List<PartAction> actions, int vesselIndex, string partInstanceId, string partName, bool isControlled)

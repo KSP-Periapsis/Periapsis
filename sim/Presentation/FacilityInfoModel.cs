@@ -23,7 +23,7 @@ public sealed record FacilityInfo(
     string Building, string Title, string LevelLine, IReadOnlyList<string> NowLines, IReadOnlyList<string> NextLines, string CostLine, bool CanUpgrade, string? UpgradeRefusal, bool ShowsUpgrade)
 {
     /// <summary>The panel as plain text (the harness and the tests read it).</summary>
-    public string Text() => Title + "\n" + LevelLine + "\n" + string.Join("\n", NowLines) + (NextLines.Count > 0 ? "\nNext level:\n" + string.Join("\n", NextLines) : "") + "\n" + CostLine;
+    public string Text() => Title + "\n" + LevelLine + "\n" + string.Join("\n", NowLines) + (NextLines.Count > 0 ? "\n" + Periapsis.Data.Localization.OwnText.Get("#PERI_l4_fi_next_colon") + "\n" + string.Join("\n", NextLines) : "") + "\n" + CostLine;
 }
 
 /// <summary>Builds <see cref="FacilityInfo"/> and the hover line of a building.</summary>
@@ -40,8 +40,8 @@ public static class FacilityInfoModel
         {
             var fixedLevel = levels?.LevelOf(building) ?? FacilityBuildings.MaxLevel;
             return new FacilityInfo(
-                building, title, "Level " + fixedLevel.ToString(CultureInfo.InvariantCulture) + " of " + FacilityBuildings.MaxLevel.ToString(CultureInfo.InvariantCulture),
-                new[] { "Buildings are not upgraded in this game mode, and nothing is limited." }, System.Array.Empty<string>(), "", false, null, false);
+                building, title, LevelLine(fixedLevel),
+                new[] { Periapsis.Data.Localization.OwnText.Get("#PERI_l4_fi_fixed") }, System.Array.Empty<string>(), "", false, null, false);
         }
         var level = levels.LevelOf(building);
         var max = levels.IsMaxLevel(building);
@@ -49,23 +49,26 @@ public static class FacilityInfoModel
         var next = levels.NextLimitsOf(building)?.Lines(building) ?? new List<string>();
         string cost;
         if (max)
-            cost = "Fully upgraded";
+            cost = Periapsis.Data.Localization.OwnText.Get("#PERI_l4_fi_full");
         else if (levels.UpgradeCost(building) is { } price)
-            cost = "Upgrade cost: " + FacilityLevels.Money(price);
+            cost = Periapsis.Data.Localization.OwnText.Get("#PERI_l4_fi_cost", FacilityLevels.Money(price));
         else
-            cost = "Upgrade cost: not known";
+            cost = Periapsis.Data.Localization.OwnText.Get("#PERI_l4_fi_cost_unknown");
         var refusal = levels.UpgradeRefusal(building);
         return new FacilityInfo(
-            building, title, "Level " + level.ToString(CultureInfo.InvariantCulture) + " of " + FacilityBuildings.MaxLevel.ToString(CultureInfo.InvariantCulture),
+            building, title, LevelLine(level),
             now, next, cost, refusal is null, refusal, true);
     }
+
+    private static string LevelLine(int level) =>
+        Periapsis.Data.Localization.OwnText.Get("#PERI_l4_fi_level", level.ToString(CultureInfo.InvariantCulture), FacilityBuildings.MaxLevel.ToString(CultureInfo.InvariantCulture));
 
     /// <summary>The line a hover shows beside a building's name ("Level 2 of 3"), or null where levels are not kept (sandbox, science).</summary>
     public static string? HoverLevelLine(DemoFreePlaySession session, string nodeName)
     {
         if (session.Facilities is not { Leveled: true } levels || FacilityBuildings.LevelSourceOf(nodeName) != nodeName)
             return null;
-        return "Level " + levels.LevelOf(nodeName).ToString(CultureInfo.InvariantCulture) + " of " + FacilityBuildings.MaxLevel.ToString(CultureInfo.InvariantCulture);
+        return LevelLine(levels.LevelOf(nodeName));
     }
 
     /// <summary>True when a hover or a right click should pick this building though a click does nothing (a career game: every upgradable building shows its level).</summary>

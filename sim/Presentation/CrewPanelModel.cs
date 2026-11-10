@@ -42,17 +42,17 @@ public sealed record CrewPanelModel(CrewPanelMode Mode, string Header, string Hi
     /// </summary>
     public static IReadOnlyList<string> TraitLines(Crew.CrewMember? member, string? levelText = null)
     {
-        var lines = new List<string> { "Trait: " + (member?.Role.ToString() ?? "Crew") };
+        var lines = new List<string> { Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cr_trait", member is null ? Periapsis.Data.Localization.OwnText.Get("#PERI_ed_crew") : Crew.CrewTraits.RoleWord(member.Role)) };
         if (!string.IsNullOrEmpty(levelText))
             lines.Add(levelText!);
         if (member?.Courage is { } courage)
-            lines.Add("Courage: " + Percent(courage));
+            lines.Add(Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cr_courage", Percent(courage)));
         if (member?.Stupidity is { } stupidity)
-            lines.Add("Stupidity: " + Percent(stupidity));
+            lines.Add(Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cr_stupidity", Percent(stupidity)));
         if (member is { IsVeteran: true })
-            lines.Add("Veteran");
+            lines.Add(Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cr_veteran"));
         if (member is { IsBadass: true })
-            lines.Add("Badass");
+            lines.Add(Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cr_badass"));
         return lines;
     }
 
@@ -71,12 +71,12 @@ public sealed record CrewPanelModel(CrewPanelMode Mode, string Header, string Hi
             var first = space > 0 ? name.Substring(0, space) : name;
             return new CrewPanelModel(
                 CrewPanelMode.Outside,
-                "Outside: " + name,
-                session.EvaOnGround ? "On the ground" : "Jetpack",
+                Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cr_outside", name),
+                Periapsis.Data.Localization.OwnText.Get(session.EvaOnGround ? "#PERI_l4_cr_ground" : "#PERI_l4_cr_jetpack"),
                 new List<CrewPanelRow>(),
                 first,
                 "eva|" + name + "|" + session.EvaOnGround.ToString() + "|" + session.EvaHelmetOn + "|" + session.EvaLampOn,
-                string.Join("\n", TraitLines(session.EvaPersonMember, session.EvaPersonMember is { } person ? session.LevelText(person) : null)) + "\nHelmet: " + (session.EvaHelmetOn ? "on" : "off") + "\nLamp: " + (session.EvaLampOn ? "on" : "off"));
+                string.Join("\n", TraitLines(session.EvaPersonMember, session.EvaPersonMember is { } person ? session.LevelText(person) : null)) + "\n" + Periapsis.Data.Localization.OwnText.Get(session.EvaHelmetOn ? "#PERI_l4_cr_helmet_on" : "#PERI_l4_cr_helmet_off") + "\n" + Periapsis.Data.Localization.OwnText.Get(session.EvaLampOn ? "#PERI_l4_cr_lamp_on" : "#PERI_l4_cr_lamp_off"));
         }
 
         var rows = new List<CrewPanelRow>();
@@ -86,18 +86,18 @@ public sealed record CrewPanelModel(CrewPanelMode Mode, string Header, string Hi
             foreach (var crewName in names)
             {
                 var member = session.Roster.Find(crewName);
-                rows.Add(new CrewPanelRow(crewName, member is null ? "" : member.Role.ToString(), member is null ? "" : session.ExperienceOf(member).Stars));
+                rows.Add(new CrewPanelRow(crewName, member is null ? "" : Crew.CrewTraits.RoleWord(member.Role), member is null ? "" : session.ExperienceOf(member).Stars));
                 signature.Append(crewName).Append('|');
             }
         }
         if (rows.Count == 0)
-            return new CrewPanelModel(CrewPanelMode.NoCrew, "no crew", "", rows, "", "none");
+            return new CrewPanelModel(CrewPanelMode.NoCrew, Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cr_no_crew"), "", rows, "", "none");
         return new CrewPanelModel(
             CrewPanelMode.Aboard,
-            goOutsideKeyName + ": first one outside",
+            Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cr_first_out", goOutsideKeyName),
             "",
             rows,
-            rows.Count.ToString(CultureInfo.InvariantCulture) + " crew",
+            Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cr_n_crew", rows.Count.ToString(CultureInfo.InvariantCulture)),
             signature.ToString());
     }
 

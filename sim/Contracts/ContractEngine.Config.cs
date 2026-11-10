@@ -175,7 +175,7 @@ public sealed partial class ContractEngine
         }
         catch (ExprException ex)
         {
-            return "The contract's people cannot be made: " + ex.Message;
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ce_people_fail", ex.Message);
         }
     }
 

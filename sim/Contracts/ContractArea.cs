@@ -90,10 +90,10 @@ public sealed record ContractArea(string Body, string Biome, ContractAreaSituati
     }
 
     /// <summary>"Splashed down in Deserts" for the overlay's row; "Survey sites (3)" for waypoint discs.</summary>
-    public string Describe() => Discs is not null ? "Survey sites (" + Discs.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")" : (Situation switch
+    public string Describe() => Discs is not null ? Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ca_sites", Discs.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)) : Situation switch
     {
-        ContractAreaSituation.Splashed => "Splashed down in ",
-        ContractAreaSituation.Landed => "Landed in ",
-        _ => "",
-    }) + Biome;
+        ContractAreaSituation.Splashed => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ca_splashed", Biome),
+        ContractAreaSituation.Landed => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ca_landed", Biome),
+        _ => Biome,
+    };
 }

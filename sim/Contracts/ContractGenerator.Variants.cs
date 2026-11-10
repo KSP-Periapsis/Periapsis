@@ -97,7 +97,7 @@ public sealed partial class ContractGenerator
             ExpandName = vessel.Name,
             AddedSeats = added,
             TitleKey = ContractTextKeys.EnsureParameter,
-            TitleArgs = new List<string> { vesselWord, "can seat " + Id(seats) + " kerbals" },
+            TitleArgs = new List<string> { vesselWord, Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cp_can_seat", Id(seats)) },
         });
         // Plan 789: the install's request rows (a part, a resource, a crew trait) are asked of an expansion too, as "this much more than the vessel holds"; the companion parameters are checked on the named vessel alone
         // (the evaluation takes the anchor's vessel first), and what they ask is priced as in a new build.
@@ -150,12 +150,12 @@ public sealed partial class ContractGenerator
     /// <summary>The words a research line gives for a situation.</summary>
     public static string ResearchSituationWords(ScienceSituation situation) => situation switch
     {
-        ScienceSituation.Landed => "landed",
-        ScienceSituation.Splashed => "splashed down",
-        ScienceSituation.FlyingLow => "flying low",
-        ScienceSituation.FlyingHigh => "flying high",
-        ScienceSituation.InSpaceLow => "in space, low",
-        _ => "in space, high",
+        ScienceSituation.Landed => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_rs_landed"),
+        ScienceSituation.Splashed => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_rs_splashed"),
+        ScienceSituation.FlyingLow => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_rs_flying_low"),
+        ScienceSituation.FlyingHigh => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_rs_flying_high"),
+        ScienceSituation.InSpaceLow => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_rs_space_low"),
+        _ => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_rs_space_high"),
     };
 
     /// <summary>

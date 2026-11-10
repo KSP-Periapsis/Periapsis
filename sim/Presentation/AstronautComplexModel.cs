@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Periapsis.Sim.Crew;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -41,11 +42,11 @@ public sealed record AstronautComplexModel(string Header, bool Hires, IReadOnlyL
     /// <summary>The status word of a member.</summary>
     public static string StatusWord(CrewStatus status) => status switch
     {
-        CrewStatus.Available => "Available",
-        CrewStatus.Assigned => "Assigned",
-        CrewStatus.Eva => "Outside",
-        CrewStatus.Lost => "Dead",
-        _ => "Missing",
+        CrewStatus.Available => Txt.Get("#PERI_l4_st_available"),
+        CrewStatus.Assigned => Txt.Get("#PERI_l4_st_assigned"),
+        CrewStatus.Eva => Txt.Get("#PERI_l4_st_outside"),
+        CrewStatus.Lost => Txt.Get("#PERI_l4_st_dead"),
+        _ => Txt.Get("#PERI_l4_st_missing"),
     };
 
     /// <summary>Builds the model from the session.</summary>
@@ -55,20 +56,20 @@ public sealed record AstronautComplexModel(string Header, bool Hires, IReadOnlyL
         foreach (var m in session.Roster.Members.Where(m => m.IsPlayerCrew))
         {
             var s = session.ExperienceOf(m);
-            rows.Add(new ComplexCrewRow(m.Name, m.Role.ToString(), s.Level, s.Stars, StatusWord(m.Status), Detail(session, m, s), session.FireRefusal(m.Name)));
+            rows.Add(new ComplexCrewRow(m.Name, CrewTraits.RoleWord(m.Role), s.Level, s.Stars, StatusWord(m.Status), Detail(session, m, s), session.FireRefusal(m.Name)));
         }
         var applicants = new List<ComplexApplicantRow>();
         var list = session.Applicants();
         for (var i = 0; i < list.Count; i++)
         {
             var a = list[i];
-            var traits = "Courage " + Percent(a.Courage) + ", stupidity " + Percent(a.Stupidity);
-            applicants.Add(new ComplexApplicantRow(i, a.Name, a.Role.ToString(), traits, session.HireRefusal(i)));
+            var traits = Txt.Get("#PERI_l4_ac_traits", Percent(a.Courage), Percent(a.Stupidity));
+            applicants.Add(new ComplexApplicantRow(i, a.Name, CrewTraits.RoleWord(a.Role), traits, session.HireRefusal(i)));
         }
         var hires = session.CrewHiringAllowed;
-        var header = "Crew " + rows.Count.ToString(Inv) + (session.EffectiveCrewCapacity is { } capacity ? " of " + capacity.ToString(Inv) : "")
-            + (hires ? "  |  next hire " + session.Hiring.NextCost.ToString("#,##0", Inv) + " funds" + (session.CrewFunds is { } funds ? "  |  funds " + funds.Balance.ToString("#,##0", Inv) : "") : "  |  no hiring in this game")
-            + (session.CrewExperienceEnabled ? "" : "  |  everyone is top level");
+        var header = (session.EffectiveCrewCapacity is { } capacity ? Txt.Get("#PERI_l4_ac_crew_of", rows.Count.ToString(Inv), capacity.ToString(Inv)) : Txt.Get("#PERI_l4_ac_crew", rows.Count.ToString(Inv)))
+            + (hires ? "  |  " + Txt.Get("#PERI_l4_ac_next_hire", session.Hiring.NextCost.ToString("#,##0", Inv)) + (session.CrewFunds is { } funds ? "  |  " + Txt.Get("#PERI_l4_ac_funds", funds.Balance.ToString("#,##0", Inv)) : "") : "  |  " + Txt.Get("#PERI_l4_ac_no_hiring"))
+            + (session.CrewExperienceEnabled ? "" : "  |  " + Txt.Get("#PERI_l4_ac_top_level"));
         var signature = string.Join(";", rows.Select(r => r.Name + r.Level + r.Status)) + "|" + string.Join(";", applicants.Select(a => a.Name + a.HireRefusal)) + "|" + header;
         return new AstronautComplexModel(header, hires, rows, applicants, signature);
     }
@@ -78,16 +79,16 @@ public sealed record AstronautComplexModel(string Header, bool Hires, IReadOnlyL
 
     private static string Detail(DemoFreePlaySession session, CrewMember member, CrewExperienceSummary s)
     {
-        var text = "Level " + s.Level.ToString(Inv) + ", " + s.Points.ToString("0.##", Inv) + " points"
-            + (s.NextLevelPoints is { } next ? " (next level at " + next.ToString("0.##", Inv) + ")" : "");
+        var text = Txt.Get("#PERI_l4_ac_level", s.Level.ToString(Inv), s.Points.ToString("0.##", Inv))
+            + (s.NextLevelPoints is { } next ? " " + Txt.Get("#PERI_l4_ac_next_level", next.ToString("0.##", Inv)) : "");
         if (!session.CrewExperienceEnabled)
-            return text + "\nThis game gives everyone the top level.";
+            return text + "\n" + Txt.Get("#PERI_l4_ac_all_top");
         var career = CrewFlightLog.Career(member);
         if (career.Count == 0)
-            return text + "\nNo flights recovered yet.";
+            return text + "\n" + Txt.Get("#PERI_l4_ac_no_flights");
         var lines = career.Where(e => e.Event != FlightEvents.ExitVessel && e.Event != FlightEvents.BoardVessel)
             .GroupBy(e => e.Flight)
-            .Select(g => "Flight " + g.Key.ToString(Inv) + ": " + string.Join(", ", g.Select(e => e.ValueText)))
+            .Select(g => Txt.Get("#PERI_l4_ac_flight", g.Key.ToString(Inv), string.Join(", ", g.Select(e => e.ValueText))))
             .TakeLast(8);
         return text + "\n" + string.Join("\n", lines);
     }

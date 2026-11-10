@@ -54,7 +54,7 @@ public sealed partial class DeltaVHandle : Button
         Text = text;
         FocusMode = FocusModeEnum.None;
         CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.DeltaVHandleWidth), UiTheme.Px(UiTheme.DeltaVHandleHeight));
-        TooltipText = "Pull out to add " + (sign > 0 ? "" : "negative ") + "delta-v: a little pull is slow, a long pull fast. Click for a step (Shift coarse, Ctrl fine); scroll for 0.1 m/s (Alt 1)";
+        TooltipText = Periapsis.Data.Localization.OwnText.Get(sign > 0 ? "#PERI_l4_dv_tip_plus" : "#PERI_l4_dv_tip_minus");
         AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
         AddThemeColorOverride("font_color", tint);
         AddThemeColorOverride("font_hover_color", tint);

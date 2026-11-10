@@ -326,7 +326,7 @@ public sealed partial class PartWindow : DraggablePanel
         {
             // Plan 380, 494: one dropdown showing the current variant (plan 441's pattern); choosing one selects it (the symmetry set follows, the model redraws).
             Section(Txt.Get("#PERI_part_variant"));
-            var choice = new OptionButton { Name = "VariantChoice", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true, TooltipText = "The part's colour or material" };
+            var choice = new OptionButton { Name = "VariantChoice", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true, TooltipText = Txt.Get("#PERI_l4_pw_tip_variant") };
             choice.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
             var selectedIndex = 0;
             foreach (var option in variant.Options)
@@ -354,7 +354,7 @@ public sealed partial class PartWindow : DraggablePanel
         foreach (var b9 in m.B9Switches)
         {
             Section(b9.Label);
-            var choice = new OptionButton { Name = "B9Choice_" + b9.ModuleId, SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true, TooltipText = "The part's subtype" };
+            var choice = new OptionButton { Name = "B9Choice_" + b9.ModuleId, SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true, TooltipText = Txt.Get("#PERI_l4_pw_tip_subtype") };
             choice.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
             var names = new List<string>();
             var selectedIndex = 0;
@@ -675,7 +675,7 @@ public sealed partial class PartWindow : DraggablePanel
             if (!editor && other is null && row.Placeable && cell.PartName is not null && row.OwnerPart is { } ownerPart && section == InventorySection)
             {
                 var ownerVessel = row.OwnerVessel;
-                button.TooltipText = cell.Tooltip + " - click to put one on the ground";
+                button.TooltipText = Txt.Get("#PERI_l4_pw_place", cell.Tooltip);
                 button.Pressed += () => Execute?.Invoke(DemoFreePlaySession.ActionInvPlace + ownerVessel.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + ownerPart + ":" + slot.ToString(System.Globalization.CultureInfo.InvariantCulture), 0.0);
             }
             grid.AddChild(button);

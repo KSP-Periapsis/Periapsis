@@ -5,6 +5,7 @@ using Periapsis.Data.Localization;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Inventory;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -49,7 +50,7 @@ public sealed partial class PartWindowModel
     public const string EditorActionSaveSubassembly = "editor.subassembly.save";
 
     /// <summary>Plan 751: the row the head adds to the end of every editor part window's actions.</summary>
-    public static PartWindowActionRow SaveSubassemblyRow => new(EditorActionSaveSubassembly, "Save as subassembly", true, null);
+    public static PartWindowActionRow SaveSubassemblyRow => new(EditorActionSaveSubassembly, Txt.Get("#PERI_l4_pe_save_sub"), true, null);
 
     /// <summary>A variant selector option's action id is this prefix and the variant's name (plan 380); the base is <see cref="PartVariantsEntry.BaseName"/>.</summary>
     public const string EditorActionVariantPrefix = "editor.variant:";
@@ -73,9 +74,9 @@ public sealed partial class PartWindowModel
         var ci = CultureInfo.InvariantCulture;
         var parts = new List<string>();
         if (System.Math.Abs(variant.MassDeltaTonnes) > 1e-12)
-            parts.Add("mass " + (variant.MassDeltaTonnes > 0 ? "+" : "") + variant.MassDeltaTonnes.ToString("0.#####", ci) + " t");
+            parts.Add(Txt.Get("#PERI_l4_pe_mass", (variant.MassDeltaTonnes > 0 ? "+" : "") + variant.MassDeltaTonnes.ToString("0.#####", ci)));
         if (System.Math.Abs(variant.CostDelta) > 1e-9)
-            parts.Add("cost " + (variant.CostDelta > 0 ? "+" : "") + variant.CostDelta.ToString("0.##", ci));
+            parts.Add(Txt.Get("#PERI_l4_pe_cost", (variant.CostDelta > 0 ? "+" : "") + variant.CostDelta.ToString("0.##", ci)));
         return string.Join(", ", parts);
     }
 
@@ -111,16 +112,16 @@ public sealed partial class PartWindowModel
             var text = ResolveText(module.Description!, localization);
             return text.StartsWith('#') ? text.TrimStart('#') : text;
         }
-        return string.IsNullOrWhiteSpace(module.ModuleId) ? "Subtype" : module.ModuleId;
+        return string.IsNullOrWhiteSpace(module.ModuleId) ? Txt.Get("#PERI_l4_pe_subtype") : module.ModuleId;
     }
 
     /// <summary>The dim line under a switch: the part's mass and cost as the subtypes leave it and what its tanks hold.</summary>
     public static string B9DetailText(B9Resolved state)
     {
         var ci = CultureInfo.InvariantCulture;
-        var parts = new List<string> { "mass " + state.MassTonnes.ToString("0.#####", ci) + " t" };
+        var parts = new List<string> { Txt.Get("#PERI_l4_pe_mass", state.MassTonnes.ToString("0.#####", ci)) };
         if (state.Cost is { } cost && cost > 0.0)
-            parts.Add("cost " + cost.ToString("0.##", ci));
+            parts.Add(Txt.Get("#PERI_l4_pe_cost", cost.ToString("0.##", ci)));
         foreach (var resource in state.Resources)
             if (resource.MaxAmount > 0.0)
                 parts.Add(resource.Name + " " + resource.MaxAmount.ToString("0.##", ci));
@@ -181,7 +182,7 @@ public sealed partial class PartWindowModel
 
         // Plan 663: a module this build does not implement stays inert; the window says so, and the craft keeps its config and state.
         if (part.UnsupportedModules.Count > 0)
-            m.Info.Add(new PartWindowInfoRow("Unsupported", string.Join(", ", part.UnsupportedModules) + " (inert)"));
+            m.Info.Add(new PartWindowInfoRow("Unsupported", Txt.Get("#PERI_l4_pw_inert", string.Join(", ", part.UnsupportedModules))));
 
         // Plan 693: a chute's safe deploy speed in the home planet's sea-level air, from the same rule the flight uses.
         if (Periapsis.Data.Parts.ParachuteData.TryRead(part, out var chuteModule))
@@ -221,15 +222,16 @@ public sealed partial class PartWindowModel
                 var text = ResolveText(nodeSets.Sets[i].DisplayText, localization);
                 layoutOptions.Add(new PartWindowVariantOption(i.ToString(System.Globalization.CultureInfo.InvariantCulture), text.StartsWith('#') ? text.TrimStart('#') : text, i == chosenSet));
             }
-            m.B9Switches.Add(new PartWindowB9Row(DynamicNodesData.ChoiceKey, "Mount layout", layoutOptions, nodeSets.NodesOf(chosenSet).Count + " engine mount" + (nodeSets.NodesOf(chosenSet).Count != 1 ? "s" : "")));
+            m.B9Switches.Add(new PartWindowB9Row(DynamicNodesData.ChoiceKey, Txt.Get("#PERI_l4_pe_mount_layout"), layoutOptions,
+                Txt.Get(nodeSets.NodesOf(chosenSet).Count != 1 ? "#PERI_l4_pe_mounts_n" : "#PERI_l4_pe_mounts_one", nodeSets.NodesOf(chosenSet).Count.ToString(CultureInfo.InvariantCulture))));
         }
 
         if (IsEditorDeployable(part))
         {
             var extended = settings.Deploy == PartLaunchSettings.DeployChoice.Unset ? DefaultExtended(part) : settings.Deploy == PartLaunchSettings.DeployChoice.Extended;
             var label = IsEditorAnimation(part)
-                ? ((AnimateGenericDeploy.ClosedPositionOf(part) >= 0.5 ? extended : !extended) ? "Closed at launch" : "Open at launch")
-                : extended ? "Extended at launch" : "Retracted at launch";
+                ? ((AnimateGenericDeploy.ClosedPositionOf(part) >= 0.5 ? extended : !extended) ? Txt.Get("#PERI_l4_pe_closed_launch") : Txt.Get("#PERI_l4_pe_open_launch"))
+                : extended ? Txt.Get("#PERI_l4_pe_extended_launch") : Txt.Get("#PERI_l4_pe_retracted_launch");
             m.Deploy = new PartWindowDeployRow(extended, label, true, null, EditorActionDeploy);
         }
 
@@ -252,41 +254,41 @@ public sealed partial class PartWindowModel
         {
             var program = settings.Kal ?? Periapsis.Sim.Robotics.KalProgram.Empty;
             m.Info.Add(new PartWindowInfoRow("KAL program", KalProgramText(program)));
-            m.Actions.Add(new PartWindowActionRow(EditorActionKalOpen, "Edit program", true, null));
+            m.Actions.Add(new PartWindowActionRow(EditorActionKalOpen, Txt.Get("#PERI_l4_pe_edit_program"), true, null));
         }
 
         if (WheelPartData.TryParseWheel(part, out var wheel) && WheelSteering.IsSteerable(wheel))
         {
-            m.Actions.Add(new PartWindowActionRow(EditorActionSteering, draft.EffectiveSteeringEnabled(entryId) ? "Steering: Enabled" : "Steering: Disabled", true, null));
-            m.Actions.Add(new PartWindowActionRow(EditorActionSteerDirection, (settings.SteeringInvert ?? false) ? "Direction: Inverted" : "Direction: Normal", true, null));
+            m.Actions.Add(new PartWindowActionRow(EditorActionSteering, Txt.Get(draft.EffectiveSteeringEnabled(entryId) ? "#PERI_l4_pe_steer_on" : "#PERI_l4_pe_steer_off"), true, null));
+            m.Actions.Add(new PartWindowActionRow(EditorActionSteerDirection, Txt.Get((settings.SteeringInvert ?? false) ? "#PERI_l4_pe_dir_inv" : "#PERI_l4_pe_dir_norm"), true, null));
         }
 
         // Plan 634: a decoupler or pylon whose crossfeed the editor may toggle.
         if (PartCrossfeed.CanToggleInEditor(part))
-            m.Actions.Add(new PartWindowActionRow(EditorActionCrossfeed, (settings.CrossFeed ?? PartCrossfeed.DefaultOf(part)) ? "Crossfeed: On" : "Crossfeed: Off", true, null));
+            m.Actions.Add(new PartWindowActionRow(EditorActionCrossfeed, Txt.Get((settings.CrossFeed ?? PartCrossfeed.DefaultOf(part)) ? "#PERI_l4_pe_cf_on" : "#PERI_l4_pe_cf_off"), true, null));
 
         // Plan 930: a part with a shroud (an engine, an engine plate): the Shroud switch of its part menu.
         if (PartShroud.Has(part))
-            m.Actions.Add(new PartWindowActionRow(EditorActionShroud, (settings.ShroudHidden ?? false) ? "Shroud: Off" : "Shroud: On", true, null));
+            m.Actions.Add(new PartWindowActionRow(EditorActionShroud, Txt.Get((settings.ShroudHidden ?? false) ? "#PERI_l4_pe_shroud_off" : "#PERI_l4_pe_shroud_on"), true, null));
 
         if (FlagDecalData.ReadPart(part) is not null)
         {
-            m.Actions.Add(new PartWindowActionRow(EditorActionFlagShown, (settings.FlagShown ?? true) ? "Flag: Shown" : "Flag: Hidden", true, null));
-            m.Actions.Add(new PartWindowActionRow(EditorActionFlagMirrored, (settings.FlagMirrored ?? false) ? "Flag: Mirrored" : "Flag: Not mirrored", true, null));
+            m.Actions.Add(new PartWindowActionRow(EditorActionFlagShown, Txt.Get((settings.FlagShown ?? true) ? "#PERI_l4_pe_flag_shown" : "#PERI_l4_pe_flag_hidden"), true, null));
+            m.Actions.Add(new PartWindowActionRow(EditorActionFlagMirrored, Txt.Get((settings.FlagMirrored ?? false) ? "#PERI_l4_pe_flag_mir" : "#PERI_l4_pe_flag_notmir"), true, null));
         }
 
         // Plan 485: a fairing base's shell is shaped section by section; the button puts the editor back into that build mode.
         if (Periapsis.Data.Craft.FairingBuild.IsFairingBase(part))
         {
-            m.Actions.Add(new PartWindowActionRow(EditorActionFairingBuild, "Build fairing", true, null));
+            m.Actions.Add(new PartWindowActionRow(EditorActionFairingBuild, Txt.Get("#PERI_l4_pe_fair_build"), true, null));
             // Plan 1250: takes the built sections away and leaves the base bare (a draft change, so undo puts them back).
             if (settings.Fairing is not null)
-                m.Actions.Add(new PartWindowActionRow(EditorActionFairingRemove, "Remove fairing", true, null));
+                m.Actions.Add(new PartWindowActionRow(EditorActionFairingRemove, Txt.Get("#PERI_l4_pe_fair_remove"), true, null));
         }
 
         var others = draft.GetGroupMembers(entryId).Count - 1;
         if (others > 0)
-            m.Note = "Applies to " + others + " symmetry part" + (others != 1 ? "s" : "");
+            m.Note = Txt.Get(others != 1 ? "#PERI_l4_pe_applies_n" : "#PERI_l4_pe_applies_one", others.ToString(CultureInfo.InvariantCulture));
         return m;
     }
 
@@ -298,7 +300,7 @@ public sealed partial class PartWindowModel
     public static string? ApplyEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string actionId, double value = 0.0, Periapsis.Sim.Robotics.ServoCatalogue? servos = null, EditorInventoryContext? inventory = null)
     {
         if (!draft.TryGetEntry(entryId, out _))
-            return "no such part in the draft";
+            return Txt.Get("#PERI_l4_pe_no_draft_part");
         part = EditorB9Rules.BoundPart(draft, entryId, part); // plan 678: a fill is capped by the part as its subtypes leave it
         if (IsEditorInventoryAction(actionId))
             return ApplyInventoryEditor(draft, entryId, part, SettingsOf(draft, entryId), actionId, inventory);
@@ -306,18 +308,18 @@ public sealed partial class PartWindowModel
             return ApplyServoEditor(draft, entryId, part, actionId, value, servos);
         // plan 459: the head opens the KAL window (the program is edited there, through KalEdit and SetKalProgram).
         if (actionId == EditorActionKalOpen)
-            return part.Robotics?.Controller is null ? "the part is not a KAL" : null;
+            return part.Robotics?.Controller is null ? Txt.Get("#PERI_l4_pe_not_kal") : null;
         // Plan 751: the head opens the subassembly save window; nothing in the draft changes.
         if (actionId == EditorActionSaveSubassembly)
             return null;
         // Plan 485: the head starts the fairing build mode (the shell is then shaped by clicks, not by this action).
         if (actionId == EditorActionFairingBuild)
-            return Periapsis.Data.Craft.FairingBuild.IsFairingBase(part) ? null : "the part is not a fairing base";
+            return Periapsis.Data.Craft.FairingBuild.IsFairingBase(part) ? null : Txt.Get("#PERI_l4_pe_not_fairing");
         var settings = SettingsOf(draft, entryId);
         if (actionId == EditorActionFairingRemove)
         {
             if (!Periapsis.Data.Craft.FairingBuild.IsFairingBase(part))
-                return "the part is not a fairing base";
+                return Txt.Get("#PERI_l4_pe_not_fairing");
             draft.SetLaunchSettings(entryId, settings.WithFairing(null));
             return null;
         }
@@ -329,13 +331,13 @@ public sealed partial class PartWindowModel
             var at = rest.IndexOf(B9ActionSeparator);
             if (at >= 0 && string.Equals(rest.Substring(0, at), DynamicNodesData.ChoiceKey, StringComparison.Ordinal)) // plan 753: the mount layout rides the same switch row
                 return int.TryParse(rest.Substring(at + 1), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var layout)
-                    ? EditorNodeSetRules.Select(draft, entryId, part, layout) : "a mount layout action names a layout number";
-            return at < 0 ? "a part switch action names a module and a subtype" : EditorB9Rules.Select(draft, entryId, part, rest.Substring(0, at), rest.Substring(at + 1));
+                    ? EditorNodeSetRules.Select(draft, entryId, part, layout) : Txt.Get("#PERI_l4_pe_layout_num");
+            return at < 0 ? Txt.Get("#PERI_l4_pe_switch_names") : EditorB9Rules.Select(draft, entryId, part, rest.Substring(0, at), rest.Substring(at + 1));
         }
         if (actionId == EditorActionDeploy)
         {
             if (!IsEditorDeployable(part))
-                return "the part does not deploy";
+                return Txt.Get("#PERI_l4_pe_no_deploy");
             var extended = settings.Deploy == PartLaunchSettings.DeployChoice.Unset ? DefaultExtended(part) : settings.Deploy == PartLaunchSettings.DeployChoice.Extended;
             draft.SetLaunchSettings(entryId, settings.WithDeploy(extended ? PartLaunchSettings.DeployChoice.Retracted : PartLaunchSettings.DeployChoice.Extended));
             return null;
@@ -343,7 +345,7 @@ public sealed partial class PartWindowModel
         if (actionId == DemoFreePlaySession.ActionThrustLimit)
         {
             if (!PartStagingEligibility.IsEngine(part))
-                return "the part is not an engine";
+                return Txt.Get("#PERI_l4_pe_not_engine");
             draft.SetLaunchSettings(entryId, settings.WithThrustLimit(value >= 1.0 ? null : System.Math.Max(0.0, value)));
             return null;
         }
@@ -358,7 +360,7 @@ public sealed partial class PartWindowModel
                     return null;
                 }
             }
-            return "the part has no " + name;
+            return Txt.Get("#PERI_l4_pe_has_no", name);
         }
         if (actionId == EditorActionSteering)
         {
@@ -373,7 +375,7 @@ public sealed partial class PartWindowModel
         if (actionId == EditorActionCrossfeed)
         {
             if (!PartCrossfeed.CanToggleInEditor(part))
-                return "the part has no crossfeed toggle";
+                return Txt.Get("#PERI_l4_pe_no_crossfeed");
             var wasOn = settings.CrossFeed ?? PartCrossfeed.DefaultOf(part);
             // Back at the config's default it is stored as unset, as the craft file would read it.
             draft.SetLaunchSettings(entryId, settings.WithCrossFeed(!wasOn == PartCrossfeed.DefaultOf(part) ? null : !wasOn));
@@ -382,19 +384,19 @@ public sealed partial class PartWindowModel
         if (actionId == EditorActionShroud)
         {
             if (!PartShroud.Has(part))
-                return "the part has no shroud";
+                return Txt.Get("#PERI_l4_pe_no_shroud");
             draft.SetLaunchSettings(entryId, settings.WithShroudHidden((settings.ShroudHidden ?? false) ? null : true));
             return null;
         }
         if (actionId == EditorActionFlagShown || actionId == EditorActionFlagMirrored)
         {
             if (FlagDecalData.ReadPart(part) is null)
-                return "the part has no flag decal";
+                return Txt.Get("#PERI_l4_pe_no_flag");
             draft.SetLaunchSettings(entryId, actionId == EditorActionFlagShown
                 ? settings.WithFlagDecal(!(settings.FlagShown ?? true), settings.FlagMirrored)
                 : settings.WithFlagDecal(settings.FlagShown, !(settings.FlagMirrored ?? false)));
             return null;
         }
-        return "unknown editor action " + actionId;
+        return Txt.Get("#PERI_l4_pe_unknown_action", actionId);
     }
 }

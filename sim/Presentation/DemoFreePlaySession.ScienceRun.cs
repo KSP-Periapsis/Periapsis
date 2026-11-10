@@ -315,11 +315,11 @@ public sealed partial class DemoFreePlaySession
     public string? PlaceEvaNearPart(int vesselIndex, string partId, double gapMetres = 0.4)
     {
         if (PrimaryKind != VesselKind.Eva || vesselIndex == PrimaryVesselIndex || vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
-            return "not outside, or not another vessel";
+            return Txt.Get("#PERI_l4_not_outside");
         if (!TryPrimaryPhys(out var phys, out var body))
-            return "no primary";
+            return Txt.Get("#PERI_l4_no_primary");
         if (PartSphere(vesselIndex, partId, body) is not { } sphere)
-            return "no such part";
+            return Txt.Get("#PERI_l4_no_part");
         var up = phys.Position.Normalized;
         var away = phys.Position - sphere.Centre;
         away -= up * Vec3.Dot(away, up);
@@ -372,19 +372,19 @@ public sealed partial class DemoFreePlaySession
     public string? ExperimentRunRefusal(int vesselIndex, string partId, int module)
     {
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
-            return "no such vessel";
+            return Txt.Get("#PERI_l4_no_vessel");
         var entry = World.Vessels[vesselIndex];
         if (!TryFindPart(entry, partId, out var part))
-            return "no such part";
+            return Txt.Get("#PERI_l4_no_part");
         var modules = ExperimentModulesOf(part.PartName);
         if (module < 0 || module >= modules.Count)
-            return "no such experiment";
+            return Txt.Get("#PERI_l4_no_experiment");
         var m = modules[module];
         var actor = ActorFor(vesselIndex, part.PartName);
         if (actor == ScienceActor.None)
             return ActionText.NotControlled;
         if (ScienceExperiments?.Find(m.ExperimentId) is not { } def)
-            return "unknown experiment";
+            return Txt.Get("#PERI_l4_unknown_experiment");
         var state = ScienceStateOf(vesselIndex, partId).Module(module);
         if (state.Inoperable)
             return Txt.Get("#PERI_ref_inoperable");
@@ -501,10 +501,10 @@ public sealed partial class DemoFreePlaySession
     public string? ExperimentResetRefusal(int vesselIndex, string partId, int module)
     {
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
-            return "no such part";
+            return Txt.Get("#PERI_l4_no_part");
         var modules = ExperimentModulesOf(part.PartName);
         if (module < 0 || module >= modules.Count)
-            return "no such experiment";
+            return Txt.Get("#PERI_l4_no_experiment");
         var m = modules[module];
         var state = ScienceStateOf(vesselIndex, partId).Module(module);
         if (!state.Deployed && state.Data is null)
@@ -647,10 +647,10 @@ public sealed partial class DemoFreePlaySession
         if (PrimaryKind != VesselKind.Eva || OwnPersonPartId(out var selfVessel) is not { } selfPart)
             return Txt.Get("#PERI_ref_only_outside_take");
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
-            return "no such part";
+            return Txt.Get("#PERI_l4_no_part");
         var modules = ExperimentModulesOf(part.PartName);
         if (module < 0 || module >= modules.Count)
-            return "no such experiment";
+            return Txt.Get("#PERI_l4_no_experiment");
         var m = modules[module];
         var state = ScienceStateOf(vesselIndex, partId).Module(module);
         if (state.Data is not { } data)
@@ -675,7 +675,7 @@ public sealed partial class DemoFreePlaySession
         if (PrimaryKind != VesselKind.Eva || OwnPersonPartId(out var selfVessel) is not { } selfPart)
             return Txt.Get("#PERI_ref_only_outside_store");
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
-            return "no such part";
+            return Txt.Get("#PERI_l4_no_part");
         if (ContainerModulesOf(part.PartName) is not { Count: > 0 } containers)
             return Txt.Get("#PERI_act_sci_no_container");
         if (vesselIndex == selfVessel)
@@ -728,7 +728,7 @@ public sealed partial class DemoFreePlaySession
         if (PrimaryKind != VesselKind.Eva || OwnPersonPartId(out var selfVessel) is null)
             return Txt.Get("#PERI_ref_only_outside_take");
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
-            return "no such part";
+            return Txt.Get("#PERI_l4_no_part");
         if (ContainerModulesOf(part.PartName) is not { Count: > 0 } containers)
             return Txt.Get("#PERI_act_sci_no_container");
         if (vesselIndex == selfVessel)
@@ -792,7 +792,7 @@ public sealed partial class DemoFreePlaySession
         if (vesselIndex != PrimaryVesselIndex || PrimaryKind != VesselKind.Craft)
             return ActionText.NotControlled;
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
-            return "no such part";
+            return Txt.Get("#PERI_l4_no_part");
         if (ContainerModulesOf(part.PartName) is not { Count: > 0 } containers || !containers[0].ShowStatus)
             return Txt.Get("#PERI_act_sci_no_container");
         if (CollectAllCandidates(vesselIndex, partId).Count > 0)
@@ -1021,7 +1021,7 @@ public sealed partial class DemoFreePlaySession
             case ActionScienceTransmitAll: return TransmitAll(vesselIndex, partInstanceId);
             case ActionScienceTransmitAllCancel: return CancelTransmitAll(vesselIndex, partInstanceId);
         }
-        return "unknown science action";
+        return Txt.Get("#PERI_l4_unknown_action");
     }
 
     private static bool IsScienceActionId(string actionId) =>
@@ -1247,7 +1247,7 @@ public sealed partial class DemoFreePlaySession
         }
         if (buttonId.StartsWith(ScienceDialogButton.TransferPrefix, StringComparison.Ordinal) && !inModule)
             return TransferStoredData(vi, partId, dataIndex, buttonId.Substring(ScienceDialogButton.TransferPrefix.Length));
-        return "unknown button";
+        return Txt.Get("#PERI_l4_unknown_button");
     }
 
     // ---- info lines for the part window ----------------------------------------------------------------------------------------------

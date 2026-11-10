@@ -323,7 +323,7 @@ public sealed partial class DemoFreePlaySession
                 ActionParachuteDeploy,
                 Txt.Get("#PERI_act_deploy_chute"),
                 isControlled && (chutePhase == ParachutePhase.Stowed || canForce),
-                !isControlled ? ActionText.NotControlled : chutePhase != ParachutePhase.Stowed && !canForce ? Txt.Get("#PERI_act_phase_is", chutePhase.ToString()) : null));
+                !isControlled ? ActionText.NotControlled : chutePhase != ParachutePhase.Stowed && !canForce ? Txt.Get("#PERI_act_phase_is", ParachuteSafety.PhaseWord(chutePhase)) : null));
 
             var isOpen = chutePhase is ParachutePhase.SemiDeploying or ParachutePhase.SemiDeployed
                 or ParachutePhase.Deploying or ParachutePhase.Deployed;

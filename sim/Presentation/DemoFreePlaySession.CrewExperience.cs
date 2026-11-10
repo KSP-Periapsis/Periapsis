@@ -66,7 +66,7 @@ public sealed partial class DemoFreePlaySession
     public string LevelText(CrewMember member)
     {
         var s = ExperienceOf(member);
-        return "Level " + s.Level.ToString(CultureInfo.InvariantCulture) + " " + s.Stars;
+        return Periapsis.Data.Localization.OwnText.Get("#PERI_l4_cr_level", s.Level.ToString(CultureInfo.InvariantCulture), s.Stars);
     }
 
     /// <summary>Plan 668: "Experience: 12.5 points (next level at 16)" for a crew window; null when this game keeps no experience (everyone is top level).</summary>
@@ -204,7 +204,7 @@ public sealed partial class DemoFreePlaySession
             var afterSummary = ExperienceOf(after, includeCurrentFlight: false);
             if (after.Role == CrewRole.Tourist)
                 continue; // Plan 1488: tourists leave after recovery and get no experience line.
-            lines.Add(new RecoveredCrewLine(person, after.Role.ToString(), System.Math.Max(0.0, afterSummary.Points - beforeSummary.Points), afterSummary.Points, before, afterSummary.Level));
+            lines.Add(new RecoveredCrewLine(person, CrewTraits.RoleWord(after.Role), System.Math.Max(0.0, afterSummary.Points - beforeSummary.Points), afterSummary.Points, before, afterSummary.Level));
             if (CrewExperienceEnabled && ExperienceOf(after).Level > levelBeforeAtOnce)
                 PostMessage(MessageCategory.Crew, MessageSeverity.Good, Periapsis.Data.Localization.OwnText.Get("#PERI_msg_level_reached", person, ExperienceOf(after).Level.ToString(CultureInfo.InvariantCulture)),
                     Periapsis.Data.Localization.OwnText.Get("#PERI_msg_level_reached_text", person, LevelText(after)));

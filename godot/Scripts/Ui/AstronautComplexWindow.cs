@@ -3,7 +3,9 @@
 using System.Collections.Generic;
 using System.Globalization;
 using Godot;
+using Periapsis.Sim.Crew;
 using Periapsis.Sim.Presentation;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -57,12 +59,12 @@ public sealed partial class AstronautComplexWindow : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ExpandFill };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        column.AddChild(UiKit.TitleBar(this, "ASTRONAUT COMPLEX", out _));
+        column.AddChild(UiKit.TitleBar(this, Txt.Get("#PERI_l4_acw_title"), out _));
 
         _header = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _header.Name = "Header";
         column.AddChild(_header);
-        column.AddChild(UiKit.Section("Crew"));
+        column.AddChild(UiKit.Section(Txt.Get("#PERI_ed_crew")));
         _crewRows = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "CrewRows", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         var crewScroll = UiKit.Scroll(_crewRows);
         crewScroll.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -71,7 +73,7 @@ public sealed partial class AstronautComplexWindow : DraggablePanel
         _crewScroll = crewScroll;
         crewScroll.CustomMinimumSize = new Vector2(0, UiTheme.Px(180f));
         column.AddChild(crewScroll);
-        _applicantHeading = UiKit.Section("Applicants");
+        _applicantHeading = UiKit.Section(Txt.Get("#PERI_l4_acw_applicants"));
         column.AddChild(_applicantHeading);
         _applicantRows = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "ApplicantRows", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _applicantScroll = UiKit.Scroll(_applicantRows);
@@ -175,13 +177,13 @@ public sealed partial class AstronautComplexWindow : DraggablePanel
             if (Portrait(row.Name, _session.Roster.Find(row.Name)?.Female == true, row.Stars, CrewFigureLibrary.IsSlim(_session.Roster.Find(row.Name))) is { } crewFace)
                 line.AddChild(crewFace);
             var text = row.Name + "  " + row.Role + "  " + row.Stars + "  " + row.Status;
-            var label = UiKit.Text(text, UiTheme.FontBody, row.Status == "Available" ? UiTheme.Text : UiTheme.TextDim);
+            var label = UiKit.Text(text, UiTheme.FontBody, row.Status == AstronautComplexModel.StatusWord(CrewStatus.Available) ? UiTheme.Text : UiTheme.TextDim);
             label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             label.CustomMinimumSize = new Vector2(UiTheme.Px(RowTextWidth), 0);
             line.AddChild(label);
             if (model.Hires)
             {
-                var dismiss = UiKit.ActionButton("Dismiss", row.FireRefusal ?? "Remove this person from the roster");
+                var dismiss = UiKit.ActionButton(Txt.Get("#PERI_l4_acw_dismiss"), row.FireRefusal ?? Txt.Get("#PERI_l4_acw_tip_dismiss"));
                 dismiss.Name = "Dismiss_" + row.Name;
                 dismiss.Disabled = row.FireRefusal is not null;
                 dismiss.CustomMinimumSize = new Vector2(UiTheme.Px(ButtonWidth), 0);
@@ -190,7 +192,7 @@ public sealed partial class AstronautComplexWindow : DraggablePanel
                 var name = row.Name;
                 dismiss.Pressed += () =>
                 {
-                    _status.Text = _session.Fire(name) ?? (name + " dismissed");
+                    _status.Text = _session.Fire(name) ?? Txt.Get("#PERI_l4_acw_dismissed", name);
                     _shown = "";
                     Refresh();
                 };
@@ -210,7 +212,7 @@ public sealed partial class AstronautComplexWindow : DraggablePanel
             label.CustomMinimumSize = new Vector2(UiTheme.Px(RowTextWidth), 0);
             line.AddChild(label);
             var price = _session.Hiring.NextCost.ToString("#,##0", CultureInfo.InvariantCulture);
-            var hire = UiKit.ActionButton("Hire", row.HireRefusal ?? "Hire for " + price + " funds");
+            var hire = UiKit.ActionButton(Txt.Get("#PERI_l4_acw_hire"), row.HireRefusal ?? Txt.Get("#PERI_l4_acw_tip_hire", price));
             hire.Name = "Hire_" + row.Index.ToString(CultureInfo.InvariantCulture);
             hire.Disabled = row.HireRefusal is not null;
             hire.CustomMinimumSize = new Vector2(UiTheme.Px(ButtonWidth), 0);
@@ -219,7 +221,7 @@ public sealed partial class AstronautComplexWindow : DraggablePanel
             var index = row.Index;
             hire.Pressed += () =>
             {
-                _status.Text = _session.Hire(index) ?? "Hired";
+                _status.Text = _session.Hire(index) ?? Txt.Get("#PERI_l4_acw_hired");
                 _shown = "";
                 Refresh();
             };

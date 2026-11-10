@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Text;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.SpaceObjects;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -193,43 +194,43 @@ public sealed partial class PartWindowModel
 
     /// <summary>"Skin: 1560 K / 2000 K" (plan 582).</summary>
     public static string SkinText(double kelvin, double limitKelvin) =>
-        string.Format(CultureInfo.InvariantCulture, "Skin: {0:F0} K / {1:F0} K", kelvin, limitKelvin);
+        Txt.Get("#PERI_l4_pw_skin", F0(kelvin), F0(limitKelvin));
+
+    private static string F0(double value) => value.ToString("F0", CultureInfo.InvariantCulture);
 
     /// <summary>"Interior: 413 K / 1200 K" (plan 582).</summary>
     public static string InteriorText(double kelvin, double limitKelvin) =>
-        string.Format(CultureInfo.InvariantCulture, "Interior: {0:F0} K / {1:F0} K", kelvin, limitKelvin);
+        Txt.Get("#PERI_l4_pw_interior", F0(kelvin), F0(limitKelvin));
 
     /// <summary>"Temp: 300 K / 2000 K".</summary>
     public static string TempText(double kelvin, double limitKelvin) =>
-        string.Format(CultureInfo.InvariantCulture, "Temp: {0:F0} K / {1:F0} K", kelvin, limitKelvin);
+        Txt.Get("#PERI_l4_pw_temp", F0(kelvin), F0(limitKelvin));
 
     /// <summary>"Engine: 0 / 215 kN [active] [flamed out], 1.50 EC/s": thrust now and at most, then the flags and the charge draw.</summary>
     public static string EngineText(PartEngineInfo engine) =>
-        string.Format(CultureInfo.InvariantCulture, "Engine: {0:F0} / {1:F0} kN{2}{3}{4}",
-            engine.CurrentThrustNewtons / 1000.0, engine.MaxThrustNewtons / 1000.0,
-            engine.IsActive ? " [active]" : "", engine.ThinAirFlameout ? " [Flamed out (thin air)]" : engine.IsFlamedOut ? " [flamed out]" : "",
-            engine.ElectricChargePerSecondAtFullThrust > 0
-                ? string.Format(CultureInfo.InvariantCulture, ", {0:0.00} EC/s", engine.ElectricChargePerSecondAtFullThrust)
-                : "");
+        Txt.Get("#PERI_l4_pw_engine", F0(engine.CurrentThrustNewtons / 1000.0), F0(engine.MaxThrustNewtons / 1000.0))
+            + (engine.IsActive ? " " + Txt.Get("#PERI_l4_pw_active") : "")
+            + (engine.ThinAirFlameout ? " " + Txt.Get("#PERI_l4_pw_flameout_thin") : engine.IsFlamedOut ? " " + Txt.Get("#PERI_l4_pw_flameout") : "")
+            + (engine.ElectricChargePerSecondAtFullThrust > 0 ? Txt.Get("#PERI_l4_pw_engine_ec", engine.ElectricChargePerSecondAtFullThrust.ToString("0.00", CultureInfo.InvariantCulture)) : "");
 
     /// <summary>Plan 368: "Air thrust: 2% of rated" for an air-breathing engine at the current air.</summary>
     public static string JetText(PartEngineInfo engine) =>
         engine.ThinAirFlameout
-            ? "Air thrust: flamed out (thin air)"
-            : string.Format(CultureInfo.InvariantCulture, "Air thrust: {0:0.#}% of rated", engine.JetScale * 100.0);
+            ? Txt.Get("#PERI_l4_pw_air_thin")
+            : Txt.Get("#PERI_l4_pw_air", (engine.JetScale * 100.0).ToString("0.#", CultureInfo.InvariantCulture));
 
     /// <summary>Plan 368: "Intake: gathering 0.28 units/s, engines draw 0.00" (the draw is the whole vessel's).</summary>
     public static string IntakeText(double gatheredPerSecond, double vesselDemandPerSecond) =>
-        string.Format(CultureInfo.InvariantCulture, "Intake: gathering {0:0.00} units/s, engines draw {1:0.00}", gatheredPerSecond, vesselDemandPerSecond);
+        Txt.Get("#PERI_l4_pw_intake", RateText(gatheredPerSecond), RateText(vesselDemandPerSecond));
 
     /// <summary>The sun line of a panel: "Sun: 85%, 1.20 EC/s", or why it gives nothing.</summary>
     public static string SunText(SolarPanelExposure e)
     {
-        if (e.Retracted) return "Sun: 0% (retracted)";
-        if (e.OccluderBodyId.HasValue) return "Sun: eclipsed by " + BodyRoleNames.Of(e.OccluderBodyId.Value);
-        if (e.FacingAway) return "Sun: 0% (facing away)";
+        if (e.Retracted) return Txt.Get("#PERI_l4_pw_sun_retracted");
+        if (e.OccluderBodyId.HasValue) return Txt.Get("#PERI_l4_pw_sun_eclipsed", BodyRoleNames.Of(e.OccluderBodyId.Value));
+        if (e.FacingAway) return Txt.Get("#PERI_l4_pw_sun_away");
         if (e.BlockedBy is not null) return BlockedByText(e.BlockedBy);
-        return string.Format(CultureInfo.InvariantCulture, "Sun: {0:0}%, {1:0.00} EC/s", e.Fraction * 100.0, e.EcPerSecond);
+        return Txt.Get("#PERI_l4_pw_sun", (e.Fraction * 100.0).ToString("0", CultureInfo.InvariantCulture), RateText(e.EcPerSecond));
     }
 
     /// <summary>Plan 1577: "Blocked by Mk1 Pod", the install's own text (<c>#autoLOC_234994</c>, "Blocked by &lt;&lt;1&gt;&gt;") when its dictionary is loaded.</summary>
@@ -241,23 +242,37 @@ public sealed partial class PartWindowModel
 
     /// <summary>Plan 394: "Command: draws 0.05 EC/s (hibernating)" or "RTG: makes 0.75 EC/s".</summary>
     public static string PowerLineText(PartPowerLine l) =>
-        string.Format(CultureInfo.InvariantCulture, "{0}: {1} {2} EC/s{3}", l.Kind, l.IsDraw ? "draws" : "makes", RateText(l.EcPerSecond),
-            string.IsNullOrEmpty(l.Note) ? "" : " (" + l.Note + ")");
+        Txt.Get(l.IsDraw ? "#PERI_l4_pw_draws" : "#PERI_l4_pw_makes", KindWord(l.Kind), RateText(l.EcPerSecond))
+            + (string.IsNullOrEmpty(l.Note) ? "" : " (" + l.Note + ")");
+
+    /// <summary>The player's-language word of a power line's kind (the English kind stays the row's key).</summary>
+    public static string KindWord(string kind) => kind switch
+    {
+        "Command" => Txt.Get("#PERI_l4_pl_command"),
+        "SAS" => Txt.Get("#PERI_l4_pl_sas"),
+        "Radiator" => Txt.Get("#PERI_l4_pl_radiator"),
+        "Light" => Txt.Get("#PERI_l4_pl_light"),
+        "RTG" => Txt.Get("#PERI_l4_pl_rtg"),
+        "Alternator" => Txt.Get("#PERI_l4_pl_alternator"),
+        "Reaction wheel" => Txt.Get("#PERI_l4_pl_wheel"),
+        "Drive motor" => Txt.Get("#PERI_l4_pl_drive"),
+        _ => kind,
+    };
 
     /// <summary>Plan 543: the one format of a charge rate in the part window: two decimals, the unit stays outside.</summary>
     public static string RateText(double perSecond) => perSecond.ToString("0.00", CultureInfo.InvariantCulture);
 
     /// <summary>"Converter: on, output 100%, 1.20 EC/s" or "Converter: off".</summary>
     public static string ConverterText(ConverterStatus c) =>
-        !c.On ? "Converter: off"
-            : string.Format(CultureInfo.InvariantCulture, "Converter: on, output {0:0}%, {1:0.00} EC/s", c.Fraction * 100.0, c.EcPerSecond);
+        !c.On ? Txt.Get("#PERI_l4_pw_conv_off")
+            : Txt.Get("#PERI_l4_pw_conv_on", (c.Fraction * 100.0).ToString("0", CultureInfo.InvariantCulture), RateText(c.EcPerSecond));
 
     /// <summary>One converter module of a part with several: "off", or "on, 100%, -0.100 Ore/s, +0.050 LiquidFuel/s".</summary>
     public static string ConversionText(ConversionStatus c)
     {
         var inv = CultureInfo.InvariantCulture;
-        if (!c.On) return "off";
-        var sb = new StringBuilder("on, " + (c.Fraction * 100.0).ToString("0", inv) + "%");
+        if (!c.On) return Txt.Get("#PERI_l4_pw_off");
+        var sb = new StringBuilder(Txt.Get("#PERI_l4_pw_on_pct", (c.Fraction * 100.0).ToString("0", inv)));
         foreach (var input in c.Inputs)
             sb.Append(string.Format(inv, ", -{0:0.000} {1}/s", input.PerSecond, input.Resource));
         foreach (var output in c.Outputs)
@@ -269,54 +284,62 @@ public sealed partial class PartWindowModel
     public static string CoreText(CoreHeatStatus c)
     {
         var text = c.ShutDown
-            ? string.Format(CultureInfo.InvariantCulture, "Core: {0:0} K, shut down (overheated)", c.CoreKelvin)
-            : string.Format(CultureInfo.InvariantCulture, "Core: {0:0} K (goal {1:0} K), efficiency {2:0}%", c.CoreKelvin, c.GoalKelvin, c.Efficiency * 100.0);
+            ? Txt.Get("#PERI_l4_pw_core_off", c.CoreKelvin.ToString("0", CultureInfo.InvariantCulture))
+            : Txt.Get("#PERI_l4_pw_core", c.CoreKelvin.ToString("0", CultureInfo.InvariantCulture), c.GoalKelvin.ToString("0", CultureInfo.InvariantCulture), (c.Efficiency * 100.0).ToString("0", CultureInfo.InvariantCulture));
         // Plan 687: the heat made and the cooling taken, in the install's kW (docs/25 section 12.4); a core with no radiator offers none.
         if (c.HeatKw > 0.0 || c.CoolingKw > 0.0 || c.MaxCoolingKw > 0.0)
-            text += string.Format(CultureInfo.InvariantCulture, ", heat {0:0.0} kW, cooling {1:0.0} of {2:0.0} kW", c.HeatKw, c.CoolingKw, c.MaxCoolingKw);
+            text += Txt.Get("#PERI_l4_pw_core_heat", c.HeatKw.ToString("0.0", CultureInfo.InvariantCulture), c.CoolingKw.ToString("0.0", CultureInfo.InvariantCulture), c.MaxCoolingKw.ToString("0.0", CultureInfo.InvariantCulture));
         return text;
     }
 
     /// <summary>Plan 687: "Radiator: cooling 1.8 of 12.5 kW" (the part's own take, and its largest), with "folded" or "no charge" when it cannot work, and its reach.</summary>
     public static string CoreRadiatorText(CoreRadiatorStatus r)
     {
-        var text = string.Format(CultureInfo.InvariantCulture, "Radiator: cooling {0:0.0} of {1:0.0} kW", r.CoolingKw, r.MaxKw);
+        var text = Txt.Get("#PERI_l4_pw_rad", r.CoolingKw.ToString("0.0", CultureInfo.InvariantCulture), r.MaxKw.ToString("0.0", CultureInfo.InvariantCulture));
         if (!r.Working)
-            text += " (not working: folded, broken or no charge)";
-        return text + (r.ParentCoolingOnly ? ", cools only nearby parts" : ", cools every core");
+            text += " " + Txt.Get("#PERI_l4_pw_rad_idle");
+        return text + Txt.Get(r.ParentCoolingOnly ? "#PERI_l4_pw_rad_near" : "#PERI_l4_pw_rad_all");
     }
 
     /// <summary>The drill line: its state, ore rate, charge draw and abundance.</summary>
     public static string DrillText(DrillStatus d)
     {
-        var state = !d.On ? "off" : !d.Deployed ? "on, stowed" : !d.Landed ? "on, not landed" : "running";
-        var text = string.Format(CultureInfo.InvariantCulture, "{0}, ore {1:0.0000}/s, {2:0.00} EC/s, abundance {3:0.0}%",
-            state, d.OrePerSecond, d.EcPerSecond, d.Abundance * 100.0);
+        var inv = CultureInfo.InvariantCulture;
+        var state = !d.On ? Txt.Get("#PERI_l4_pw_off") : !d.Deployed ? Txt.Get("#PERI_l4_pw_on_stowed") : !d.Landed ? Txt.Get("#PERI_l4_pw_on_not_landed") : Txt.Get("#PERI_l4_pw_running");
+        var text = Txt.Get("#PERI_l4_pw_drill", state, d.OrePerSecond.ToString("0.0000", inv), RateText(d.EcPerSecond), (d.Abundance * 100.0).ToString("0.0", inv));
         // Plan 684: a drill that needs more than the ground gives says so (the percent is the install's text "need at least <<1>>%").
         if (d.On && d.Landed && d.HarvestThreshold > 0.0 && d.Abundance < d.HarvestThreshold)
-            text += string.Format(CultureInfo.InvariantCulture, ", insufficient abundance - need at least {0:0.##}%", d.HarvestThreshold * 100.0);
+            text += Txt.Get("#PERI_l4_pw_drill_low", (d.HarvestThreshold * 100.0).ToString("0.##", inv));
         return text;
     }
 
     /// <summary>Plan 697: the asteroid drill's line: its state, ore rate and why it makes less than it could.</summary>
     public static string AsteroidDrillText(AsteroidDrillStatus d)
     {
-        var state = !d.On ? "off" : !d.Deployed ? "on, stowed" : !d.HoldsRock ? "on, no asteroid detected" : d.Fraction > 0 ? "running" : "on, idle";
-        var text = string.Format(CultureInfo.InvariantCulture, "{0}, ore {1:0.0000}/s", state, d.OrePerSecond);
+        var state = !d.On ? Txt.Get("#PERI_l4_pw_off") : !d.Deployed ? Txt.Get("#PERI_l4_pw_on_stowed") : !d.HoldsRock ? Txt.Get("#PERI_l4_pw_on_no_rock") : d.Fraction > 0 ? Txt.Get("#PERI_l4_pw_running") : Txt.Get("#PERI_l4_pw_on_idle");
+        var text = Txt.Get("#PERI_l4_pw_ad", state, d.OrePerSecond.ToString("0.0000", CultureInfo.InvariantCulture));
         return d.On && d.HoldsRock && d.Stop is { } why ? text + ", " + why : text;
     }
 
     /// <summary>Plan 697: the held rock's line: name, class, mass, the ore it still holds.</summary>
     public static string HeldRockText(HeldRockInfo r) =>
-        string.Format(CultureInfo.InvariantCulture, "{0}, class {1}, {2:0.##} t, ore left {3:0.##} t (stops at {4:0.##} t)",
-            r.Name, SpaceObjectRules.Letter(r.SizeClass), r.MassTonnes, r.OreTonnes, r.ThresholdTonnes);
+        Txt.Get("#PERI_l4_pw_rock", r.Name, SpaceObjectRules.Letter(r.SizeClass).ToString(), r.MassTonnes.ToString("0.##", CultureInfo.InvariantCulture),
+            r.OreTonnes.ToString("0.##", CultureInfo.InvariantCulture), r.ThresholdTonnes.ToString("0.##", CultureInfo.InvariantCulture));
 
     /// <summary>The hibernation line: "Hibernation: asleep, 0.00500 EC/s, in warp: on".</summary>
     public static string HibernationText(HibernationStatus h)
     {
-        var state = h.Hibernating ? (h.Asleep ? "asleep" : "asleep (warp)") : "awake";
-        return string.Format(CultureInfo.InvariantCulture, "Hibernation: {0}, {1} EC/s{2}", state, RateText(h.EcPerSecond), h.OnWarp ? ", in warp: on" : "");
+        var state = h.Hibernating ? (h.Asleep ? Txt.Get("#PERI_l4_pw_asleep") : Txt.Get("#PERI_l4_pw_asleep_warp")) : Txt.Get("#PERI_l4_pw_awake");
+        return Txt.Get("#PERI_l4_pw_hib", state, RateText(h.EcPerSecond)) + (h.OnWarp ? Txt.Get("#PERI_l4_pw_hib_warp") : "");
     }
+
+    private static string DeployPhaseWord(DeployPhase phase) => phase switch
+    {
+        DeployPhase.Retracted => Txt.Get("#PERI_l4_pw_ph_retracted"),
+        DeployPhase.Extending => Txt.Get("#PERI_l4_pw_extending"),
+        DeployPhase.Extended => Txt.Get("#PERI_l4_pw_ph_extended"),
+        _ => Txt.Get("#PERI_l4_pw_retracting"),
+    };
 
     /// <summary>
     /// What a click on the deploy toggle will do (the sim's action label, e.g. "Retract panel"), with the movement in brackets while the
@@ -329,12 +352,12 @@ public sealed partial class PartWindowModel
         {
             var s = state.Value;
             if (s.Phase == DeployPhase.Extending || s.Phase == DeployPhase.Retracting)
-                moving = s.Phase.ToString().ToLowerInvariant() + " " + ((int)System.Math.Round(s.Progress * 100.0, System.MidpointRounding.ToEven)).ToString(CultureInfo.InvariantCulture) + "%";
+                moving = Txt.Get(s.Phase == DeployPhase.Extending ? "#PERI_l4_pw_extending" : "#PERI_l4_pw_retracting") + " " + ((int)System.Math.Round(s.Progress * 100.0, System.MidpointRounding.ToEven)).ToString(CultureInfo.InvariantCulture) + "%";
         }
         if (!string.IsNullOrEmpty(actionLabel))
             return moving == null ? actionLabel : actionLabel + " (" + moving + ")";
-        if (!state.HasValue) return "Unknown";
-        return moving ?? state.Value.Phase.ToString();
+        if (!state.HasValue) return Txt.Get("#PERI_l4_pw_unknown");
+        return moving ?? DeployPhaseWord(state.Value.Phase);
     }
 
     /// <summary>
@@ -367,10 +390,10 @@ public sealed partial class PartWindowModel
         }
         if (info.ParachutePhase.HasValue)
         {
-            m.Info.Add(new PartWindowInfoRow("Parachute", "Parachute: " + info.ParachutePhase.Value));
+            m.Info.Add(new PartWindowInfoRow("Parachute", Txt.Get("#PERI_l4_pw_chute", ParachuteSafety.PhaseWord(info.ParachutePhase.Value))));
             // Plan 693: how safe it is to open now, and the mode that decides when a staged chute opens (the button below cycles it).
             if (session?.ChuteStateOf(info.VesselIndex, info.PartInstanceId) is { } chute)
-                m.Info.Add(new PartWindowInfoRow("Safe to deploy?", "Safe to deploy?: " + ParachuteSafety.SafetyText(chute.Safety) + " (" + ParachuteSafety.ModeText(chute.Mode) + ")"));
+                m.Info.Add(new PartWindowInfoRow("Safe to deploy?", Txt.Get("#PERI_l4_pw_chute_safe", ParachuteSafety.SafetyText(chute.Safety), ParachuteSafety.ModeText(chute.Mode))));
         }
         m.Crew.AddRange(info.CrewNames);
         // Plan 395: who each person aboard is (trait, courage, stupidity), from the roster.
@@ -387,7 +410,7 @@ public sealed partial class PartWindowModel
             m.Info.Add(new PartWindowInfoRow("Air thrust", JetText(jet)));
         // Plan 663: a module this build does not implement stays inert; the window says so.
         if (session?.UnsupportedModulesOf(info.PartName) is { Count: > 0 } unsupportedModules)
-            m.Info.Add(new PartWindowInfoRow("Unsupported", string.Join(", ", unsupportedModules) + " (inert)"));
+            m.Info.Add(new PartWindowInfoRow("Unsupported", Txt.Get("#PERI_l4_pw_inert", string.Join(", ", unsupportedModules))));
 
         if (session is null) return m;
         var vi = info.VesselIndex;
@@ -401,7 +424,7 @@ public sealed partial class PartWindowModel
             {
                 m.Carried = carried;
                 var hasCarried = carried.Cells.Any(c => c.PartName is not null);
-                m.Actions.Add(new PartWindowActionRow(DemoFreePlaySession.ActionInvStoreAll, "Store carried items", hasCarried, hasCarried ? null : "nothing carried"));
+                m.Actions.Add(new PartWindowActionRow(DemoFreePlaySession.ActionInvStoreAll, Txt.Get("#PERI_l4_pw_store_carried"), hasCarried, hasCarried ? null : Txt.Get("#PERI_l4_pw_nothing_carried")));
             }
         }
 
@@ -416,7 +439,7 @@ public sealed partial class PartWindowModel
         // Plan 245: the most a reaction wheel or drive motor can draw.
         var draw = session.GetElectricDrawMax(vi, pid);
         if (draw.HasValue)
-            m.Info.Add(new PartWindowInfoRow("Power", string.Format(CultureInfo.InvariantCulture, "{0}: up to {1:0.00} EC/s", draw.Value.Kind, draw.Value.MaxEcPerSecond)));
+            m.Info.Add(new PartWindowInfoRow("Power", Txt.Get("#PERI_l4_pw_up_to", KindWord(draw.Value.Kind), RateText(draw.Value.MaxEcPerSecond))));
         // Plan 394: the constant draws and generators the EC step pools (probe core, SAS, radiator, light, RTG, alternator).
         foreach (var line in session.GetPartPowerLines(vi, pid))
             m.Info.Add(new PartWindowInfoRow(line.Kind, PowerLineText(line)));

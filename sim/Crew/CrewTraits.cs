@@ -50,6 +50,15 @@ public static class CrewTraits
         _ => "Tourist",
     };
 
+    /// <summary>The word for a role in the player's language (the install's trait name is <see cref="TraitName"/>, which stays English for lookups).</summary>
+    public static string RoleWord(CrewRole role) => role switch
+    {
+        CrewRole.Pilot => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_role_pilot"),
+        CrewRole.Engineer => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_role_engineer"),
+        CrewRole.Scientist => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_role_scientist"),
+        _ => Periapsis.Data.Localization.OwnText.Get("#PERI_l4_role_tourist"),
+    };
+
     /// <summary>The level at which a person of <paramref name="role"/> may use their personal parachute: the effect's <c>level</c> in the install (pilot 0, engineer and scientist 1); 1 when no catalogue is loaded.</summary>
     public static int EvaChuteLevel(TraitCatalogue? catalogue, CrewRole role)
     {

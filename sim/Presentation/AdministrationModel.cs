@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Globalization;
 using Periapsis.Sim.Career;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.Sim.Presentation;
 
@@ -64,10 +65,10 @@ public sealed record AdministrationModel(
             departments.Add(new AdministrationDepartmentRow(group.Key, group.Key, "", "", group.Select(Row).ToList()));
         var inForceRows = active.Select(a => Row(a.Definition)).ToList();
         var max = engine.MaxActive();
-        var header = "Strategies in force: " + active.Count.ToString(Inv) + (max is { } m ? " of " + m.ToString(Inv) : "")
-            + ". Largest commitment: " + (engine.MaximumCommitment * 100.0).ToString("0", Inv) + " %."
-            + " In hand: " + (session.Funds?.Balance ?? 0.0).ToString("N0", Inv) + " funds, " + session.ScienceBalance.ToString("N0", Inv) + " science, "
-            + (session.Reputation?.Value ?? 0.0).ToString("N0", Inv) + " reputation.";
+        var inHand = Txt.Get("#PERI_l4_adm_in_hand", (session.Funds?.Balance ?? 0.0).ToString("N0", Inv), session.ScienceBalance.ToString("N0", Inv), (session.Reputation?.Value ?? 0.0).ToString("N0", Inv));
+        var header = (max is { } m ? Txt.Get("#PERI_l4_adm_in_force_of", active.Count.ToString(Inv), m.ToString(Inv)) : Txt.Get("#PERI_l4_adm_in_force", active.Count.ToString(Inv)))
+            + " " + Txt.Get("#PERI_l4_adm_largest", (engine.MaximumCommitment * 100.0).ToString("0", Inv))
+            + " " + inHand;
         var signature = header + "|" + string.Join(";", departments.SelectMany(d => d.Strategies).Select(s => s.Name + ":" + s.Active + ":" + s.LockReason));
         return new AdministrationModel(header, null, departments, inForceRows, signature);
     }
@@ -86,22 +87,23 @@ public sealed record AdministrationModel(
         var cost = StrategyEngine.CostAt(def, c);
         var parts = new List<string>();
         if (cost.Funds > 0.5)
-            parts.Add(cost.Funds.ToString("N0", Inv) + " funds");
+            parts.Add(Txt.Get("#PERI_mc_x_funds", cost.Funds.ToString("N0", Inv)));
         if (cost.Science > 0.5)
-            parts.Add(cost.Science.ToString("N0", Inv) + " science");
+            parts.Add(Txt.Get("#PERI_mc_x_science", cost.Science.ToString("N0", Inv)));
         if (cost.Reputation > 0.5)
-            parts.Add(cost.Reputation.ToString("N0", Inv) + " reputation");
-        var costLine = "Cost to activate: " + (parts.Count == 0 ? "nothing" : string.Join(", ", parts));
-        var requires = "Needs reputation " + StrategyEngine.RequiredReputation(def).ToString("0", Inv);
+            parts.Add(Txt.Get("#PERI_mc_x_reputation", cost.Reputation.ToString("N0", Inv)));
+        var costLine = Txt.Get("#PERI_l4_adm_cost", parts.Count == 0 ? Txt.Get("#PERI_l4_adm_nothing") : string.Join(", ", parts));
+        var requires = Txt.Get("#PERI_l4_adm_needs_rep", StrategyEngine.RequiredReputation(def).ToString("0", Inv));
         string duration;
         if (StrategyEngine.IsInstant(def))
-            duration = "Done once, when activated.";
+            duration = Txt.Get("#PERI_l4_adm_once");
         else
         {
             var least = StrategyEngine.LeastDays(def, c);
             var longest = StrategyEngine.LongestDays(def, c);
-            duration = (least > 0.5 ? "Cannot be cancelled for " + least.ToString("0", Inv) + " days" : "Can be cancelled at any time")
-                + (longest > 0.5 ? "; ends by itself after " + longest.ToString("0", Inv) + " days." : ".");
+            duration = least > 0.5
+                ? Txt.Get(longest > 0.5 ? "#PERI_l4_adm_least_longest" : "#PERI_l4_adm_least", least.ToString("0", Inv), longest.ToString("0", Inv))
+                : Txt.Get(longest > 0.5 ? "#PERI_l4_adm_any_longest" : "#PERI_l4_adm_any", longest.ToString("0", Inv));
         }
         return new AdministrationDetail(
             name,

@@ -507,7 +507,7 @@ public sealed partial class CataloguePanel : Control
         if (_sizeChips.Count > 0)
         {
             // Plan 441: one dropdown showing the active size filter, instead of a row of chips.
-            _sizeDropdown = new OptionButton { Name = "SizeFilter", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = "Show only parts of one size" };
+            _sizeDropdown = new OptionButton { Name = "SizeFilter", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_l4_cat_tip_size") };
             _sizeDropdown.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
             _sizeDropdown.AddItem(Txt.Get("#PERI_cat_all_sizes"));
             foreach (var chip in _sizeChips)
