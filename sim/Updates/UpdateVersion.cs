@@ -13,6 +13,21 @@ public readonly struct UpdateVersion : IComparable<UpdateVersion>, IEquatable<Up
 {
     private static readonly Regex Pattern = new(@"^\s*v?(\d{4})\.(\d{1,2})\.(\d{1,2})\.(\d{1,5})(?:[\s\-\(].*)?$", RegexOptions.CultureInvariant);
 
+    private static readonly Regex TagPattern = new(@"^v(\d{4})\.(\d{1,2})\.(\d{1,2})\.(\d{1,5})$", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// Parses a release tag strictly: exactly <c>v&lt;yyyy&gt;.&lt;m&gt;.&lt;d&gt;.&lt;n&gt;</c> and nothing else. A tag with any suffix (<c>v2026.11.12.3-upscalers</c>) or another shape
+    /// (<c>exp-upscalers-2026.11.12.3</c>) is not a plain release and is never offered on the Stable or Dev channel (plan 1602): a build from an experimental branch must not reach
+    /// players who did not choose it. Use <see cref="TryParse"/> for the build's own display string, which carries a hash.
+    /// </summary>
+    public static bool TryParseTag(string? tag, out UpdateVersion version)
+    {
+        version = default;
+        if (tag is null || !TagPattern.IsMatch(tag))
+            return false;
+        return TryParse(tag, out version);
+    }
+
     public UpdateVersion(int year, int month, int day, int count)
     {
         Year = year;

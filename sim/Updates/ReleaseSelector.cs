@@ -50,7 +50,7 @@ public static class ReleaseSelector
             if (channel == UpdateChannel.Stable && prerelease)
                 continue;
             var tag = release.Value<string>("tag_name") ?? "";
-            if (!UpdateVersion.TryParse(tag, out var version))
+            if (!UpdateVersion.TryParseTag(tag, out var version))
                 continue;
             JObject? archive = null;
             JObject? sums = null;

@@ -61,6 +61,37 @@ public sealed class UpdaterTests : IDisposable
         Assert.Equal("2026.01.05.12", new UpdateVersion(2026, 1, 5, 12).ToString());
     }
 
+    [Theory]
+    [InlineData("v2026.11.12.3", true)]
+    [InlineData("v2026.1.5.12", true)]
+    [InlineData("v2026.11.12.3-upscalers", false)]
+    [InlineData("v2026.11.12.3-a1b2c3d", false)]
+    [InlineData("v2026.11.12.3 (x)", false)]
+    [InlineData("exp-upscalers-2026.11.12.3", false)]
+    [InlineData("2026.11.12.3", false)]
+    [InlineData("v2026.13.12.3", false)]
+    [InlineData("", false)]
+    public void A_release_tag_is_only_a_plain_calendar_version(string tag, bool plain) =>
+        Assert.Equal(plain, UpdateVersion.TryParseTag(tag, out _));
+
+    [Theory]
+    [InlineData(UpdateChannel.Stable)]
+    [InlineData(UpdateChannel.Dev)]
+    public void Suffixed_and_experimental_tags_are_never_offered_but_plain_ones_are(UpdateChannel channel)
+    {
+        var json = Releases(
+            Rel("v2026.12.01.1-upscalers", false, true, true),
+            Rel("exp-upscalers-2026.12.02.1", false, true, true),
+            Rel("v2026.11.20.1-a1b2c3d", false, false, true),
+            Rel("v2026.11.03.1", false, false, true),
+            Rel("v2026.11.05.2", false, false, true),
+            Rel("v2026.11.04.1", false, false, true));
+        var offer = ReleaseSelector.Select(json, channel, UpdatePlatform.Windows, "2026.10.01.1 (abc)");
+        Assert.Equal("2026.11.05.2", offer!.Version.ToString());
+        Assert.Null(ReleaseSelector.Select(Releases(Rel("v2026.12.01.1-upscalers", false, true, true), Rel("exp-x-2026.12.02.1", false, true, true)),
+            channel, UpdatePlatform.Windows, "2026.10.01.1 (abc)"));
+    }
+
     [Fact]
     public void A_developer_or_dirty_build_is_never_updated()
     {
