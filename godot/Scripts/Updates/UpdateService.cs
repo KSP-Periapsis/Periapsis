@@ -29,7 +29,11 @@ public sealed class UpdateEnvironment
 
     public string RepoSlug { get; init; } = UpdateClient.RepositorySlug(BugReport.DefaultRepositoryUrl) ?? "";
 
-    public string CurrentVersion { get; init; } = BuildInfo.Display;
+    /// <summary>The running build's version. Settable so a scripted run can pretend to restart into the build it installed.</summary>
+    public string CurrentVersion { get; set; } = BuildInfo.Display;
+
+    /// <summary>The experimental channel the running build was made for (plan 1602), or "" for an ordinary build. Settable for the same reason as <see cref="CurrentVersion"/>.</summary>
+    public string CurrentChannel { get; set; } = BuildInfo.Channel;
 
     public UpdatePlatform Platform { get; init; } = UpdatePlatforms.Current;
 
@@ -55,6 +59,7 @@ public sealed class UpdateEnvironment
                 ApiBase = api ?? UpdateClient.DefaultApiBase,
                 Token = Arg(args, "-update-token"),
                 CurrentVersion = Arg(args, "-update-current") ?? BuildInfo.Display,
+                CurrentChannel = UpdateChannelId.IsExperimental(Arg(args, "-update-channel")) ? Arg(args, "-update-channel")! : "",
                 InstallUnit = Arg(args, "-update-install"),
                 UpdatesRoot = Arg(args, "-updates-root") ?? Path.Combine(OS.GetUserDataDir(), "Updates-harness"),
                 ChecksAllowed = api is not null,
@@ -134,6 +139,24 @@ public sealed partial class UpdateService : Node
     public string Message { get; private set; } = "";
 
     public bool MessageIsError { get; private set; }
+
+    /// <summary>What the last successful check learned about the channels (Stable, Dev, the experimental ones with their <c>channel.json</c>); empty before one. Plan 1602.</summary>
+    public ChannelListing Listing { get; private set; } = ChannelListing.Empty;
+
+    /// <summary>Set when the experimental channel the player follows has ended or vanished: the offer is then a switch to its successor (the start-up dialog says so).</summary>
+    public ChannelEnd? EndNotice { get; private set; }
+
+    /// <summary>The channel the player follows (the setting): <c>stable</c>, <c>dev</c> or an experimental id.</summary>
+    public string FollowedChannel => _settings.Updates.Channel;
+
+    /// <summary>What the installed build is: its own experimental channel, or "" for an ordinary weekly build.</summary>
+    public string InstalledChannel => _env.CurrentChannel;
+
+    /// <summary>The picker's rows for what the last check learned (listed channels, the followed one, and <paramref name="codeId"/> when a typed code found one).</summary>
+    public System.Collections.Generic.IReadOnlyList<ChannelRow> ChannelRows(string? codeId = null) => Listing.Rows(FollowedChannel, codeId);
+
+    /// <summary>What choosing a row does now (nothing, a preference change, or an install).</summary>
+    public ChannelSwitchKind SwitchKindFor(string channelId) => ChannelListing.Decide(InstalledChannel, FollowedChannel, channelId);
 
     /// <summary>The apply request written by the last install (a scripted run reads it; a normal run has quit by then).</summary>
     public UpdateApplyRequest? LastRequest { get; private set; }
@@ -227,7 +250,7 @@ public sealed partial class UpdateService : Node
         Phase = UpdatePhase.Checking;
         if (manual)
             Say(Txt.Get("#PERI_upd_checking"), false);
-        var channel = _settings.Updates.DevChannel ? UpdateChannel.Dev : UpdateChannel.Stable;
+        var channel = _settings.Updates.Channel;
         var platform = _env.Platform;
         var current = _env.CurrentVersion;
         var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
@@ -254,13 +277,26 @@ public sealed partial class UpdateService : Node
         }
         _settings.SetUpdates(_settings.Updates.WithLastCheck(DateTime.UtcNow));
         _offer = result.Offer;
+        if (result.Listing is not null)
+            Listing = result.Listing;
+        EndNotice = result.End;
+        if (result.End is { } end)
+        {
+            GD.Print("[Periapsis.Godot] updater: channel " + end.ChannelId + " has " + (end.Kind == ChannelEndKind.Ended ? "ended" : "gone"));
+            Say(Txt.Get(_offer is null ? "#PERI_upd_channel_ended" : "#PERI_upd_channel_ended_return", end.ChannelId), false);
+            if (_offer is not null && (manual || !OfferDeclined))
+                OfferFound?.Invoke(_offer);
+            return;
+        }
         if (_offer is null)
         {
             if (manual)
                 Say(result.Message, false);
+            else
+                StateChanged?.Invoke();
             return;
         }
-        GD.Print("[Periapsis.Godot] updater: version " + _offer.Version + " is available (" + (_offer.Prerelease ? "dev" : "stable") + ")");
+        GD.Print("[Periapsis.Godot] updater: version " + _offer.Version + " is available (" + (_offer.Channel.Length > 0 ? _offer.Channel : _offer.Prerelease ? "dev" : "stable") + ")");
         Say(result.Message, false);
         if (manual || !OfferDeclined)
             OfferFound?.Invoke(_offer);
@@ -276,9 +312,82 @@ public sealed partial class UpdateService : Node
     }
 
     /// <summary>Downloads, checks and unpacks the offered build, then restarts into it. Does nothing without an offer or while busy.</summary>
-    public void BeginInstall()
+    public void BeginInstall() => Install(_offer);
+
+    /// <summary>
+    /// Plan 1602: the player's choice of a channel. A row that is already followed and installed does nothing; Stable and Dev are one release line, so choosing between them only changes the preference
+    /// (and asks for what is newer); anything else replaces the installed build with the channel's newest one (download, checksum, unpack, manifest check for the channel, swap, restart),
+    /// whatever the version, so it can go back to an older Stable. The previous build is kept as the one backup. Returns what was done.
+    /// </summary>
+    public ChannelSwitchKind SwitchTo(string channelId)
     {
-        var offer = _offer;
+        var id = UpdateChannelId.Normalize(channelId);
+        var kind = SwitchKindFor(id);
+        if (kind == ChannelSwitchKind.None || Phase is UpdatePhase.Checking or UpdatePhase.Downloading or UpdatePhase.Preparing or UpdatePhase.Restarting)
+            return ChannelSwitchKind.None;
+        if (kind == ChannelSwitchKind.Preference)
+        {
+            _settings.SetUpdates(_settings.Updates.WithChannel(id));
+            _offer = null;
+            EndNotice = null;
+            Check(manual: true);
+            StateChanged?.Invoke();
+            return kind;
+        }
+        var offer = Listing.OfferFor(id);
+        if (offer is null)
+        {
+            Say(Txt.Get("#PERI_upd_channel_unavailable"), true);
+            return ChannelSwitchKind.None;
+        }
+        Install(offer);
+        return kind;
+    }
+
+    /// <summary>
+    /// Looks a typed channel code up in the releases the last check fetched (no new release request). A channel whose <c>channel.json</c> was not fetched then is fetched now, in the background, so the row
+    /// can show its title. <paramref name="done"/> runs on the main thread with the channel's id, or null when the code is not a channel id or finds no release.
+    /// </summary>
+    public void LookUpCode(string code, Action<string?> done)
+    {
+        var found = Listing.Find(code);
+        if (found is null)
+        {
+            done(null);
+            return;
+        }
+        if (found.Info is not null || found.ChannelJsonUrl is null)
+        {
+            done(found.Id);
+            return;
+        }
+        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        Task.Run(async () =>
+        {
+            ChannelRelease updated;
+            try
+            {
+                using var client = NewClient();
+                updated = await client.FetchChannelInfoAsync(found, cts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                updated = found;
+            }
+            finally
+            {
+                cts.Dispose();
+            }
+            _mainThread.Enqueue(() =>
+            {
+                Listing = Listing.WithChannel(updated);
+                done(updated.Id);
+            });
+        });
+    }
+
+    private void Install(UpdateOffer? offer)
+    {
         if (offer is null || Phase is UpdatePhase.Checking or UpdatePhase.Downloading or UpdatePhase.Preparing or UpdatePhase.Restarting)
             return;
         if (!CanInstall)
@@ -324,11 +433,17 @@ public sealed partial class UpdateService : Node
                     File.Delete(archive);
                     throw new UpdateException(Txt.Get("#PERI_upd_damaged"));
                 }
-                var staged = UpdateInstaller.Stage(archive, Path.Combine(dir, "staged"), _env.Platform, offer.Version);
+                var staged = UpdateInstaller.Stage(archive, Path.Combine(dir, "staged"), _env.Platform, offer.Version, offer.Channel.Length > 0 ? offer.Channel : null);
                 File.Delete(archive);
                 var request = MakeRequest(staged.StagedPath, offer.Version.ToString(), restore: false);
                 var helper = PrepareHelper();
-                _mainThread.Enqueue(() => Hand(request, helper));
+                _mainThread.Enqueue(() =>
+                {
+                    // The player's choice is remembered once the build is ready to go in: from the restart on, the game follows the channel it was switched to.
+                    if (offer.Channel.Length > 0)
+                        _settings.SetUpdates(_settings.Updates.WithChannel(offer.Channel));
+                    Hand(request, helper);
+                });
             }
             catch (OperationCanceledException)
             {
@@ -362,12 +477,20 @@ public sealed partial class UpdateService : Node
         Phase = UpdatePhase.Preparing;
         Say(Txt.Get("#PERI_upd_restoring", backup.Value.Label), false);
         var request = MakeRequest(backup.Value.Unit, backup.Value.Label, restore: true);
+        // The kept build says which channel it belongs to (its manifest, where the platform keeps one beside the program): the player follows that channel again. An ordinary build leaves
+        // an experimental choice and follows Stable.
+        var restoredChannel = UpdateInstaller.ReadManifestChannel(backup.Value.Unit);
         Task.Run(() =>
         {
             try
             {
                 var helper = PrepareHelper();
-                _mainThread.Enqueue(() => Hand(request, helper));
+                _mainThread.Enqueue(() =>
+                {
+                    if (restoredChannel is not null)
+                        _settings.SetUpdates(_settings.Updates.WithChannel(restoredChannel.Length > 0 ? restoredChannel : _settings.Updates.ExperimentalChannel ? UpdateChannelId.Stable : _settings.Updates.Channel));
+                    Hand(request, helper);
+                });
             }
             catch (Exception ex) when (ex is UpdateException or IOException or UnauthorizedAccessException)
             {

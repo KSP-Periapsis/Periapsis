@@ -72,7 +72,7 @@ public static class BugReporter
 
     /// <summary>What the report says about this machine and this moment.</summary>
     public static BugReportInfo Describe(string scene, GodotGraphicsSettings graphics) =>
-        new(BuildInfo.Display, scene, OS.GetName() + " " + OS.GetVersion(), RenderingServer.GetVideoAdapterName(), QualityName(graphics));
+        new(BuildInfo.DisplayWithChannel, scene, OS.GetName() + " " + OS.GetVersion(), RenderingServer.GetVideoAdapterName(), QualityName(graphics));
 
     /// <summary>
     /// Makes the report: the folder, the screenshot and the log in it, the folder opened, then the browser on the issue address.

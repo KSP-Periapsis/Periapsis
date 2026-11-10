@@ -4,6 +4,13 @@
 # The build holds no install content; install-backed tests are not run here. Plan 718: the optional secret UPDATE_READ_TOKEN (a fine-grained, read-only token for this repository)
 # is built into the game so its self-updater can read the releases of a private repository; without it the game's update check is anonymous (what a public repository needs).
 # Every archive carries update-manifest.json, and a release carries SHA256SUMS; release-weekly.yml calls this workflow once a week.
+# Plan 1602: an experimental channel is published by running this workflow by hand with "channel" set (the owner's workflow_dispatch; there is no push or schedule trigger for a channel):
+#   channel  the channel id (lower-case letters, digits, hyphens; not stable or dev). Needs eng/channels/<channel>.json in the built ref (title, description, engine, notes, ended, successor).
+#   ref      the branch, tag or commit to build (only with "channel"; default: the ref the workflow was started on).
+#   listed   write "listed": true into the release's channel.json so the game's channel picker shows the channel. Only a hand-started run can set it (the plan job refuses it otherwise).
+# A channel build is tagged exp-<channel>-<calendar version> (a tag no Stable or Dev client accepts), always a pre-release, its archives are periapsis-<calendar>-<channel>-<os>, its manifest and
+# channel.json name the channel, the engine cache is keyed by the channel and its engine patch files (eng/channels/<channel>/engine/**, read by the engine build scripts), and publishing it deletes
+# the channel's previous release and tag (only the latest release of a channel is kept).
 name: Distributable build
 
 on:
@@ -33,6 +40,18 @@ on:
         description: With "release" and "publish", publish it as a stable release instead of a pre-release (plan 718)
         type: boolean
         default: false
+      channel:
+        description: "Plan 1602: build an experimental channel with this id (letters, digits, hyphens; needs eng/channels/<id>.json). Empty: an ordinary build"
+        type: string
+        default: ""
+      ref:
+        description: "Plan 1602: with a channel, the branch, tag or commit to build (empty: the ref this run was started on)"
+        type: string
+        default: ""
+      listed:
+        description: "Plan 1602: with a channel, show it in the game's channel picker (channel.json listed: true). Unticked, only people who know its code find it"
+        type: boolean
+        default: false
   # Plan 718: the weekly release (release-weekly.yml) calls this workflow.
   workflow_call:
     inputs:
@@ -54,6 +73,15 @@ on:
       stable:
         type: boolean
         default: false
+      channel:
+        type: string
+        default: ""
+      ref:
+        type: string
+        default: ""
+      listed:
+        type: boolean
+        default: false
     secrets:
       UPDATE_READ_TOKEN:
         required: false
@@ -73,10 +101,44 @@ jobs:
       matrix: ${{ steps.matrix.outputs.matrix }}
       version: ${{ steps.version.outputs.version }}
       calendar: ${{ steps.version.outputs.calendar }}
+      sha: ${{ steps.version.outputs.sha }}
+      channel: ${{ steps.channel.outputs.channel }}
+      tag: ${{ steps.release_name.outputs.tag }}
+      archive_prefix: ${{ steps.release_name.outputs.archive_prefix }}
     steps:
+      # Plan 1602: with a channel the ref to build may be named (empty: the ref this run was started on). A build without a channel always builds the started ref.
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+          ref: ${{ inputs.channel != '' && inputs.ref || '' }}
+      # Plan 1602: the rules of a channel build, checked before anything is built (all of it runs on the runner; a refused input fails the run here, in seconds).
+      - id: channel
+        shell: bash
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          REF: ${{ inputs.ref }}
+          LISTED: ${{ inputs.listed }}
+          STABLE: ${{ inputs.stable }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -eu
+          if [ -z "$CHANNEL" ]; then
+            [ -z "$REF" ] || { echo "'ref' is only for a channel build." >&2; exit 1; }
+            [ "$LISTED" != "true" ] || { echo "'listed' is only for a channel build." >&2; exit 1; }
+            echo "channel=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf '%s' "$CHANNEL" | grep -Eq '^[a-z0-9][a-z0-9-]{0,31}$' || { echo "channel must be lower-case letters, digits and hyphens (at most 32)." >&2; exit 1; }
+          [ "$CHANNEL" != "stable" ] && [ "$CHANNEL" != "dev" ] || { echo "stable and dev are reserved channel names." >&2; exit 1; }
+          [ "$STABLE" != "true" ] || { echo "A channel build is always a pre-release: do not tick 'stable'." >&2; exit 1; }
+          # Listing is a deliberate act of the owner: only a run started by hand can write listed: true (a pull-request build, if there ever is one, never lists itself).
+          if [ "$LISTED" = "true" ] && [ "$EVENT" != "workflow_dispatch" ]; then
+            echo "'listed' may only be set by a workflow started by hand (event: $EVENT)." >&2
+            exit 1
+          fi
+          [ -f "eng/channels/$CHANNEL.json" ] || { echo "eng/channels/$CHANNEL.json is missing in the built ref." >&2; exit 1; }
+          jq -e --arg id "$CHANNEL" '.id == $id' "eng/channels/$CHANNEL.json" > /dev/null || { echo "eng/channels/$CHANNEL.json must be valid JSON whose id is '$CHANNEL'." >&2; exit 1; }
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
       - id: matrix
         shell: bash
         env:
@@ -102,6 +164,37 @@ jobs:
           echo "version=${date//-/.}.${count}-${hash}" >> "$GITHUB_OUTPUT"
           # Plan 718: the release's tag and the archives' names carry the calendar part alone; it is what the game's updater compares.
           echo "calendar=${date//-/.}.${count}" >> "$GITHUB_OUTPUT"
+          # Plan 1602: the exact commit that was built; the build and the release use it, so they cannot disagree about what "ref" meant.
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # Plan 1602: the release tag, the archive names and the channel.json of a channel build. channel.json is the repository's eng/channels/<id>.json with the build date and the listed flag
+      # added; its own "listed" is removed first, so only this run's input decides. Display data only: the game shows it and never trusts it for an install.
+      - name: Name the channel release
+        id: release_name
+        if: steps.channel.outputs.channel != ''
+        shell: bash
+        env:
+          CHANNEL: ${{ steps.channel.outputs.channel }}
+          CALENDAR: ${{ steps.version.outputs.calendar }}
+          LISTED: ${{ inputs.listed }}
+        run: |
+          set -eu
+          echo "tag=exp-${CHANNEL}-${CALENDAR}" >> "$GITHUB_OUTPUT"
+          echo "archive_prefix=periapsis-${CALENDAR}-${CHANNEL}" >> "$GITHUB_OUTPUT"
+          mkdir channel-meta
+          listed=false
+          [ "$LISTED" = "true" ] && listed=true
+          jq --arg id "$CHANNEL" --arg built "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson listed "$listed" \
+            'del(.listed, .built) + {id: $id, built: $built, listed: $listed}' "eng/channels/$CHANNEL.json" > channel-meta/channel.json
+          cat channel-meta/channel.json
+
+      - name: Upload channel.json
+        if: steps.channel.outputs.channel != ''
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: channel-json
+          path: channel-meta/channel.json
+          if-no-files-found: error
 
   build:
     needs: plan
@@ -118,9 +211,11 @@ jobs:
           echo "ENGINE_DIR=$RUNNER_TEMP/engine" >> "$GITHUB_ENV"
           echo "OUT_DIR=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
 
+      # Plan 1602: the exact commit the plan job named (for an ordinary build that is the commit this run started on, as before).
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+          ref: ${{ needs.plan.outputs.sha }}
 
       - uses: actions/setup-dotnet@v6.0.0
         with:
@@ -151,11 +246,16 @@ jobs:
             ${{ env.ENGINE_DIR }}/godot/bin
             ${{ env.ENGINE_DIR }}/nuget-feed
             ${{ env.ENGINE_DIR }}/export-templates
-          key: engine-${{ matrix.name }}-${{ matrix.runner }}-${{ env.GODOT_TAG }}-${{ hashFiles('godot/build-engine.*', 'godot/build-export-templates.*') }}
+          # Plan 1602: a channel's engine is cached apart (the channel id and the hash of its engine patch files, eng/channels/<id>/engine/**), so it never evicts or poisons the ordinary engine,
+          # whose key is unchanged.
+          key: engine-${{ matrix.name }}-${{ matrix.runner }}-${{ env.GODOT_TAG }}-${{ hashFiles('godot/build-engine.*', 'godot/build-export-templates.*') }}${{ needs.plan.outputs.channel != '' && format('-{0}-{1}', needs.plan.outputs.channel, hashFiles(format('eng/channels/{0}/engine/**', needs.plan.outputs.channel))) || '' }}
 
       - name: Build engine and template (Windows)
         if: matrix.name == 'windows' && steps.engine-cache.outputs.cache-hit != 'true'
         shell: pwsh
+        env:
+          # Plan 1602: where the channel's engine patch files are (empty for an ordinary build); the engine build scripts read it.
+          PERIAPSIS_ENGINE_PATCHES: ${{ needs.plan.outputs.channel != '' && format('eng/channels/{0}/engine', needs.plan.outputs.channel) || '' }}
         run: |
           ./godot/build-engine.ps1 -WorkDir $env:ENGINE_DIR -GodotTag $env:GODOT_TAG
           ./godot/build-export-templates.ps1 -WorkDir $env:ENGINE_DIR
@@ -163,6 +263,8 @@ jobs:
       - name: Build engine and template (Linux, macOS)
         if: matrix.name != 'windows' && steps.engine-cache.outputs.cache-hit != 'true'
         shell: bash
+        env:
+          PERIAPSIS_ENGINE_PATCHES: ${{ needs.plan.outputs.channel != '' && format('eng/channels/{0}/engine', needs.plan.outputs.channel) || '' }}
         run: |
           if [ "${{ matrix.name }}" = "macos" ]; then
             # MoltenVK comes from the Vulkan SDK; the engine's own script installs it.
@@ -210,6 +312,8 @@ jobs:
         shell: pwsh
         env:
           UPDATE_READ_TOKEN: ${{ secrets.UPDATE_READ_TOKEN }}
+          # Plan 1602: eng/BuildVersion.targets reads this (MSBuild sees environment variables as properties) and builds the channel into the game (BuildInfo.Channel).
+          PERIAPSIS_CHANNEL: ${{ needs.plan.outputs.channel }}
         run: ./godot/build-export.ps1 -OutDir $env:OUT_DIR -TemplateDir "$env:ENGINE_DIR/export-templates" -GodotBin $env:GODOT_BIN *>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/export.log"
 
       - name: Export (Linux, macOS)
@@ -217,6 +321,7 @@ jobs:
         shell: bash
         env:
           UPDATE_READ_TOKEN: ${{ secrets.UPDATE_READ_TOKEN }}
+          PERIAPSIS_CHANNEL: ${{ needs.plan.outputs.channel }}
         run: bash godot/build-export.sh "$OUT_DIR" "$ENGINE_DIR/export-templates" 2>&1 | tee "$RUNNER_TEMP/export.log"
 
       - name: Report contamination warnings
@@ -242,7 +347,12 @@ jobs:
         shell: bash
         env:
           CALENDAR: ${{ needs.plan.outputs.calendar }}
-        run: printf '{"version":"%s","platform":"%s"}\n' "$CALENDAR" "${{ matrix.name }}" > "$OUT_DIR/update-manifest.json"
+          CHANNEL: ${{ needs.plan.outputs.channel }}
+        run: |
+          # Plan 1602: a channel build names its channel (the game refuses an archive whose channel is not the one it asked for); an ordinary build names none.
+          extra=""
+          [ -z "$CHANNEL" ] || extra=",\"channel\":\"$CHANNEL\""
+          printf '{"version":"%s","platform":"%s"%s}\n' "$CALENDAR" "${{ matrix.name }}" "$extra" > "$OUT_DIR/update-manifest.json"
 
       # Linux files lose their executable bit in an artifact, so Linux is archived first.
       - name: Archive Linux build
@@ -256,11 +366,14 @@ jobs:
         shell: bash
         env:
           CALENDAR: ${{ needs.plan.outputs.calendar }}
+          CHANNEL: ${{ needs.plan.outputs.channel }}
         run: |
           # The zip's root holds Periapsis.app and update-manifest.json (what the updater unpacks and checks).
           mkdir "$RUNNER_TEMP/macos-package"
           ditto "$OUT_DIR/Periapsis.app" "$RUNNER_TEMP/macos-package/Periapsis.app"
-          printf '{"version":"%s","platform":"macos"}\n' "$CALENDAR" > "$RUNNER_TEMP/macos-package/update-manifest.json"
+          extra=""
+          [ -z "$CHANNEL" ] || extra=",\"channel\":\"$CHANNEL\""
+          printf '{"version":"%s","platform":"macos"%s}\n' "$CALENDAR" "$extra" > "$RUNNER_TEMP/macos-package/update-manifest.json"
           ditto -c -k "$RUNNER_TEMP/macos-package" "$RUNNER_TEMP/periapsis-macos.zip"
 
       - name: Upload (macOS)
@@ -305,14 +418,19 @@ jobs:
         shell: bash
         env:
           CALENDAR: ${{ needs.plan.outputs.calendar }}
+          # Plan 1602: periapsis-<calendar>-<channel> for a channel build, periapsis-<calendar> otherwise.
+          PREFIX: ${{ needs.plan.outputs.archive_prefix }}
+          CHANNEL: ${{ needs.plan.outputs.channel }}
         run: |
           mkdir release
           shopt -s nullglob
-          for dir in artifacts/*-windows; do (cd "$dir" && zip -qr "$GITHUB_WORKSPACE/release/periapsis-$CALENDAR-windows.zip" .); done
-          for f in artifacts/*-linux/periapsis-linux.tar.gz; do cp "$f" "release/periapsis-$CALENDAR-linux.tar.gz"; done
-          for f in artifacts/*-macos/periapsis-macos.zip; do cp "$f" "release/periapsis-$CALENDAR-macos.zip"; done
-          # The updater checks every download against this file (sha256sum format).
+          PREFIX="${PREFIX:-periapsis-$CALENDAR}"
+          for dir in artifacts/*-windows; do (cd "$dir" && zip -qr "$GITHUB_WORKSPACE/release/$PREFIX-windows.zip" .); done
+          for f in artifacts/*-linux/periapsis-linux.tar.gz; do cp "$f" "release/$PREFIX-linux.tar.gz"; done
+          for f in artifacts/*-macos/periapsis-macos.zip; do cp "$f" "release/$PREFIX-macos.zip"; done
+          # The updater checks every download against this file (sha256sum format); channel.json is display data and is not in it.
           (cd release && sha256sum periapsis-* > SHA256SUMS && cat SHA256SUMS)
+          if [ -n "$CHANNEL" ]; then cp artifacts/channel-json/channel.json release/channel.json; fi
           ls -l release
       - name: Create release
         shell: bash
@@ -322,7 +440,27 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
           PUBLISH: ${{ inputs.publish }}
           STABLE: ${{ inputs.stable }}
+          CHANNEL: ${{ needs.plan.outputs.channel }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
         run: |
+          # Plan 1602: a channel build is tagged exp-<channel>-<calendar>, always a pre-release, titled with its channel, built from the commit the plan job named.
+          if [ -n "$CHANNEL" ]; then
+            cat > notes.md <<EOF2
+          Experimental channel "$CHANNEL". Not a normal release: it is only offered to players who chose this channel in Settings, Updates.
+          Periapsis ships no game content: on first start it asks for the folder of your own copy of the original game.
+          Build $VERSION
+          EOF2
+            gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --target "$SHA" \
+              --title "Periapsis $CALENDAR ($CHANNEL)" --notes-file notes.md --prerelease $([ "$PUBLISH" = "true" ] || echo --draft)
+            # Only the latest release of a channel is kept: once the new one is published, every earlier release and tag of the same channel goes.
+            if [ "$PUBLISH" = "true" ]; then
+              gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName' \
+                | grep -E "^exp-${CHANNEL}-[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,5}\$" | grep -vxF "$TAG" \
+                | while read -r old; do gh release delete "$old" --cleanup-tag --yes --repo "$GITHUB_REPOSITORY"; done || true
+            fi
+            exit 0
+          fi
           cat > notes.md <<'EOF'
           Experimental build. Periapsis ships no game content: on first start it asks for the folder of your own copy of the original game.
           The game checks this page for newer builds when it starts and offers to update itself (Settings, Updates).

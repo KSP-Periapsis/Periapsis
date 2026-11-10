@@ -16,6 +16,10 @@ public sealed class UpdateManifest
 
     [JsonProperty("platform")]
     public string Platform { get; set; } = "";
+
+    /// <summary>Plan 1602: the experimental channel the build belongs to; empty (or absent) for an ordinary weekly build, which is Stable or Dev by its release's flag.</summary>
+    [JsonProperty("channel")]
+    public string Channel { get; set; } = "";
 }
 
 /// <summary>A staged update: the unpacked archive, checked.</summary>
@@ -32,7 +36,7 @@ public static class UpdateInstaller
     /// Unpacks <paramref name="archivePath"/> into the (new or empty) <paramref name="stagedDir"/> and checks it: the manifest names the expected version and this platform, and the main
     /// executable is there. Throws <see cref="UpdateException"/> otherwise.
     /// </summary>
-    public static StagedUpdate Stage(string archivePath, string stagedDir, UpdatePlatform platform, UpdateVersion expected)
+    public static StagedUpdate Stage(string archivePath, string stagedDir, UpdatePlatform platform, UpdateVersion expected, string? expectedChannel = null)
     {
         if (Directory.Exists(stagedDir))
             Directory.Delete(stagedDir, recursive: true);
@@ -63,10 +67,43 @@ public static class UpdateInstaller
             throw new UpdateException(Txt.Get("#PERI_upd_wrong_version", version.ToString(), expected.ToString()));
         if (!string.Equals(manifest.Platform, UpdatePlatforms.ManifestName(platform), StringComparison.OrdinalIgnoreCase))
             throw new UpdateException(Txt.Get("#PERI_upd_other_system"));
+        if (expectedChannel is not null && !ManifestMatchesChannel(manifest.Channel, expectedChannel))
+            throw new UpdateException(Txt.Get("#PERI_upd_wrong_channel", string.IsNullOrEmpty(manifest.Channel) ? "stable/dev" : manifest.Channel, expectedChannel));
         var unit = platform == UpdatePlatform.MacOS ? Path.Combine(stagedDir, UpdatePlatforms.MainExecutable(platform)) : stagedDir;
         if (FindExecutable(unit, platform) is null)
             throw new UpdateException(Txt.Get("#PERI_upd_no_program"));
         return new StagedUpdate(unit, version);
+    }
+
+    /// <summary>
+    /// Plan 1602: true when a manifest's <c>channel</c> is what was asked for. An experimental id must be named by the manifest; <c>stable</c> and <c>dev</c> are the weekly line, whose builds name no
+    /// channel (a channel build offered as Stable or Dev, or the reverse, is refused).
+    /// </summary>
+    public static bool ManifestMatchesChannel(string? manifestChannel, string expectedChannel)
+    {
+        var have = (manifestChannel ?? "").Trim();
+        var want = UpdateChannelId.Normalize(expectedChannel);
+        return UpdateChannelId.IsExperimental(want) ? string.Equals(have, want, StringComparison.Ordinal) : have.Length == 0;
+    }
+
+    /// <summary>
+    /// The channel the build in <paramref name="unit"/> says it belongs to, read from its <c>update-manifest.json</c>: the experimental id, "" for an ordinary build, null when the build has no readable
+    /// manifest (macOS keeps it beside the bundle, not inside it, and an older build has none).
+    /// </summary>
+    public static string? ReadManifestChannel(string unit)
+    {
+        try
+        {
+            var path = Path.Combine(unit, UpdateManifest.FileName);
+            if (!File.Exists(path))
+                return null;
+            var manifest = JsonConvert.DeserializeObject<UpdateManifest>(File.ReadAllText(path));
+            return manifest is null ? null : UpdateChannelId.IsExperimental(manifest.Channel) ? manifest.Channel : "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The executable of a build in <paramref name="unit"/> (the install folder, or the macOS app bundle), or null when there is none.</summary>

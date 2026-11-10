@@ -61,6 +61,15 @@ public static class BuildInfo
     /// <summary>The display version, "2026.10.25.3 (a1b2c3d)" (with "-dirty" after the hash for uncommitted changes), or "dev" when the build had no git.</summary>
     public static string Display { get; } = BuildVersion.Format(GeneratedBuild.Date, GeneratedBuild.Count, GeneratedBuild.Hash, GeneratedBuild.Dirty);
 
+    /// <summary>
+    /// Plan 1602: the experimental channel this build was made for (<c>upscalers</c>), or "" for an ordinary build (the weekly line, whose Stable or Dev membership is the release's flag, and a local
+    /// build). CI passes it as the <c>PeriapsisChannel</c> property (or the <c>PERIAPSIS_CHANNEL</c> environment variable); anything that is not a well-formed id is "".
+    /// </summary>
+    public static string Channel => GeneratedBuild.Channel;
+
+    /// <summary>The display version with the channel after it when the build belongs to an experimental channel: "2026.11.12.3 (a1b2c3d), channel upscalers".</summary>
+    public static string DisplayWithChannel => Channel.Length == 0 ? Display : Display + ", channel " + Channel;
+
     /// <summary>The calendar part alone ("2026.10.25.3"), or "dev".</summary>
     public static string Calendar { get; } = BuildVersion.Calendar(GeneratedBuild.Date, GeneratedBuild.Count) ?? BuildVersion.Fallback;
 

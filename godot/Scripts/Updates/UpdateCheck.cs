@@ -290,7 +290,7 @@ public sealed partial class UpdateCheck : Node
         Do(() =>
         {
             var page = _holder!.GetNode<PanelContainer>("SettingsHolder").GetChild<SettingsGeneralPage>(0);
-            Check(page.ChannelPicker is { Selected: 1 }, "the channel picker shows Dev");
+            Check(page.ChannelNameLabel is { Text: "Dev" } && page.ChannelButton is { Visible: true }, "the Channel row names Dev and has the Change button, got '" + page.ChannelNameLabel?.Text + "'");
             Check(page.UpdateCheckBox is { ButtonPressed: true }, "the check-at-start box is on");
             Check(page.UpdateButton is { Visible: true } && page.UpdateButton.Text.Contains(NewerDevVersion, StringComparison.Ordinal), "the Update button shows while a newer version is known");
             Check(page.RestoreButton is { Visible: true } && page.RestoreButton.Text.Contains("2026.01.01.1", StringComparison.Ordinal), "the Restore button names the kept build");
@@ -346,6 +346,366 @@ public sealed partial class UpdateCheck : Node
             Check(_service.Message.Contains("Could not reach", StringComparison.Ordinal), "Check now names the problem, got '" + _service.Message + "'");
             _report["offline"] = _service.Message;
         });
+
+        BuildChannelSteps();
+    }
+
+    // ---- part 2: channels (plan 1602) ---------------------------------------------------------------------------------------------------
+
+    private const string UpscalersTag = "exp-upscalers-2026.05.01.1";
+    private const string UpscalersVersion = "2026.05.01.1";
+    private const string ChannelBuildNote = "channels";
+
+    private UpdateChannelPicker? _picker;
+    private string _expDigest = "";
+    private int _releaseRequests;
+    private int _archiveRequests;
+
+    private int Requests(string pathPart) => _server.Requests.Count(r => r.Path.Contains(pathPart, StringComparison.Ordinal));
+
+    private void PressSwitch(string id)
+    {
+        var button = _picker!.SwitchButton(id);
+        Check(button is not null, $"the row {id} has a Switch button");
+        button?.EmitSignal(BaseButton.SignalName.Pressed);
+    }
+
+    /// <summary>A reference build of the platform for a label (and channel), to compare an install with byte for byte.</summary>
+    private string ReferenceDigest(string label, string channel)
+    {
+        var dir = Path.Combine(_work, "reference-" + label + "-" + channel);
+        FakeBuild.Make(dir, label, _service.Environment.Platform, withManifest: _service.Environment.Platform != UpdatePlatform.MacOS, channel);
+        return FakeBuild.Digest(dir);
+    }
+
+    private void FinishSwitch(string toVersion, string fromVersion, string what)
+    {
+        Check(_service.Phase == UpdatePhase.Idle, what + ": the install did not fail: " + _service.Message);
+        var request = _service.LastRequest!;
+        Check(request.ToVersion == toVersion && request.FromVersion == fromVersion, $"{what}: the request names {request.FromVersion} to {request.ToVersion}, expected {fromVersion} to {toVersion}");
+        request.ParentPid = 0;
+        var result = UpdateApplier.Apply(request, _ => null);
+        Check(result.Result == UpdateResult.Ok, what + ": the swap must succeed: " + result.Message);
+        _service.Environment.CurrentVersion = toVersion;
+    }
+
+    private void BuildChannelSteps()
+    {
+        const string ListedJson = "{\"id\":\"upscalers\",\"title\":\"Upscalers (XeSS, DLSS)\",\"description\":\"A custom engine build with vendor upscalers.\",\"engine\":\"custom upscaler build\",\"listed\":true}";
+
+        // 0. A fresh server: stable, dev, a listed channel, an unlisted one (reachable by its code), an ended one, one with no build for this system, one with a bad channel.json and an
+        // old-style suffixed pre-release that must never be offered on Dev. The install is a plain build of 2026.01.01.1 again.
+        Do(() =>
+        {
+            FakeBuild.Make(_install, "2026.01.01.1", _service.Environment.Platform, withManifest: false);
+            _installDigest = FakeBuild.Digest(_install);
+            _service.Environment.CurrentVersion = "2026.01.01.1";
+            _service.Environment.CurrentChannel = "";
+            _server.Releases = new[] { ("v" + StableVersion, false), ("v" + DevVersion, true), ("v2026.01.01.1", false) };
+            _server.ChannelReleases = new[]
+            {
+                new FakeChannelRelease(UpscalersTag, ListedJson, Published: "2026-05-01T08:00:00Z"),
+                new FakeChannelRelease("exp-hidden-2026.05.02.1", "{\"id\":\"hidden\",\"title\":\"Hidden test channel\",\"description\":\"Not listed.\",\"listed\":false}", Published: "2026-05-02T08:00:00Z"),
+                new FakeChannelRelease("exp-old-2026.04.01.1", "{\"id\":\"old\",\"title\":\"Old experiment\",\"description\":\"Finished.\",\"listed\":true,\"ended\":true,\"successor\":\"stable\"}", Published: "2026-04-01T08:00:00Z"),
+                new FakeChannelRelease("exp-nowin-2026.05.03.1", "{\"id\":\"nowin\",\"title\":\"Not for this system\",\"description\":\"No archive here.\",\"listed\":true}", NoArchive: true, Published: "2026-05-03T08:00:00Z"),
+                new FakeChannelRelease("exp-badjson-2026.05.04.1", "this is not json", Published: "2026-05-04T08:00:00Z"),
+                new FakeChannelRelease("v2026.06.01.1-upscalers", null, Published: "2026-06-01T08:00:00Z"),
+            };
+            _server.BadChecksum = false;
+            _server.WrongManifestChannel = false;
+            _server.Start();
+            _flow.Settings.SetUpdates(_flow.Settings.Updates.WithChannel("stable").WithCheckAtStart(true));
+            _offersSeen.Clear();
+            _releaseRequests = Requests("/releases");
+        });
+
+        // 1. The Stable and Dev selectors offer none of the experimental or suffixed releases; one release request holds the whole list.
+        Do(() => _service.Check(manual: true));
+        WaitUntil(() => _service.Phase == UpdatePhase.Idle && _service.Listing.Channels.Count > 0, 20, "the channel list");
+        Do(() =>
+        {
+            Check(_service.Offer?.Version.ToString() == StableVersion, "Stable offers the stable release, got " + _service.Offer?.Version);
+            Check(_service.Listing.Dev?.Version.ToString() == DevVersion, "Dev's newest is the plain dev release and never the suffixed 2026.06.01.1, got " + _service.Listing.Dev?.Version);
+            Check(Requests("/releases") == _releaseRequests + 1, "one release request holds the whole list");
+            var ids = _service.Listing.Channels.Select(c => c.Id).OrderBy(i => i, StringComparer.Ordinal).ToArray();
+            Check(string.Join(",", ids) == "badjson,hidden,nowin,old,upscalers", "the experimental channels found: " + string.Join(",", ids));
+            var channelFiles = _server.Requests.Where(r => r.Path.EndsWith("/channel.json", StringComparison.Ordinal)).ToList();
+            Check(channelFiles.Count == 5 && channelFiles.All(r => r.Authorization == "Bearer " + _token), "every channel.json is fetched with the token on the API host (" + channelFiles.Count + " fetched)");
+            _report["channelsFound"] = ids;
+        });
+        Do(() => _flow.Settings.SetUpdates(_flow.Settings.Updates.WithChannel("dev")));
+        Do(() => _service.Check(manual: true));
+        WaitUntil(() => _service.Phase == UpdatePhase.Idle && _service.Offer?.Version.ToString() == DevVersion, 20, "the dev offer");
+        Do(() =>
+        {
+            Check(_service.Offer!.Channel == "dev" && _service.Offer.Version.ToString() == DevVersion, "Dev offers the plain pre-release, never an experimental one, got " + _service.Offer.Tag);
+            _flow.Settings.SetUpdates(_flow.Settings.Updates.WithChannel("stable"));
+        });
+
+        // 2. The picker: listed rows only, greyed where there is no build for this system, the ended tag, the current mark.
+        DoThenWait(() => _picker = UpdateChannelPicker.Open(this, _service), 8);
+        Do(() =>
+        {
+            var ids = string.Join(",", _picker!.RowIds);
+            Check(ids == "stable,dev,nowin,upscalers,old", "the picker lists Stable, Dev and the listed channels by build date, got " + ids);
+            Check(!_picker.RowIds.Contains("hidden") && !_picker.RowIds.Contains("badjson"), "unlisted channels are not in the picker");
+            var up = _picker.RowText("upscalers");
+            Check(up.Contains("Upscalers (XeSS, DLSS)") && up.Contains("custom engine build with vendor upscalers") && up.Contains(UpscalersVersion) && up.Contains("2026-05-01") && up.Contains(" MB"),
+                "the channel row shows title, description, version, date and size: " + up.Replace("\n", " / "));
+            Check(_picker.SwitchButton("upscalers") is { Disabled: false }, "the listed channel has a Switch button");
+            Check(_picker.RowGreyed("nowin") && _picker.SwitchButton("nowin") is null && _picker.RowText("nowin").Contains("Not available on this system"), "a channel with no build for this system is greyed and says so");
+            Check(_picker.RowText("old").Contains("ended"), "an ended channel carries the ended tag");
+            Check(_picker.RowText("stable").Contains("Current") && _picker.SwitchButton("stable") is null, "the followed channel shows Current");
+            Check(_picker.SwitchButton("dev") is not null, "Dev can be chosen");
+            _report["pickerRows"] = ids;
+            Shot("update-channels-list.png");
+        });
+
+        // 3. The code box: a hidden channel is found in the releases already fetched (no new request); a wrong code and a reserved name find nothing.
+        Do(() =>
+        {
+            _releaseRequests = Requests("/releases");
+            _picker!.CodeBox.Text = "  Hidden ";
+            _picker.CodeGoButton.EmitSignal(BaseButton.SignalName.Pressed);
+        });
+        DoThenWait(() => { }, 6);
+        Do(() =>
+        {
+            Check(_picker!.RowIds.Contains("hidden") && _picker.RowText("hidden").Contains("Hidden test channel"), "the code finds the hidden channel and shows it as a row");
+            Check(_picker.CodeMessage.Contains("hidden"), "the code box says what it found, got '" + _picker.CodeMessage + "'");
+            Check(Requests("/releases") == _releaseRequests, "a code look-up makes no new release request");
+            Shot("update-channels-code.png");
+            _picker.CodeBox.Text = "nothing-here";
+            _picker.CodeGoButton.EmitSignal(BaseButton.SignalName.Pressed);
+        });
+        DoThenWait(() => { }, 3);
+        Do(() =>
+        {
+            Check(_picker!.CodeMessage.Contains("No channel"), "a wrong code says so, got '" + _picker.CodeMessage + "'");
+            Check(!_picker.RowIds.Contains("nothing-here"), "a wrong code makes no row");
+            _picker.CodeBox.Text = "stable";
+            _picker.CodeGoButton.EmitSignal(BaseButton.SignalName.Pressed);
+        });
+        DoThenWait(() => { }, 3);
+        Do(() => Check(_picker!.CodeMessage.Contains("No channel"), "a reserved name is not a code, got '" + _picker.CodeMessage + "'"));
+
+        // 4. Switch: the confirm question first (experimental, what happens, the saves warning); Cancel changes nothing and fetches no archive.
+        Do(() =>
+        {
+            _archiveRequests = Requests("/assets/" + UpscalersTag + "/periapsis");
+            PressSwitch("upscalers");
+        });
+        DoThenWait(() => { }, 3);
+        Do(() =>
+        {
+            Check(_picker!.Confirming, "Switch asks first");
+            var text = _picker.ConfirmText;
+            Check(text.Contains("Switch to Upscalers (XeSS, DLSS)?") && text.Contains("experimental") && text.Contains(UpscalersVersion) && text.Contains("previous build") && text.Contains("may write saves another build cannot read"),
+                "the question names the channel, that it is experimental, what happens and the saves warning: " + text.Replace("\n", " / "));
+            Shot("update-channels-confirm.png");
+            _picker.ConfirmNo.EmitSignal(BaseButton.SignalName.Pressed);
+        });
+        Do(() =>
+        {
+            Check(!_picker!.Confirming, "Cancel closes the question");
+            Check(Requests("/assets/" + UpscalersTag + "/periapsis") == _archiveRequests, "Cancel downloads nothing");
+            Check(_flow.Settings.Updates.Channel == "stable", "Cancel leaves the channel alone");
+            Check(FakeBuild.Digest(_install) == _installDigest, "Cancel leaves the install untouched");
+            // A wrong manifest channel is served next (the listing is refreshed first: the fake archive's size differs).
+            _server.WrongManifestChannel = true;
+            _service.Check(manual: true);
+        });
+
+        // 5. A wrong manifest channel is refused with the install untouched and the channel setting unchanged; so is a damaged download.
+        WaitUntil(() => _service.Phase == UpdatePhase.Idle, 20, "the check before the wrong-channel build");
+        Do(() =>
+        {
+            PressSwitch("upscalers");
+            _picker!.ConfirmYes.EmitSignal(BaseButton.SignalName.Pressed);
+        });
+        WaitUntil(() => _service.Phase == UpdatePhase.Failed, 60, "the refused wrong-channel build");
+        Do(() =>
+        {
+            Check(_service.Message.Contains("channel", StringComparison.OrdinalIgnoreCase), "the refusal names the channel, got '" + _service.Message + "'");
+            Check(FakeBuild.Digest(_install) == _installDigest, "a build of the wrong channel leaves the install byte-identical");
+            Check(_flow.Settings.Updates.Channel == "stable", "a refused switch leaves the channel setting alone");
+            _report["wrongChannel"] = _service.Message;
+            _server.WrongManifestChannel = false;
+            _server.BadChecksum = true;
+            _service.Check(manual: true);
+        });
+        WaitUntil(() => _service.Phase == UpdatePhase.Idle, 20, "the check before the damaged build");
+        Do(() =>
+        {
+            PressSwitch("upscalers");
+            _picker!.ConfirmYes.EmitSignal(BaseButton.SignalName.Pressed);
+        });
+        WaitUntil(() => _service.Phase == UpdatePhase.Failed && _service.Message.Contains("damaged", StringComparison.OrdinalIgnoreCase), 60, "the refused damaged build");
+        Do(() =>
+        {
+            Check(FakeBuild.Digest(_install) == _installDigest, "a damaged channel build leaves the install byte-identical");
+            _server.BadChecksum = false;
+            _service.Check(manual: true);
+        });
+        WaitUntil(() => _service.Phase == UpdatePhase.Idle, 20, "the check after the refusals");
+
+        // 6. Switch to the channel for real: downloaded, checked for its channel, staged, swapped; the channel is remembered; the old build is the one kept.
+        Do(() =>
+        {
+            PressSwitch("upscalers");
+            _picker!.ConfirmYes.EmitSignal(BaseButton.SignalName.Pressed);
+        });
+        WaitUntil(() => _service.Phase == UpdatePhase.Idle && _service.LastRequest is { Restore: false } r && r.ToVersion == UpscalersVersion, 60, "the staged channel build");
+        Do(() =>
+        {
+            Check(_flow.Settings.Updates.Channel == "upscalers", "the channel is remembered once the build is ready, got " + _flow.Settings.Updates.Channel);
+            Check(UpdateInstaller.ReadManifestChannel(_service.LastRequest!.NewUnit) is "upscalers" || _service.Environment.Platform == UpdatePlatform.MacOS, "the staged build's manifest names the channel");
+            Check(FakeBuild.Digest(_install) == _installDigest, "staging leaves the install untouched");
+            FinishSwitch(UpscalersVersion, "2026.01.01.1", "switch to upscalers");
+            _service.Environment.CurrentChannel = "upscalers";
+            Check(FakeBuild.Label(_install) == UpscalersVersion, "the install holds the channel build, got " + FakeBuild.Label(_install));
+            Check(FakeBuild.Digest(_install) == ReferenceDigest(UpscalersVersion, "upscalers"), "the install is byte-identical to the channel build");
+            Check(_service.PreviousVersion == "2026.01.01.1", "the old build is kept as the one previous build, got " + _service.PreviousVersion);
+            _expDigest = FakeBuild.Digest(_install);
+            _report["switchedTo"] = FakeBuild.Label(_install);
+            _service.Check(manual: true);
+        });
+        WaitUntil(() => _service.Phase == UpdatePhase.Idle, 20, "the check on the channel");
+        DoThenWait(() => { }, 4);
+        Do(() =>
+        {
+            Check(_service.Offer is null && _service.EndNotice is null, "on the channel with its newest build there is nothing to offer");
+            Check(_picker!.RowText("upscalers").Contains("Current") && _picker.SwitchButton("stable") is { } back && back.Text.Contains("Stable"), "the channel is now Current and Stable can be switched back to");
+            Check(_picker.SwitchButton("dev") is not null, "Dev can be chosen from the channel (it replaces the build)");
+            Shot("update-channels-on-channel.png");
+        });
+
+        // 7. Switch back to Stable: an older calendar version than the channel build, so this is a downgrade; the channel build is the one kept.
+        Do(() => PressSwitch("stable"));
+        DoThenWait(() => { }, 3);
+        Do(() =>
+        {
+            Check(_picker!.Confirming && _picker.ConfirmText.Contains("Switch to Stable?"), "switching back asks first");
+            _picker.ConfirmYes.EmitSignal(BaseButton.SignalName.Pressed);
+        });
+        WaitUntil(() => _service.Phase == UpdatePhase.Idle && _service.LastRequest is { Restore: false } r && r.ToVersion == StableVersion, 60, "the staged Stable build");
+        Do(() =>
+        {
+            Check(_flow.Settings.Updates.Channel == "stable", "the channel setting is Stable again");
+            FinishSwitch(StableVersion, UpscalersVersion, "switch back to Stable");
+            _service.Environment.CurrentChannel = "";
+            Check(FakeBuild.Label(_install) == StableVersion, "the install is the Stable build, a lower version than the channel build, got " + FakeBuild.Label(_install));
+            Check(FakeBuild.Digest(_install) == ReferenceDigest(StableVersion, ""), "the install is byte-identical to the Stable build");
+            Check(_service.PreviousVersion == UpscalersVersion, "the channel build is the kept one, got " + _service.PreviousVersion);
+            _report["switchedBack"] = FakeBuild.Label(_install);
+        });
+
+        // 8. Restore previous brings the channel build back byte for byte and the player follows its channel again.
+        Do(() => _service.RestorePrevious());
+        WaitUntil(() => _service.Phase == UpdatePhase.Idle && _service.LastRequest is { Restore: true }, 60, "the restore request");
+        Do(() =>
+        {
+            var request = _service.LastRequest!;
+            request.ParentPid = 0;
+            var result = UpdateApplier.Apply(request, _ => null);
+            Check(result.Result == UpdateResult.Ok, "the restore must succeed: " + result.Message);
+            Check(FakeBuild.Digest(_install) == _expDigest, "Restore brings the channel build back byte-identical");
+            if (_service.Environment.Platform != UpdatePlatform.MacOS)
+                Check(_flow.Settings.Updates.Channel == "upscalers", "Restore follows the restored build's channel, got " + _flow.Settings.Updates.Channel);
+            _service.Environment.CurrentChannel = "upscalers";
+            _service.Environment.CurrentVersion = UpscalersVersion;
+            _report["restored"] = FakeBuild.Label(_install);
+        });
+
+        // 9. A channel with no build for this system cannot be switched to (no download).
+        Do(() =>
+        {
+            _releaseRequests = Requests("/storage/");
+            Check(_service.SwitchTo("nowin") == ChannelSwitchKind.None, "a channel with no build for this system is not switched to");
+            Check(_service.Message.Contains("no build", StringComparison.OrdinalIgnoreCase) && Requests("/storage/") == _releaseRequests, "it says so and downloads nothing, got '" + _service.Message + "'");
+            Check(_service.SwitchTo("upscalers") == ChannelSwitchKind.None, "choosing the channel already followed and installed does nothing");
+        });
+
+        // 10. An ended channel: the player following it is offered Stable once; a channel that was deleted is treated the same.
+        Do(() =>
+        {
+            _flow.Settings.SetUpdates(_flow.Settings.Updates.WithChannel("old"));
+            _service.Environment.CurrentChannel = "old";
+            _service.Environment.CurrentVersion = "2026.04.01.1";
+            _offersSeen.Clear();
+            _service.Check(manual: false);
+        });
+        WaitUntil(() => _service.Phase == UpdatePhase.Idle && _service.EndNotice is not null, 20, "the ended-channel notice");
+        Do(() =>
+        {
+            Check(_service.EndNotice!.Kind == ChannelEndKind.Ended && _service.EndNotice.ChannelId == "old", "the channel is reported ended");
+            Check(_offersSeen.Count == 1 && _service.Offer?.Channel == "stable" && _service.Offer.Version.ToString() == StableVersion, "Stable is offered once, ignoring that it is older, got " + string.Join(",", _offersSeen));
+            _dialog = new UpdateDialog(_service, _service.Offer!, _service.Environment.CurrentVersion);
+            _holder!.AddChild(_dialog);
+        });
+        DoThenWait(() => { }, 4);
+        Do(() =>
+        {
+            Check(_dialog!.StatusText.Contains("has ended") && _dialog.StatusText.Contains("Stable"), "the question says the channel has ended and offers Stable, got '" + _dialog.StatusText + "'");
+            Shot("update-channels-ended.png");
+            _dialog.NoButton!.EmitSignal(BaseButton.SignalName.Pressed);
+        });
+        DoThenWait(() =>
+        {
+            _dialog!.QueueFree();
+            _offersSeen.Clear();
+            _service.Check(manual: false);
+        }, 2);
+        WaitUntil(() => _service.Phase == UpdatePhase.Idle, 20, "the repeated check");
+        Do(() =>
+        {
+            Check(_offersSeen.Count == 0, "No is remembered: the ended channel is not offered again, got " + string.Join(",", _offersSeen));
+            _flow.Settings.SetUpdates(_flow.Settings.Updates.WithChannel("deleted-channel"));
+            _service.Environment.CurrentChannel = "deleted-channel";
+            _service.Check(manual: false);
+        });
+        WaitUntil(() => _service.Phase == UpdatePhase.Idle && _service.EndNotice?.Kind == ChannelEndKind.Gone, 20, "the vanished-channel notice");
+        Do(() =>
+        {
+            Check(_service.Offer?.Channel == "stable", "a vanished channel offers Stable too");
+            _report["endedAndGone"] = true;
+        });
+
+        // 11. The Settings page names the channel and its Change button opens the picker.
+        Do(() =>
+        {
+            if (_picker is not null && IsInstanceValid(_picker))
+                _picker.Visible = false;
+            _flow.Settings.SetUpdates(_flow.Settings.Updates.WithChannel("upscalers"));
+            _service.Environment.CurrentChannel = "upscalers";
+            _service.Check(manual: true);
+        });
+        WaitUntil(() => _service.Phase == UpdatePhase.Idle, 20, "the check for the Settings picture");
+        DoThenWait(() =>
+        {
+            var page = new SettingsGeneralPage(_flow.Settings, "", null);
+            var panel = new PanelContainer { Name = "SettingsHolder2", Position = new Vector2(40, -440) };
+            panel.AddChild(page);
+            _holder!.AddChild(panel);
+        }, 6);
+        Do(() =>
+        {
+            var page = _holder!.GetNode<PanelContainer>("SettingsHolder2").GetChild<SettingsGeneralPage>(0);
+            Check(page.ChannelNameLabel is { Text: "Upscalers (XeSS, DLSS)" }, "the Channel row names the experimental channel, got '" + page.ChannelNameLabel?.Text + "'");
+            Check(page.ChannelButton is not null, "the Channel row has a Change button");
+            page.ChannelButton?.EmitSignal(BaseButton.SignalName.Pressed);
+            page.GetParent().Reparent(_holder);
+            Shot("update-channels-settings.png");
+        });
+        DoThenWait(() => { }, 6);
+        Do(() =>
+        {
+            var open = GetTree().Root.GetNodeOrNull("UpdateChannelPickerLayer");
+            Check(open is not null, "the Change button opens the channel picker");
+            open?.QueueFree();
+            _holder!.GetNode("SettingsHolder2").QueueFree();
+            _report["channelsPart"] = ChannelBuildNote;
+        });
     }
 
     private void Finish()
@@ -368,7 +728,7 @@ public sealed partial class UpdateCheck : Node
     private static class FakeBuild
     {
         /// <summary>A fake install unit of the platform holding a program and a library that both say <paramref name="label"/>.</summary>
-        public static void Make(string unit, string label, UpdatePlatform platform, bool withManifest)
+        public static void Make(string unit, string label, UpdatePlatform platform, bool withManifest, string channel = "")
         {
             if (Directory.Exists(unit))
                 Directory.Delete(unit, recursive: true);
@@ -380,11 +740,13 @@ public sealed partial class UpdateCheck : Node
             Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
             File.WriteAllText(exe, "program " + label);
             if (withManifest && platform != UpdatePlatform.MacOS)
-                WriteManifest(unit, label, platform);
+                WriteManifest(unit, label, platform, channel);
         }
 
-        public static void WriteManifest(string dir, string label, UpdatePlatform platform) =>
-            File.WriteAllText(Path.Combine(dir, UpdateManifest.FileName), "{\"version\":\"" + label + "\",\"platform\":\"" + UpdatePlatforms.ManifestName(platform) + "\"}");
+        public static void WriteManifest(string dir, string label, UpdatePlatform platform, string channel = "") =>
+            File.WriteAllText(
+                Path.Combine(dir, UpdateManifest.FileName),
+                "{\"version\":\"" + label + "\",\"platform\":\"" + UpdatePlatforms.ManifestName(platform) + "\"" + (channel.Length > 0 ? ",\"channel\":\"" + channel + "\"" : "") + "}");
 
         public static string Label(string unit) => File.ReadAllText(Path.Combine(unit, "data", "label.txt"));
 
@@ -399,7 +761,7 @@ public sealed partial class UpdateCheck : Node
         }
 
         /// <summary>The release archive of the platform for a build of <paramref name="label"/>, with the manifest at its root, written to <paramref name="archivePath"/>.</summary>
-        public static void MakeArchive(string label, UpdatePlatform platform, string archivePath, string scratch)
+        public static void MakeArchive(string label, UpdatePlatform platform, string archivePath, string scratch, string channel = "")
         {
             var tree = Path.Combine(scratch, "tree-" + label);
             if (Directory.Exists(tree))
@@ -407,11 +769,11 @@ public sealed partial class UpdateCheck : Node
             if (platform == UpdatePlatform.MacOS)
             {
                 Make(Path.Combine(tree, "Periapsis.app"), label, platform, withManifest: false);
-                WriteManifest(tree, label, platform);
+                WriteManifest(tree, label, platform, channel);
             }
             else
             {
-                Make(tree, label, platform, withManifest: true);
+                Make(tree, label, platform, withManifest: true, channel);
             }
             if (File.Exists(archivePath))
                 File.Delete(archivePath);
@@ -436,6 +798,9 @@ public sealed partial class UpdateCheck : Node
 
     private sealed record Seen(string Path, string Authorization);
 
+    /// <summary>A pre-release the fake server lists (plan 1602): its tag, the text of its <c>channel.json</c> (null: the release has none), whether it lacks an archive for this system, and its publish time.</summary>
+    private sealed record FakeChannelRelease(string Tag, string? ChannelJson, bool NoArchive = false, string Published = "2026-05-01T00:00:00Z");
+
     private sealed class FakeServer : IDisposable
     {
         private readonly int _port;
@@ -455,7 +820,13 @@ public sealed partial class UpdateCheck : Node
 
         public (string Tag, bool Prerelease)[] Releases { get; set; } = Array.Empty<(string, bool)>();
 
+        /// <summary>Plan 1602: pre-releases of experimental channels (and old-style suffixed ones), listed after <see cref="Releases"/>.</summary>
+        public FakeChannelRelease[] ChannelReleases { get; set; } = Array.Empty<FakeChannelRelease>();
+
         public bool BadChecksum { get; set; }
+
+        /// <summary>Plan 1602: when true an experimental channel's archive carries a manifest without its channel (a wrong build under the channel's name).</summary>
+        public bool WrongManifestChannel { get; set; }
 
         public IReadOnlyList<Seen> Requests
         {
@@ -526,6 +897,15 @@ public sealed partial class UpdateCheck : Node
             {
                 Write(response, 200, "application/json", Encoding.UTF8.GetBytes(ReleasesJson()));
             }
+            else if (path.StartsWith("/assets/", StringComparison.Ordinal) && path.EndsWith("/channel.json", StringComparison.Ordinal))
+            {
+                var tag = path.Split('/')[2];
+                var text = ChannelReleases.FirstOrDefault(c => c.Tag == tag)?.ChannelJson;
+                if (text is null)
+                    Write(response, 404, "text/plain", Encoding.UTF8.GetBytes("not found"));
+                else
+                    Write(response, 200, "application/json", Encoding.UTF8.GetBytes(text));
+            }
             else if (path.StartsWith("/assets/", StringComparison.Ordinal) && path.EndsWith("/SHA256SUMS", StringComparison.Ordinal))
             {
                 var tag = path.Split('/')[2];
@@ -555,28 +935,49 @@ public sealed partial class UpdateCheck : Node
 
         private string BuildArchive(string tag)
         {
-            var path = Path.Combine(_scratch, ArchiveName(tag));
+            // The calendar version and the channel an archive carries come from its tag: "v2026.05.01.1" is a plain build, "exp-upscalers-2026.05.01.1" belongs to the channel upscalers.
+            var channel = UpdateChannelId.TryParseTag(tag, out var id, out var version) ? id : "";
+            var label = channel.Length > 0 ? version.ToString() : tag.TrimStart('v');
+            var manifestChannel = WrongManifestChannel ? "" : channel;
+            var path = Path.Combine(_scratch, WrongManifestChannel ? "wrong-channel" : "plain", ArchiveName(tag));
             lock (_lock)
             {
                 if (!File.Exists(path))
-                    FakeBuild.MakeArchive(tag.TrimStart('v'), _platform, path, _scratch);
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    FakeBuild.MakeArchive(label, _platform, path, _scratch, manifestChannel);
+                }
             }
             return path;
         }
 
         private string ReleasesJson()
         {
-            var releases = Releases.Select(r => new
+            var plain = Releases.Select(r => new
             {
                 tag_name = r.Tag, name = "Periapsis " + r.Tag, draft = false, prerelease = r.Prerelease, body = "## What's Changed\n* A change in " + r.Tag,
-                html_url = "https://example.test/releases/" + r.Tag,
+                html_url = "https://example.test/releases/" + r.Tag, published_at = "2026-01-01T00:00:00Z",
                 assets = new object[]
                 {
                     new { name = ArchiveName(r.Tag), url = $"http://127.0.0.1:{_port}/assets/{r.Tag}/{ArchiveName(r.Tag)}", size = new FileInfo(BuildArchive(r.Tag)).Length },
                     new { name = "SHA256SUMS", url = $"http://127.0.0.1:{_port}/assets/{r.Tag}/SHA256SUMS", size = 80 },
                 },
             });
-            return JsonSerializer.Serialize(releases);
+            var channels = ChannelReleases.Select(c =>
+            {
+                var assets = new List<object>();
+                if (!c.NoArchive)
+                    assets.Add(new { name = ArchiveName(c.Tag), url = $"http://127.0.0.1:{_port}/assets/{c.Tag}/{ArchiveName(c.Tag)}", size = new FileInfo(BuildArchive(c.Tag)).Length });
+                assets.Add(new { name = "SHA256SUMS", url = $"http://127.0.0.1:{_port}/assets/{c.Tag}/SHA256SUMS", size = 80 });
+                if (c.ChannelJson is not null)
+                    assets.Add(new { name = "channel.json", url = $"http://127.0.0.1:{_port}/assets/{c.Tag}/channel.json", size = c.ChannelJson.Length });
+                return new
+                {
+                    tag_name = c.Tag, name = "Periapsis " + c.Tag, draft = false, prerelease = true, body = "Experimental build " + c.Tag,
+                    html_url = "https://example.test/releases/" + c.Tag, published_at = c.Published, assets,
+                };
+            });
+            return JsonSerializer.Serialize(plain.Cast<object>().Concat(channels));
         }
 
         private static void Write(HttpListenerResponse response, int status, string type, byte[] body)

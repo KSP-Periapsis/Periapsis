@@ -61,6 +61,15 @@
       <_PvUpdateToken Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(UPDATE_READ_TOKEN)', '^[A-Za-z0-9_]{20,255}$'))">$(UPDATE_READ_TOKEN)</_PvUpdateToken>
     </PropertyGroup>
 
+    <!-- Plan 1602: the experimental channel a CI build is for (-p:PeriapsisChannel=<id>, or the environment variable PERIAPSIS_CHANNEL, which the Godot export inherits). Empty for an ordinary
+         build; a value that is not a lower-case id of letters, digits and hyphens is ignored. -->
+    <PropertyGroup>
+      <_PvChannelRaw>$(PeriapsisChannel)</_PvChannelRaw>
+      <_PvChannelRaw Condition="'$(_PvChannelRaw)' == ''">$(PERIAPSIS_CHANNEL)</_PvChannelRaw>
+      <_PvChannel></_PvChannel>
+      <_PvChannel Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_PvChannelRaw)', '^[a-z0-9][a-z0-9-]{0,31}$')) and '$(_PvChannelRaw)' != 'stable' and '$(_PvChannelRaw)' != 'dev'">$(_PvChannelRaw)</_PvChannel>
+    </PropertyGroup>
+
     <PropertyGroup>
       <_PvCalendar Condition="'$(_PvDate)' != ''">$(_PvDate.Replace('-', '.')).$(_PvCount)</_PvCalendar>
       <_PvAssembly Condition="'$(_PvDate)' != ''">$(_PvCalendar)</_PvAssembly>
@@ -86,6 +95,7 @@
       <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="    public const string Hash = &quot;$(_PvHash)&quot;%3B" />
       <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="    public const bool Dirty = $(_PvDirty)%3B" />
       <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="    public const string UpdateToken = &quot;$(_PvUpdateToken)&quot;%3B" />
+      <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="    public const string Channel = &quot;$(_PvChannel)&quot;%3B" />
       <_PvLine Condition="'$(BuildVersionEmitClass)' == 'true'" Include="} }" />
     </ItemGroup>
 

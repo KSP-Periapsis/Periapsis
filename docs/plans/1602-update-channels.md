@@ -1,6 +1,6 @@
 # 1602-update-channels.md - Experimental channels in the game's update selector (Steam betas style) (plan only)
 
-**Status:** PLAN, owner answered the open questions 2026-11-10 (see "Decisions 2026-11-10"); one decision (which channels are listed, Q3) is still open, so slices 1 to 7 wait for the owner's go-ahead. **Slice 0 (the tag safety fix) is done.** Owner request 2026-11-10: "the game should support experimental branches in the selector, like the Steam betas tab". Task doc: `1602-update-channels-task.md`.
+**Status:** slices 0 to 6 IMPLEMENTED on branch `1602-update-channels` (2026-11-10; open decision A decided: option 1, see "Decision A" below); slice 7 (the real `upscalers` channel) waits for plan 1601. The CI workflow was written but not run (the owner runs it once, see Outcome). Owner request 2026-11-10: "the game should support experimental branches in the selector, like the Steam betas tab". Task doc: `1602-update-channels-task.md`.
 **Builds on:** plan 718 / ADR-018 (self-updater), plan 1601 (the experimental upscaler engine build is the first customer), ADR-015 (three OSes).
 **Marks:** **[checked]** read in the repo today; **[assumed]** inference to verify in the named slice; **[owner]** owner statement.
 
@@ -16,7 +16,9 @@
 6. **Keep only the latest release per channel.** CI deletes the previous release (and its tag) of a channel when it publishes the next one. Replaces "keep the last 3". Consequence: `per_page=50` is no longer needed for pruning (one release per channel; the list stays small), and a client that checks just after a delete sees the new release or, at worst, one fewer row, never a half-built one if CI publishes first and deletes second.
 7. **Say "Channel"** in the UI and the docs. "Branch" is removed from this plan; git branches are still called branches.
 
-### Open decision A (owner): which channels the picker lists
+**Decision A (owner, 2026-11-10): option 1.** `"listed": true|false` in `channel.json` (default false), only the owner's `workflow_dispatch` input can write true, a pull-request build always writes false (CI refuses the input outside a hand-started run), the picker lists Stable, Dev and every channel whose newest release says `listed: true`, and an "Enter a channel code" box looks a hidden channel up in the already fetched releases. Implemented as written below.
+
+### Decision A, the options considered
 
 Constraint: a release list can hold things the project never meant to advertise (a pull-request build, a half-finished experiment). Listing must be a deliberate act, not a side effect of a release existing.
 
@@ -141,3 +143,10 @@ A. **Which channels are listed** (open decision A above): `listed` flag plus cod
 ## Sources
 
 Repo: plan 718 and its task doc, ADR-018, `sim/Updates/*`, `godot/Scripts/Updates/*`, `godot/Scripts/Ui/SettingsGeneralPage.cs`, `data/Settings/UpdateSettings.cs`, `.github/workflows/release-weekly.yml` and `distributable-build.yml`, plan 1601, ADR-015.
+
+## Outcome (slices 0 to 6, 2026-11-10)
+
+- **Pure logic** (`sim/Updates`): `UpdateChannelId`, `ChannelInfo`, `ChannelRelease`, `ChannelListing` (rows, code look-up, `Decide`), `ReleaseSelector.ListChannels`/`ForChannel`, `UpdateClient.CheckAsync(channelId)` (one request, `per_page=30`, `channel.json` of the followed and the 8 newest channels, ended and gone), `UpdateManifest.Channel` and `Stage(..., expectedChannel)`. `UpdateSettings.Channel` (string; `stable`/`dev` read as before, malformed reads `stable`, a changed channel clears the declined version).
+- **Head**: `UpdateService` (`Listing`, `SwitchTo`, `LookUpCode`, `EndNotice`, Restore follows the kept build's manifest channel), `UpdateChannelPicker` (window with `UiKit.TitleBar`/`WindowStyle`/`FitToScreen`, refresh and go glyph buttons with tooltips, radio mark, greyed rows, ended tag, code box, confirm view), the Settings Channel row, the start dialog's ended-channel text. `BuildInfo.Channel` ("" for an ordinary build) shown beside the version (Settings, version label, boot line, bug report).
+- **CI** (`distributable-build.yml`): inputs `channel`, `ref`, `listed`; plan job validates them (listed only from a hand-started run, no `stable` with a channel, `eng/channels/<id>.json` required with matching id), makes `channel.json`; tag `exp-<id>-<calendar>`, archive names, manifest `channel`, `PERIAPSIS_CHANNEL`, engine cache key and `PERIAPSIS_ENGINE_PATCHES` (the engine build scripts do not read it yet: plan 1601), previous release and tag of the channel deleted after publishing. Not run by an agent and not machine-parsed as YAML.
+- **Not done**: slice 7. Not verified: the CI run, Linux and macOS swaps, a real switch on the owner's machine.

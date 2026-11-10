@@ -328,6 +328,18 @@ ADR-016's "Unity stays the primary head" and ADR-003's primacy are superseded fo
 **Consequences.** `.github/workflows/release-weekly.yml` and a reusable `distributable-build.yml` make the releases; the first needs the secret while the repository is private. Deleting the secret and making the repository
 public changes nothing in the game.
 
+**Addendum (2026-11-10, plan 1602): experimental channels.** Besides Stable and Dev a player can follow a named experimental **channel** (`upscalers`, `pr-1234`), chosen in a picker in Settings, Updates.
+- **Release shape.** A pre-release tagged `exp-<id>-<calendar version>` (a tag neither the strict rule `UpdateVersion.TryParseTag` nor the older lenient pattern accepts, so Stable and Dev players are never offered it),
+  archives `periapsis-<calendar>-<id>-<os>`, `SHA256SUMS` and a display-only `channel.json` (title, description, engine, notes, ended, successor, listed; English; lengths capped). Only the latest release of a channel is
+  kept: CI deletes the previous one and its tag after publishing. Published only by a hand-started `workflow_dispatch` (`channel`, `ref`, `listed` inputs).
+- **Which channels the picker lists.** `channel.json` says `"listed": true|false` (false when missing). Only the workflow input `listed` can write true (the plan job refuses it for any run not started by hand); a
+  hidden channel is reached by typing its code, looked up in the releases the last check already fetched. Hidden is not protected: the token and the checksums are the protection.
+- **Switching replaces the install in place** (one archive download each way), ignoring "newer than installed" (a switch back to Stable can be a downgrade), with the one previous build kept. The staged archive's
+  `update-manifest.json` must name the channel that was asked for (an experimental id), or none (Stable, Dev). Same saves folder for every channel; one confirm sentence warns that another channel's build may write
+  saves another build cannot read. The build knows its channel (`BuildInfo.Channel`, `PERIAPSIS_CHANNEL` at build time). A channel that ended (`ended: true`) or vanished offers its successor once.
+- All logic is in `sim/Updates` (`UpdateChannelId`, `ChannelInfo`, `ChannelRelease`, `ChannelListing`, `ReleaseSelector.ListChannels`/`ForChannel`); the head only draws it (`UpdateChannelPicker`). `channel.json` and the
+  archives go through `UpdateClient`, so the token rules are unchanged.
+
 ---
 
 ## ADR-019 — Mod support lives per mod under `mods/`, registered through one core registry

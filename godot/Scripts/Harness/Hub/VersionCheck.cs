@@ -235,8 +235,8 @@ public sealed partial class VersionCheck : Node, IBootFlowCheck
         var window = new Rect2(Vector2.Zero, _flow.GetViewport().GetVisibleRect().Size);
         var covered = new List<string>();
         Collect(_flow, rect, covered);
-        var present = version.Visible && label.IsVisibleInTree() && label.Text == BuildInfo.Display;
-        Check(present, $"{scene}: the version label must be visible and read '{BuildInfo.Display}', reads '{label.Text}'");
+        var present = version.Visible && label.IsVisibleInTree() && label.Text == BuildInfo.DisplayWithChannel;
+        Check(present, $"{scene}: the version label must be visible and read '{BuildInfo.DisplayWithChannel}', reads '{label.Text}'");
         Check(window.Encloses(rect), $"{scene}: the version label {rect} must lie inside the window {window}");
         Check(covered.Count == 0, $"{scene}: the version label covers {string.Join(", ", covered)}");
         // Plan 960: the flight's SAS window (a panel, not one of the buttons above) must clear the label by a gap, not just touch it.

@@ -13,5 +13,7 @@ namespace Periapsis.Sim.Updates;
 /// <param name="AssetSize">The archive's size in bytes, or 0 when unknown.</param>
 /// <param name="ChecksumsUrl">The API address of the release's <c>SHA256SUMS</c> file, or null when the release has none (the update is then refused).</param>
 /// <param name="Prerelease">True for a dev (pre-release) build.</param>
+/// <param name="Channel">The channel this install is for (plan 1602): <c>stable</c>, <c>dev</c> or an experimental id; empty when not stated. The staged archive's manifest must agree with it.</param>
 public sealed record UpdateOffer(
-    UpdateVersion Version, string Tag, string Title, string Notes, string PageUrl, string AssetName, string AssetUrl, long AssetSize, string? ChecksumsUrl, bool Prerelease);
+    UpdateVersion Version, string Tag, string Title, string Notes, string PageUrl, string AssetName, string AssetUrl, long AssetSize, string? ChecksumsUrl, bool Prerelease,
+    string Channel = "");

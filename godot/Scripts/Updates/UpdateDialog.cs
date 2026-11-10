@@ -4,6 +4,7 @@ using System;
 using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Updates;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Updates;
 
@@ -59,8 +60,14 @@ public sealed partial class UpdateDialog : Control
 
         _column = new VBoxContainer { CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.PickerWidth) * 0.8f, 0) };
         _column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        _column.AddChild(UiKit.Text("Update available", UiTheme.FontHeading));
-        _status = UiKit.Text($"Version {_offer.Version} is available (you have {_installedVersion}). Update now? The game restarts when it is done.", UiTheme.FontBody);
+        // Plan 1602: the channel the player follows has ended (or was deleted): the offer is the build of its successor, asked once.
+        var ended = _service.EndNotice;
+        _column.AddChild(UiKit.Text(ended is null ? "Update available" : Txt.Get("#PERI_upd_channel_dialog_title"), UiTheme.FontHeading));
+        _status = UiKit.Text(
+            ended is null
+                ? $"Version {_offer.Version} is available (you have {_installedVersion}). Update now? The game restarts when it is done."
+                : Txt.Get("#PERI_upd_channel_ended_dialog", ended.ChannelId, Txt.Get(ended.Successor == UpdateChannelId.Dev ? "#PERI_upd_channel_dev_name" : "#PERI_upd_channel_stable_name"), _offer.Version.ToString(), _installedVersion),
+            UiTheme.FontBody);
         _status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _column.AddChild(_status);
         if (!string.IsNullOrWhiteSpace(_offer.Notes))

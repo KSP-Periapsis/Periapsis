@@ -21,8 +21,24 @@ public enum UpdateCheckStatus
     Failed,
 }
 
-/// <summary>The result of <see cref="UpdateClient.CheckAsync"/>.</summary>
-public sealed record UpdateCheckResult(UpdateCheckStatus Status, UpdateOffer? Offer, string Message, int HttpStatus = 0);
+/// <summary>Why the experimental channel a player follows is no longer there (plan 1602).</summary>
+public enum ChannelEndKind
+{
+    /// <summary>Its newest release says <c>ended: true</c>.</summary>
+    Ended,
+
+    /// <summary>It is no longer in the releases at all (deleted).</summary>
+    Gone,
+}
+
+/// <summary>The followed experimental channel has ended or vanished; <see cref="Successor"/> is <c>stable</c> or <c>dev</c>, where the player is offered to return.</summary>
+public sealed record ChannelEnd(string ChannelId, ChannelEndKind Kind, string Successor);
+
+/// <summary>
+/// The result of <see cref="UpdateClient.CheckAsync"/>. <see cref="Listing"/> is what the check learned about every channel (null when it failed); <see cref="End"/> is set when the experimental channel
+/// the player follows has ended or vanished: <see cref="Offer"/> is then the build of its successor (a switch back, ignoring "newer").
+/// </summary>
+public sealed record UpdateCheckResult(UpdateCheckStatus Status, UpdateOffer? Offer, string Message, int HttpStatus = 0, ChannelListing? Listing = null, ChannelEnd? End = null);
 
 /// <summary>
 /// The updater's HTTP side (plan 718): the releases list, the checksum file and the archive of a GitHub repository. While the repository is private a read-only token is sent as
@@ -70,19 +86,56 @@ public sealed class UpdateClient : IDisposable
         return parts[0] + "/" + repo;
     }
 
-    /// <summary>Asks the repository's releases for the one to offer. Never throws: every failure is a <see cref="UpdateCheckStatus.Failed"/> result.</summary>
-    public async Task<UpdateCheckResult> CheckAsync(string repoSlug, UpdateChannel channel, UpdatePlatform platform, string currentVersion, CancellationToken ct)
+    /// <summary>How many releases one check reads. The weekly lines and the newest release of each experimental channel (only the latest of a channel is kept) fit in it.</summary>
+    public const int ReleasesPerPage = 30;
+
+    /// <summary>How many experimental channels' <c>channel.json</c> a check fetches (the followed one first, then the newest); the rest are fetched when a player types their code.</summary>
+    public const int MaxChannelInfoFetches = 8;
+
+    /// <summary>Asks the repository's releases for the one to offer on the Stable or Dev line. Never throws: every failure is a <see cref="UpdateCheckStatus.Failed"/> result.</summary>
+    public Task<UpdateCheckResult> CheckAsync(string repoSlug, UpdateChannel channel, UpdatePlatform platform, string currentVersion, CancellationToken ct) =>
+        CheckAsync(repoSlug, channel == UpdateChannel.Dev ? UpdateChannelId.Dev : UpdateChannelId.Stable, platform, currentVersion, ct);
+
+    /// <summary>
+    /// Asks the repository's releases (one request) for the build to offer to a player following <paramref name="channelId"/> (<c>stable</c>, <c>dev</c> or an experimental id), and for what the
+    /// picker lists (plan 1602); the <c>channel.json</c> of the followed and the newest experimental channels is fetched too. Never throws: every failure is a <see cref="UpdateCheckStatus.Failed"/> result.
+    /// </summary>
+    public async Task<UpdateCheckResult> CheckAsync(string repoSlug, string channelId, UpdatePlatform platform, string currentVersion, CancellationToken ct)
     {
         try
         {
-            using var response = await SendAsync(new Uri(_apiBase, "repos/" + repoSlug + "/releases?per_page=10"), "application/vnd.github+json", ct).ConfigureAwait(false);
+            using var response = await SendAsync(new Uri(_apiBase, "repos/" + repoSlug + "/releases?per_page=" + ReleasesPerPage), "application/vnd.github+json", ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 return new UpdateCheckResult(UpdateCheckStatus.Failed, null, Describe(response.StatusCode), (int)response.StatusCode);
             var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            var offer = ReleaseSelector.Select(json, channel, platform, currentVersion);
+            var followed = UpdateChannelId.Normalize(channelId);
+            var listing = new ChannelListing(
+                ReleaseSelector.Latest(json, UpdateChannel.Stable, platform), ReleaseSelector.Latest(json, UpdateChannel.Dev, platform), ReleaseSelector.ListChannels(json, platform));
+            listing = await WithChannelInfoAsync(listing, followed, ct).ConfigureAwait(false);
+            UpdateOffer? offer;
+            ChannelEnd? end = null;
+            if (UpdateChannelId.IsExperimental(followed))
+            {
+                var mine = listing.Channel(followed);
+                // A reply that is not a list (an error object) says nothing about the channel: it is not "gone".
+                if ((mine is null && json.TrimStart().StartsWith("[", StringComparison.Ordinal)) || mine?.Ended == true)
+                {
+                    var successor = mine?.Info?.Successor ?? UpdateChannelId.Stable;
+                    end = new ChannelEnd(followed, mine is null ? ChannelEndKind.Gone : ChannelEndKind.Ended, successor);
+                    offer = listing.OfferFor(successor) ?? listing.OfferFor(UpdateChannelId.Stable);
+                }
+                else
+                {
+                    offer = mine is not null && UpdateVersion.IsUpdatable(currentVersion) && UpdateVersion.TryParse(currentVersion, out var running) && mine.Version > running ? mine.ToOffer() : null;
+                }
+            }
+            else
+            {
+                offer = ReleaseSelector.Select(json, followed == UpdateChannelId.Dev ? UpdateChannel.Dev : UpdateChannel.Stable, platform, currentVersion);
+            }
             return offer is null
-                ? new UpdateCheckResult(UpdateCheckStatus.UpToDate, null, Txt.Get("#PERI_upd_newest"))
-                : new UpdateCheckResult(UpdateCheckStatus.Offer, offer, Txt.Get("#PERI_upd_available", offer.Version.ToString()));
+                ? new UpdateCheckResult(UpdateCheckStatus.UpToDate, null, Txt.Get("#PERI_upd_newest"), Listing: listing, End: end)
+                : new UpdateCheckResult(UpdateCheckStatus.Offer, offer, Txt.Get("#PERI_upd_available", offer.Version.ToString()), Listing: listing, End: end);
         }
         catch (OperationCanceledException)
         {
@@ -91,6 +144,40 @@ public sealed class UpdateClient : IDisposable
         catch (Exception ex) when (ex is HttpRequestException or IOException or UriFormatException)
         {
             return new UpdateCheckResult(UpdateCheckStatus.Failed, null, Txt.Get("#PERI_upd_unreachable"));
+        }
+    }
+
+    /// <summary>
+    /// Fills in the <c>channel.json</c> of the experimental channels of a listing: the followed channel first, then the newest, at most <see cref="MaxChannelInfoFetches"/>. A file that cannot be
+    /// fetched, is too big or is not valid leaves its channel without info (unlisted, shown by its id); it never fails the check. The requests go through <see cref="SendAsync"/> like every other.
+    /// </summary>
+    private async Task<ChannelListing> WithChannelInfoAsync(ChannelListing listing, string followed, CancellationToken ct)
+    {
+        var order = listing.Channels.Where(c => c.ChannelJsonUrl is not null).OrderBy(c => c.Id == followed ? 0 : 1).Take(MaxChannelInfoFetches).ToList();
+        foreach (var channel in order)
+            listing = listing.WithChannel(await FetchChannelInfoAsync(channel, ct).ConfigureAwait(false));
+        return listing;
+    }
+
+    /// <summary>
+    /// The release with its <c>channel.json</c> read (the same release when it has none, the file cannot be fetched or is not valid). Used for a channel whose code the player typed and whose
+    /// file was not fetched at the check. Never throws except for cancellation.
+    /// </summary>
+    public async Task<ChannelRelease> FetchChannelInfoAsync(ChannelRelease channel, CancellationToken ct)
+    {
+        if (channel.ChannelJsonUrl is null || Uri.TryCreate(channel.ChannelJsonUrl, UriKind.Absolute, out _) == false)
+            return channel;
+        try
+        {
+            using var response = await SendAsync(new Uri(channel.ChannelJsonUrl), "application/octet-stream", ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > ChannelInfo.MaxFileLength)
+                return channel;
+            var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            return channel.WithInfo(ChannelInfo.Parse(text));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or UriFormatException)
+        {
+            return channel;
         }
     }
 

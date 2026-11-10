@@ -34,7 +34,7 @@ public sealed partial class VersionLabel : CanvasLayer
     {
         _root.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         AddChild(_root);
-        _label = UiKit.Text(BuildInfo.Display, FontSize, new Color(UiTheme.TextDim, 0.7f));
+        _label = UiKit.Text(BuildInfo.DisplayWithChannel, FontSize, new Color(UiTheme.TextDim, 0.7f));
         _label.Name = "VersionText";
         _label.AddThemeConstantOverride("outline_size", UiTheme.PxI(2));
         _label.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.65f));

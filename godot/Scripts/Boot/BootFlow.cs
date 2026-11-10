@@ -95,7 +95,7 @@ public partial class BootFlow : Node
             GetTree().Quit(applyExit);
             return;
         }
-        GD.Print($"[Periapsis.Godot] version {BuildInfo.Display} | {OS.GetName()} {OS.GetVersion()} | {RenderingServer.GetVideoAdapterName()} | Godot {Engine.GetVersionInfo()["string"]}");
+        GD.Print($"[Periapsis.Godot] version {BuildInfo.DisplayWithChannel} | {OS.GetName()} {OS.GetVersion()} | {RenderingServer.GetVideoAdapterName()} | Godot {Engine.GetVersionInfo()["string"]}");
         // A scripted run opens no folder and no browser: the target is only logged.
         ExternalOpen.Stub = ReadArg("-harness") is not null;
         GameRelauncher.Stub = ReadArg("-harness") is not null; // plan 1449: a scripted run never restarts the game

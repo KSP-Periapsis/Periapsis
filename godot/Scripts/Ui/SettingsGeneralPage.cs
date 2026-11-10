@@ -213,7 +213,8 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
 
     private Updates.UpdateService? _updates;
     private CheckBox? _updateCheck;
-    private OptionButton? _channel;
+    private Label? _channelName;
+    private Button? _channelButton;
     private Label? _updateStatus;
     private Button? _checkNow;
     private Button? _updateButton;
@@ -222,8 +223,11 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
     /// <summary>The "Check for updates at start" box (harness).</summary>
     public CheckBox? UpdateCheckBox => _updateCheck;
 
-    /// <summary>The channel picker, Stable then Dev (harness).</summary>
-    public OptionButton? ChannelPicker => _channel;
+    /// <summary>The name of the channel followed: Stable, Dev or the experimental channel's title (harness).</summary>
+    public Label? ChannelNameLabel => _channelName;
+
+    /// <summary>The button that opens the channel picker (harness).</summary>
+    public Button? ChannelButton => _channelButton;
 
     /// <summary>The updates status line (harness).</summary>
     public string UpdateStatusText => _updateStatus?.Text ?? "";
@@ -242,21 +246,25 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
         _updates = updates;
         AddChild(UiKit.HorizontalDivider());
         AddChild(UiKit.Section(Txt.Get("#PERI_set_updates")));
-        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_installed_version"), UiKit.Text(Periapsis.Sim.Diagnostics.BuildInfo.Display, UiTheme.FontBody)));
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_installed_version"), UiKit.Text(Periapsis.Sim.Diagnostics.BuildInfo.DisplayWithChannel, UiTheme.FontBody)));
         _updateCheck = new CheckBox { Text = Txt.Get("#PERI_set_check_start"), ButtonPressed = _settings.Updates.CheckAtStart, Name = "UpdateCheckAtStart", FocusMode = FocusModeEnum.None };
         _updateCheck.Toggled += on => _settings.SetUpdates(_settings.Updates.WithCheckAtStart(on));
         AddChild(UiKit.FormRow(Txt.Get("#PERI_set_check_label"), _updateCheck));
-        _channel = new OptionButton
-        {
-            Name = "UpdateChannel", FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(UiTheme.Px(180), UiTheme.Px(UiTheme.SettingsRowHeight)),
-            SizeFlagsHorizontal = SizeFlags.ShrinkEnd,
-        };
-        _channel.AddItem("Stable");
-        _channel.AddItem("Dev");
-        _channel.Select(_settings.Updates.DevChannel ? 1 : 0);
-        _channel.ItemSelected += index => _settings.SetUpdates(_settings.Updates.WithDevChannel(index == 1));
-        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_channel"), _channel));
-        AddChild(Note("Stable is a release that has been played and promoted; Dev is every weekly build. Asking for updates sends nothing but the request itself to GitHub."));
+        // Plan 1602: the channel followed, and a button that opens the channel picker (Stable, Dev and the experimental channels that are listed).
+        _channelName = UiKit.Text("", UiTheme.FontBody);
+        _channelName.Name = "UpdateChannelName";
+        _channelName.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        _channelButton = UiKit.ActionButton(Txt.Get("#PERI_upd_channel_change"));
+        _channelButton.Name = "UpdateChannelChange";
+        _channelButton.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+        _channelButton.CustomMinimumSize = new Vector2(UiTheme.Px(120f), UiTheme.Px(UiTheme.ActionButtonHeight));
+        _channelButton.Pressed += () => Updates.UpdateChannelPicker.Open(this, updates);
+        var channelRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ShrinkEnd };
+        channelRow.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 2f));
+        channelRow.AddChild(_channelName);
+        channelRow.AddChild(_channelButton);
+        AddChild(UiKit.FormRow(Txt.Get("#PERI_set_channel"), channelRow));
+        AddChild(Note(Txt.Get("#PERI_upd_channel_note")));
         _updateStatus = UiKit.Text("", UiTheme.FontBody);
         _updateStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _updateStatus.Name = "UpdateStatus";
@@ -293,6 +301,13 @@ public sealed partial class SettingsGeneralPage : VBoxContainer
             text = _updates.Offer is { } offer ? Txt.Get("#PERI_set_version_available", offer.Version.ToString()) : (_updates.Updatable ? "" : Txt.Get("#PERI_set_dev_build"));
         _updateStatus.Text = text;
         _updateStatus.AddThemeColorOverride("font_color", _updates.MessageIsError ? UiTheme.Danger : UiTheme.TextDim);
+        var followed = _updates.FollowedChannel;
+        _channelName!.Text = followed switch
+        {
+            "stable" => Txt.Get("#PERI_upd_channel_stable_name"),
+            "dev" => Txt.Get("#PERI_upd_channel_dev_name"),
+            _ => _updates.Listing.Channel(followed)?.Title ?? followed,
+        };
         _checkNow!.Disabled = busy;
         _updateButton!.Visible = _updates.Offer is not null;
         _updateButton.Text = _updates.Offer is { } o ? Txt.Get("#PERI_set_update_to", o.Version.ToString()) : Txt.Get("#PERI_set_update");
