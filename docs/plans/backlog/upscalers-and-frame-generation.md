@@ -4,7 +4,7 @@
 without repeating the research. Decision then (owner): focus on Godot's built-in FSR 2.2 (the FSR 2.2 plan) and revisit
 the options below later.
 
-> **2026-11-10:** FSR 3 and FSR 4 are now planned in [`1601-fsr3-fsr4.md`](../1601-fsr3-fsr4.md) (AMD's SDK 2.4 added Vulkan on 2026-10-28). The rows below are the 2026-10-21 research; DLSS and the driver options stay here.
+> **2026-11-10:** upscalers are planned in [`1601-fsr3-fsr4.md`](../1601-fsr3-fsr4.md), revised the same day: Godot PR #114670 (custom upscaler API) is cherry-picked into our build, a test branch carries the bekaIva fork's Intel XeSS and NVIDIA DLSS (Vulkan) on it, measured on the owner's AMD iGPU and an RTX 3070; FSR 3/4 wait until upstream moves FSR 3 onto that API; frame generation is not planned. The rows below are the 2026-10-21 research.
 
 ## Options seen
 
