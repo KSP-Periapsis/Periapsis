@@ -31,7 +31,7 @@ public sealed class NearFutureMod : IPeriapsisMod
         ["NearFutureProps"] = new(ModStatus.NotLoaded, "IVA props only (264 configs, no parts); they need RasterPropMonitor and an interior view that is not read, so nothing of it runs.", "1387"),
         ["NearFuturePropulsion"] = new(ModStatus.Works, "Variable engines, RCS glow per nozzle, model emitters and all engine settings work; the RCS glow curve is one value per part `[H]`.", "1389, 1444, 1447, 1452, 1478, 1480"),
         ["NearFutureSolar"] = new(ModStatus.Works, "Curved panels written as stock panels; nothing open.", "1387, 1395"),
-        ["NearFutureSpacecraft"] = new(ModStatus.Works, "`SCANRPMStorage` on 10 pods is RasterPropMonitor's data store and does nothing without it. Cabin light colour changer works; the mirrored RCS nozzles of the pods fire the right way since plan 1480 (`command-ppd-1` and 9 other modded parts).", "1452, 1478, 1480"),
+        ["NearFutureSpacecraft"] = new(ModStatus.Works, "`SCANRPMStorage` on 10 pods is RasterPropMonitor's data store and does nothing without it. Cabin light colour changer works.", "1452, 1478, 1480"),
     };
 
     /// <inheritdoc />

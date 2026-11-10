@@ -99,14 +99,14 @@ public static class ModCompatibilityDoc
     public static string Block(IReadOnlyList<ModCensusRow> rows)
     {
         var sb = new StringBuilder();
-        sb.Append("| Mod (folder) | Version | Status | Parts | With an unsupported module | Unsupported modules (parts) | Open bugs and gaps | Plans |\n");
+        sb.Append("| Mod (folder) | Version | Status | Parts | With an unsupported module | Unsupported modules (parts) | Notes (not built) | Plans |\n");
         sb.Append("|---|---|---|---|---|---|---|---|\n");
         foreach (var r in rows)
         {
             var note = ModCompatibilityNotes.For(r.Folder);
             var modules = r.UnsupportedModules.Count == 0 ? "none" : string.Join(", ", r.UnsupportedModules.Select(m => $"`{m.Key}` ({m.Value})"));
             var label = string.Equals(r.Name, r.Folder, StringComparison.OrdinalIgnoreCase) ? $"`{r.Folder}`" : $"{r.Name} (`{r.Folder}`)";
-            sb.Append($"| {Cell(label)} | {r.Version} | {note.Status} | {r.Parts} | {r.PartsWithUnsupported} | {Cell(modules)} | {Cell(note.Open)} | {Cell(note.Plans)} |\n");
+            sb.Append($"| {Cell(label)} | {r.Version} | {note.Status} | {r.Parts} | {r.PartsWithUnsupported} | {Cell(modules)} | {Cell(note.Notes)} | {Cell(note.Plans)} |\n");
         }
         sb.Append('\n');
         sb.Append(Totals(rows)).Append('\n');

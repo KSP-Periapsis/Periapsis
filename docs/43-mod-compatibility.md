@@ -11,7 +11,7 @@ Dated 2026-11-04 (plan 1477). Statuses are judged from the recorded outcomes of 
 
 | Status | Meaning |
 |---|---|
-| Works | Everything the mod's parts and files are for runs. The Open column may list a minor setting or an invisible module. |
+| Works | Everything the mod's parts and files are for runs. The Notes column may list a minor setting or an invisible module. |
 | Works with gaps | The parts load and are placeable and usable, but a function the player can see or use is missing or wrong (an inert module with a visible job, a clip that does not play, a known open bug). |
 | Broken | Most of the mod's parts load but the behaviour they exist for is absent, so they do not work as designed. |
 | Not loaded | Nothing of what the mod is for runs: a code-only library (a DLL is never opened), or content that needs a system this engine does not have (IVA monitors). Its parts, if any, are inert. |
@@ -29,7 +29,7 @@ supported as a mod and not only as a dependency); of RasterPropMonitor nothing (
 ## 3. The table
 
 <!-- BEGIN GENERATED: mod-table (tools/ModdingDoc --mods, do not edit by hand) -->
-| Mod (folder) | Version | Status | Parts | With an unsupported module | Unsupported modules (parts) | Open bugs and gaps | Plans |
+| Mod (folder) | Version | Status | Parts | With an unsupported module | Unsupported modules (parts) | Notes (not built) | Plans |
 |---|---|---|---|---|---|---|---|
 | Harmony (`000_Harmony`) | 2.2.1 | Not loaded | 0 | 0 | none | Code library for other mods (a DLL); nothing in it is data. Never opened. | none |
 | B9 Animation Modules (`B9AnimationModules`) | 1.7.0 | Not loaded | 0 | 0 | none | Code library (a DLL). Its modules `ModuleB9AnimateEngineMultiMode`, `ModuleB9AnimateIntake`, `ModuleB9AnimateThrottle` stay inert on the B9 Aerospace parts that use them (engine mode, intake and throttle clips do not play). | none |
@@ -43,9 +43,9 @@ supported as a mod and not only as a dependency); of RasterPropMonitor nothing (
 | DMagic Orbital Science (`DMagicOrbitalScience`) | 1.4.3 | Works with gaps | 36 | 0 | none | 36 of 36 parts work. Gaps `[H]`: animation timing, several stored samples, asteroid reports, bathymetry depth always Shallow, the anomaly scanner's distance hints, seismic pods count whether armed or not, the asteroid scan has no rock type and takes its chord from the distance between two scanners on a craft that holds the rock, DMagic's own contract types. | 1476, 1596 |
 | `DynamicBatteryStorage` | 2.3.7 | Not loaded | 0 | 0 | none | Code (a DLL) with a settings file and localisation; no part of the copy carries a module of it, so there is nothing to load. | 1387 |
 | `Firespitter` | 7.17.0 | Works with gaps | 83 | 57 | `FSVTOLrotator` (2), `FSairBrake` (1), `FSanimateGeneric` (3), `FSanimateManually` (1), `FSbuoyancy` (6), `FScopterThrottle` (2), `FSengineBladed` (3), `FSengineHandCrank` (5), `FSengineSounds` (13), `FSexternalLandingGearControl` (1), `FSfuelSwitch` (2), `FSgroundParticles` (1), `FSliftSurface` (4), `FSmeshSwitch` (2), `FSmimickRotation` (1), `FSmoveCraftAtLaunch` (1), `FSmultiAxisEngine` (1), `FSpartTurner` (5), `FSpropellerAtmosphericNerf` (8), `FSpropellerTweak` (4), `FSrotorTrim` (1), `FSrudder` (1), `FSswitchEngineThrustTransform` (8), `FStextureSwitch` (18), `FStextureSwitch2` (1), `FStrimAdjustment` (1), `FSwing` (4), `SCANRPMStorage` (4) | Built (plan 1484): engines (`FSengine`: stage, activate, rotor wind-up, throttle, fuel, air), propeller spin and blur (`FSplanePropellerSpinner`), alternator, wheels (`FSwheel`: radius, travel, brakes, motor, roll of the mesh) and the editor-only aids. Not built: wings (`FSwing`, `FSliftSurface`), engine sounds, texture, mesh and fuel switches, thrust-transform switch, propeller tweaks and atmospheric nerf, hand crank, floats, part turners and the rest (see plan 1484 section 4). | 1387, 1471, 1484 |
-| Fuel Tanks Plus (FTP) (`FuelTanksPlus`) | 2.2.1.1 | Works with gaps | 48 | 3 | `FSfuelSwitch` (3), `FStextureSwitch2` (3) | 3 parts carry `FSfuelSwitch` or `FStextureSwitch2` (fuel mix and texture switch inert); the other 45 work. Titles were raw names before plan 1471 (48 of 591), 0 after. | 1471 |
+| Fuel Tanks Plus (FTP) (`FuelTanksPlus`) | 2.2.1.1 | Works with gaps | 48 | 3 | `FSfuelSwitch` (3), `FStextureSwitch2` (3) | 3 parts carry `FSfuelSwitch` or `FStextureSwitch2` (fuel mix and texture switch inert); the other 45 work. | 1471 |
 | RasterPropMonitor (`JSI`) | 1.1.0.1 | Not loaded | 2 | 2 | `JSIExternalCameraSelector` (2) | RasterPropMonitor: the IVA monitor props and the computer are not read, so the 2 external-camera parts load with `JSIExternalCameraSelector` inert. Used by other packs only for IVA, so left out by the dependency rule. | 1387 |
-| `Mk2Expansion` | - | Works with gaps | 91 | 10 | `ModuleSystemHeatFissionEngine` (2), `RasterPropMonitorComputer` (4), `SCANRPMStorage` (8) | 2 parts with `ModuleSystemHeatFissionEngine` (the Mk2 fission engines) have no behaviour; RPM computer and `SCANRPMStorage` are IVA-only. Lift fans and turboprop list under Engine since plan 1471. | 1471, 1472 |
+| `Mk2Expansion` | - | Works with gaps | 91 | 10 | `ModuleSystemHeatFissionEngine` (2), `RasterPropMonitorComputer` (4), `SCANRPMStorage` (8) | 2 parts with `ModuleSystemHeatFissionEngine` (the Mk2 fission engines) have no behaviour; RPM computer and `SCANRPMStorage` are IVA-only. | 1471, 1472 |
 | `NearFutureAeronautics` | 2.1.2 | Works with gaps | 31 | 0 | none | Hover hold, rotor spin and blur work; `AnimatedIntake` is accepted but the intake door stays open (no intake switch); rotors have no reverse toggle or tilt clip. | 1464, 1472 |
 | `NearFutureConstruction` | 1.3.3 | Works | 49 | 0 | none | Every part has a behaviour for every module; nothing open. | 1387, 1388 |
 | `NearFutureElectrical` | 2.0.1 | Works with gaps | 36 | 10 | `FissionGenerator` (6), `FissionReactor` (6), `ModuleCoreHeatNoCatchup` (6), `ModuleUpdateOverride` (6), `RadioactiveStorageContainer` (10) | 10 legacy reactor and fuel parts (hidden in the original too, `category = none`) are inert: replaced by the SystemHeat reactors. The 8 `nfe-reactor-*` parts throw off their aeroshell panels as a debris piece when staged or from the part menu (`ModuleMultiJettison`, plan 1534; the rule is read from key names `[H]`, the push strength is a design value, and a part is not put in a stage by default). Capacitors and the SystemHeat reactors work. | 1440, 1445, 1452, 1464 |
@@ -53,9 +53,9 @@ supported as a mod and not only as a dependency); of RasterPropMonitor nothing (
 | `NearFutureProps` | 0.7.2 | Not loaded | 0 | 0 | none | IVA props only (264 configs, no parts); they need RasterPropMonitor and an interior view that is not read, so nothing of it runs. | 1387 |
 | `NearFuturePropulsion` | 1.3.6 | Works | 51 | 0 | none | Variable engines, RCS glow per nozzle, model emitters and all engine settings work; the RCS glow curve is one value per part `[H]`. | 1389, 1444, 1447, 1452, 1478, 1480 |
 | `NearFutureSolar` | 1.3.3 | Works | 33 | 0 | none | Curved panels written as stock panels; nothing open. | 1387, 1395 |
-| `NearFutureSpacecraft` | 1.4.6 | Works | 39 | 10 | `SCANRPMStorage` (10) | `SCANRPMStorage` on 10 pods is RasterPropMonitor's data store and does nothing without it. Cabin light colour changer works; the mirrored RCS nozzles of the pods fire the right way since plan 1480 (`command-ppd-1` and 9 other modded parts). | 1452, 1478, 1480 |
-| `ReStock` | 1.5.1 | Works with gaps | 0 | 0 | none | Replacement models and textures of stock parts (patches, no parts of its own): visual bugs of modded part models are open under plan 1472. Its plugin modules are inert (see ReStockPlus). | 660, 1471, 1472 |
-| `ReStockPlus` | 1.5.1 | Works with gaps | 124 | 25 | `ModuleRestockConstraints` (2), `ModuleRestockDepthMask` (14), `ModuleRestockEnhancedLight` (1), `ModuleRestockModifyFairingMaterials` (3), `ModuleRestockRCSGlow` (2), `SCANRPMStorage` (5) | Cosmetic modules inert on 25 parts: depth mask, fairing materials, RCS glow, enhanced light, constraints. Visual bugs of modded part models are open under plan 1472. | 1471, 1472 |
+| `NearFutureSpacecraft` | 1.4.6 | Works | 39 | 10 | `SCANRPMStorage` (10) | `SCANRPMStorage` on 10 pods is RasterPropMonitor's data store and does nothing without it. Cabin light colour changer works. | 1452, 1478, 1480 |
+| `ReStock` | 1.5.1 | Works with gaps | 0 | 0 | none | Replacement models and textures of stock parts (patches, no parts of its own)). Its plugin modules are inert (see ReStockPlus). | 660, 1471, 1472 |
+| `ReStockPlus` | 1.5.1 | Works with gaps | 124 | 25 | `ModuleRestockConstraints` (2), `ModuleRestockDepthMask` (14), `ModuleRestockEnhancedLight` (1), `ModuleRestockModifyFairingMaterials` (3), `ModuleRestockRCSGlow` (2), `SCANRPMStorage` (5) | Cosmetic modules inert on 25 parts: depth mask, fairing materials, RCS glow, enhanced light, constraints. | 1471, 1472 |
 | `SCANsat` | 21.1.0.0 | Works | 20 | 0 | none | Scanners, coverage, maps, palettes, export and the three contracts. The resource display's own settings (hide zero, biome lock) are not read. | 1400 to 1406, 1414, 1443, 1464 |
 | `SmokeScreen` | - | Not loaded | 0 | 0 | none | Particle plugin (a DLL); the effect models' own emitters are drawn instead (plans 1389, 1444). | 1389, 1444 |
 | `SystemHeat` | 0.9.1.0 | Works | 3 | 0 | none | Loops, radiators, exchangers, sinks, converters, reactors, fuel containers and animators: 68 of 68 module instances have a behaviour. | 1431, 1440 |
@@ -82,13 +82,9 @@ dotnet run --project tools/ModdingDoc -- --mods-census <copy-root>   # the raw c
 catalogue, and counts per folder. Version is the `VERSION` of the folder's first `.version` file (shallowest, then by name), `-` when the folder has none.
 `ModCompatibilityDocTests` checks that the table equals the census when `PERIAPSIS_MOD_CORPUS` names a copy (skipped otherwise) and that `Apply` is idempotent.
 
-The status, Open and Plans columns are hand-written in `sim/Docs/ModCompatibilityNotes.cs`; a folder with no note there makes the generator throw, so a newly installed mod has to be written up.
+The status, Notes (not built) and Plans columns are hand-written in `sim/Docs/ModCompatibilityNotes.cs`; a folder with no note there makes the generator throw, so a newly installed mod has to be written up.
 When a plan changes a mod's standing, change its note and regenerate in the same branch.
 
-## 5. Bugs that are open, by source
+## 5. Open bugs
 
-- `docs/plans/known-bugs.md` holds no mod entry (sound that is missing, and the unrun observation queue).
-- Plan 1472 (modded part visuals) was still open when this page was written: the visual bugs of modded part models (ReStock, ReStockPlus, Near Future Launch Vehicles, Near Future Aeronautics,
-  Mk2 Expansion) are listed against it in the table and are to be replaced by its outcome once it merges. Plan 1481 (Mk3b frame cost, by its branch name) is open too and changes no status here.
-- Closed by the plans the owner asked about: raw part names and engines filed with tanks (1471), pods that cost 41 to 59 ms a frame (1478), mirrored RCS nozzles that pushed the wrong way (1480), the
-  DMagic experiments (1476), hidden parts and the mod list (1449, 1452), the module queue (1464).
+This page lists no bugs. The open bugs of mods (modded part visuals and the rest) are in `docs/plans/known-bugs.md`; modules that are not built yet are queued in `docs/plans/backlog/mod-support-queue.md`.

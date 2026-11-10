@@ -19,8 +19,8 @@ public sealed class ReStockMod : IPeriapsisMod
     /// <inheritdoc />
     public IReadOnlyDictionary<string, ModNote> CompatibilityNotes { get; } = new Dictionary<string, ModNote>(StringComparer.OrdinalIgnoreCase)
     {
-        ["ReStock"] = new(ModStatus.WorksWithGaps, "Replacement models and textures of stock parts (patches, no parts of its own): visual bugs of modded part models are open under plan 1472. Its plugin modules are inert (see ReStockPlus).", "660, 1471, 1472"),
-        ["ReStockPlus"] = new(ModStatus.WorksWithGaps, "Cosmetic modules inert on 25 parts: depth mask, fairing materials, RCS glow, enhanced light, constraints. Visual bugs of modded part models are open under plan 1472.", "1471, 1472"),
+        ["ReStock"] = new(ModStatus.WorksWithGaps, "Replacement models and textures of stock parts (patches, no parts of its own)). Its plugin modules are inert (see ReStockPlus).", "660, 1471, 1472"),
+        ["ReStockPlus"] = new(ModStatus.WorksWithGaps, "Cosmetic modules inert on 25 parts: depth mask, fairing materials, RCS glow, enhanced light, constraints.", "1471, 1472"),
     };
 
     /// <inheritdoc />

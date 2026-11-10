@@ -40,7 +40,7 @@ public interface IPeriapsisMod
 public sealed record ModuleDocNote(string Pack, string Behaviour, string Keys);
 
 /// <summary>Plan 1532: the hand-written columns of one mod's row in <c>docs/43-mod-compatibility.md</c> (moved from the sim's doc generator so a mod project can hold its own).</summary>
-public sealed record ModNote(string Status, string Open, string Plans);
+public sealed record ModNote(string Status, string Notes, string Plans);
 
 /// <summary>Plan 1532: the status words of <see cref="ModNote.Status"/>.</summary>
 public static class ModStatus

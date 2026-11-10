@@ -5,7 +5,7 @@ using Periapsis.Data.Mods;
 namespace Periapsis.Sim.Docs;
 
 /// <summary>
-/// Plan 1477: status, open bugs and plans per mod folder (hand-written; the counts beside them are measured by <see cref="ModCompatibilityDoc.Census"/>). Plan 1532: the rows of a mod that has a support project
+/// Plan 1477: status, what is built and not built, and plans per mod folder (open bugs live in docs/plans/known-bugs.md, not here) (hand-written; the counts beside them are measured by <see cref="ModCompatibilityDoc.Census"/>). Plan 1532: the rows of a mod that has a support project
 /// (<see cref="IPeriapsisMod.CompatibilityNotes"/>) live in that project; this table holds the rest (mods with no support project of their own, which the core cannot name through a registry).
 /// </summary>
 public static class ModCompatibilityNotes
@@ -29,9 +29,9 @@ public static class ModCompatibilityNotes
         ["CommunityTechTree"] = new(Works, "Tech tree 63 nodes without it, 145 with it (82 added); no code gap found.", "1392"),
         ["ContractConfigurator"] = new(WorksWithGaps, "105 of 105 contracts of the copy ready and playable. Expression functions and methods with no body (tech tree, launch sites, agencies, vessel mass and size, orbit period, part engine numbers; the tables in 42 section 5.4 and 5.5) make a contract using them unavailable; the mod's other packs' own contract types (DMagic's) are not built.", "1405, 1441, 1442"),
         ["DynamicBatteryStorage"] = new(NotLoaded, "Code (a DLL) with a settings file and localisation; no part of the copy carries a module of it, so there is nothing to load.", "1387"),
-        ["FuelTanksPlus"] = new(WorksWithGaps, "3 parts carry `FSfuelSwitch` or `FStextureSwitch2` (fuel mix and texture switch inert); the other 45 work. Titles were raw names before plan 1471 (48 of 591), 0 after.", "1471"),
+        ["FuelTanksPlus"] = new(WorksWithGaps, "3 parts carry `FSfuelSwitch` or `FStextureSwitch2` (fuel mix and texture switch inert); the other 45 work.", "1471"),
         ["JSI"] = new(NotLoaded, "RasterPropMonitor: the IVA monitor props and the computer are not read, so the 2 external-camera parts load with `JSIExternalCameraSelector` inert. Used by other packs only for IVA, so left out by the dependency rule.", "1387"),
-        ["Mk2Expansion"] = new(WorksWithGaps, "2 parts with `ModuleSystemHeatFissionEngine` (the Mk2 fission engines) have no behaviour; RPM computer and `SCANRPMStorage` are IVA-only. Lift fans and turboprop list under Engine since plan 1471.", "1471, 1472"),
+        ["Mk2Expansion"] = new(WorksWithGaps, "2 parts with `ModuleSystemHeatFissionEngine` (the Mk2 fission engines) have no behaviour; RPM computer and `SCANRPMStorage` are IVA-only.", "1471, 1472"),
         ["SmokeScreen"] = new(NotLoaded, "Particle plugin (a DLL); the effect models' own emitters are drawn instead (plans 1389, 1444).", "1389, 1444"),
         ["XenonHallThrusters"] = new(Works, "Patches only: Near Future Propulsion's Hall thrusters switch to xenon; the Waterfall file is gated and not run.", "660, 1387"),
     };
