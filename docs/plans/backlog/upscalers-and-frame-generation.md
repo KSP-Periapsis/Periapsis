@@ -4,6 +4,8 @@
 without repeating the research. Decision then (owner): focus on Godot's built-in FSR 2.2 (the FSR 2.2 plan) and revisit
 the options below later.
 
+> **2026-11-10:** FSR 3 and FSR 4 are now planned in [`1601-fsr3-fsr4.md`](../1601-fsr3-fsr4.md) (AMD's SDK 2.4 added Vulkan on 2026-10-28). The rows below are the 2026-10-21 research; DLSS and the driver options stay here.
+
 ## Options seen
 
 | Option | What it is | Why not now |
