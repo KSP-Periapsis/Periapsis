@@ -126,6 +126,18 @@ public class DMagicScienceTests
         }
         """;
 
+    /// <summary>Plan 1613: a module's totalScienceLevel (the small recon scope sets 0.5) scales the result it files; absent or 1 leaves it whole.</summary>
+    [Fact]
+    public void A_total_science_level_becomes_the_result_scale_of_the_stock_experiment()
+    {
+        var half = ScienceExperimentModules.ReadPart(PartCatalogue.FromText(BoomText("totalScienceLevel = 0.5")).ByName["dm_boom"]);
+        Assert.Equal(0.5, Assert.Single(half).ResultScale, 9);
+        var whole = ScienceExperimentModules.ReadPart(PartCatalogue.FromText(BoomText("totalScienceLevel = 1")).ByName["dm_boom"]);
+        Assert.Equal(1.0, Assert.Single(whole).ResultScale, 9);
+        var absent = ScienceExperimentModules.ReadPart(PartCatalogue.FromText(BoomText("")).ByName["dm_boom"]);
+        Assert.Equal(1.0, Assert.Single(absent).ResultScale, 9);
+    }
+
     /// <summary>Plan 1548: the boom's config shows only the toggle event; the part still plays back (no A/B cubes needed), by the mod's published rule.</summary>
     [Fact]
     public void An_animate_module_that_shows_a_toggle_or_end_event_can_be_retracted_by_hand()

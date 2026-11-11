@@ -145,6 +145,6 @@ public sealed partial class DemoFreePlaySession
                 best = System.Math.Max(best, HammerScoreOf(other, otherBase));
             return best;
         }
-        return ScienceModuleRules.ChordWidths(m.Rule) is not null ? ChordScanOf(vesselIndex, m.Rule!).Share : 1.0;
+        return m.ResultScale * (ScienceModuleRules.ChordWidths(m.Rule) is not null ? ChordScanOf(vesselIndex, m.Rule!).Share : 1.0);
     }
 }

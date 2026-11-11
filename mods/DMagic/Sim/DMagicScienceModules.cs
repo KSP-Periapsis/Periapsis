@@ -115,6 +115,10 @@ public sealed class DMagicScienceModuleDefinition : ModuleBehaviourDefinition
         }
         if (_rule(module) is { } rule)
             experiment.Add(new ConfigPair(ScienceModuleRules.RuleKey, rule));
+        // Plan 1613: the module's totalScienceLevel (the mod's DMModuleScienceAnimate field, default 1) scales the data it files. [P] The mod's published code also caps the subject's
+        // cumulative science at level x cap; here only the scaling of each result is applied.
+        if (ModuleBehaviourRegistry.Number(module, "totalScienceLevel", 1.0) is var level && Math.Abs(level - 1.0) > 1e-9 && level >= 0.0)
+            experiment.Add(new ConfigPair(ScienceModuleRules.ResultScaleKey, level.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         experiment.SourceFile = module.SourceFile;
         list.Add(experiment);
         if (ModuleBehaviourRegistry.Text(module, "animationName") is { } clip)

@@ -63,7 +63,8 @@ public sealed record ScienceExperimentModule(
     bool RequiresInventoryPart = false,
     bool RequiresEvaSituation = false,
     string? Rule = null,
-    string? CustomFailMessage = null);
+    string? CustomFailMessage = null,
+    double ResultScale = 1.0);
 
 /// <summary>Reads <c>ModuleScienceExperiment</c> from part definitions and joins it to the experiment catalogue (plan 404).</summary>
 public static class ScienceExperimentModules
@@ -159,6 +160,7 @@ public static class ScienceExperimentModules
             Flag("requiresInventoryPart"),
             Flag("requiresEVASituation"),
             Str(ScienceModuleRules.RuleKey),
-            Str("customFailMessage"));
+            Str("customFailMessage"),
+            Num(ScienceModuleRules.ResultScaleKey) is { } scale && scale >= 0.0 ? scale : 1.0);
     }
 }

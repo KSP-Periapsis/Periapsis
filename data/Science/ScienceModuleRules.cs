@@ -16,6 +16,9 @@ public static partial class ScienceModuleRules
     /// <summary>The config key a stock equivalent writes (ours; no shipped config uses it).</summary>
     public const string RuleKey = "periapsisRule";
 
+    /// <summary>The config key (ours) a stock equivalent writes when the plugin module files only a share of the experiment's full result (plan 1613); absent means 1.</summary>
+    public const string ResultScaleKey = "periapsisResultScale";
+
     /// <summary>Rule prefix: <c>space-scale:5</c> multiplies the body's space threshold (the in space low / high boundary) by 5.</summary>
     public const string SpaceScalePrefix = "space-scale:";
 
