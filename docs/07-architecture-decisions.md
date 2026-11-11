@@ -373,6 +373,30 @@ project may reference `sim/` for a rule that needs `Vec3` and the model readers)
 types, the `SCAN_*`/`SCANsat_*` palette nodes, `B9PartSwitch`'s module names, which is a part-patching feature of the core); (3) provenance prose and doc comments that cite a mod's published source; (4) the compatibility rows of
 mod folders that have no support project (`sim/Docs/ModCompatibilityNotes`). A new mod's support goes under `mods/`; a mod name found in `sim/`, `data/` or `godot/` code outside those four is a bug.
 
+## ADR-020 — What a mod-compatibility layer may be written from
+
+**Status:** proposed (2026-11-11, plan 1609; owner's provenance decision of the same day)
+
+**Context.** Plan 1609 measured whether mods' own compiled DLLs could be loaded through a stand-in for the original game's published
+modding API and the engine API the mods were compiled against. Whatever is decided about building such a layer, any code that matches
+names a compiled mod binds to needs a rule for where those names and their behaviour may come from, consistent with the clean-room rule
+that this repo holds no decompiled or reverse-engineered source.
+
+**Decision (proposed).**
+- **Allowed sources:** (1) the third-party mod DLLs themselves, read as metadata only (the assembly, type and member *references* a mod
+  makes, through `System.Reflection.Metadata`), never decompiled into prose or code; (2) the mods' published open-source code under its
+  licence; (3) the officially published modder API documentation (the Doxygen reference, cited by URL, an archived copy where the site is
+  gone); (4) observations of the running original game, recorded as observations are.
+- **Never:** the original game's or the engine vendor's own assemblies, opened, loaded, reflected over or listed in any way; anything
+  derived from decompiled source.
+- **Names a compiled mod binds to are loader literals** (as `.mbm` magic and shader names are): assembly, namespace, type and member
+  names, written as code identifiers only where the binding requires it, and justified by "a mod DLL refers to it" (the census in
+  `docs/analysis-tools/modrefcensus` is the evidence). Project-authored prose still uses the substitutes of `docs/06-terminology.md`.
+
+**Consequences.** Plan 1609 measured 3,075 game-API and 1,181 engine names across 25 mod DLLs with no short head (zero DLLs covered by the
+200 most used game names) and recommended against building the layer now; this ADR stays proposed until a layer, or a narrow shim, is
+actually started. Per-mod support under `mods/` (ADR-019) is unaffected.
+
 ---
 
 ## Open
