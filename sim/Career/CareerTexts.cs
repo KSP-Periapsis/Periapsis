@@ -105,6 +105,9 @@ public sealed class CareerTexts
     /// <summary>The text of a dictionary key, or the key when there is none.</summary>
     public string Get(string key)
     {
+        // Plan 1618: an option of our own (no counterpart in the install) carries one of our own keys.
+        if (key.StartsWith("#PERI_", StringComparison.Ordinal))
+            return Periapsis.Data.Localization.OwnText.Get(key);
         if (_dictionary is { } dictionary && dictionary.KeyExists(Language, key))
         {
             var text = dictionary.Resolve(Language, key);

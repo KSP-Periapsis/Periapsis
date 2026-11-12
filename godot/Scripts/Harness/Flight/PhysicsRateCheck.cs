@@ -70,6 +70,10 @@ public sealed class PhysicsRateCheck
         _log = log;
     }
 
+    private static readonly double StageEverySeconds = double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_LAUNCH_STAGE_EVERY"),
+        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var every) ? every : 0.0;
+    private int _extraStages;
+
     /// <summary>Plan 1574: run once at the first tick (the <c>star-node</c> script puts the craft on the star's orbit with a transfer node and opens the map).</summary>
     public Action? Setup { get; set; }
 
@@ -180,6 +184,12 @@ public sealed class PhysicsRateCheck
                 {
                     keys.Stage = true;
                     _stageSent = true;
+                }
+                else if (StageEverySeconds > 0 && _started && _elapsed >= StageEverySeconds * (_extraStages + 1))
+                {
+                    // Plan 1618: PERIAPSIS_LAUNCH_STAGE_EVERY presses stage again every that many seconds (a many-stage craft's climb, as the launch scenario does).
+                    keys.Stage = true;
+                    _extraStages++;
                 }
                 break;
         }

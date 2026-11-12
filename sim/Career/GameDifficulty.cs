@@ -73,6 +73,13 @@ public sealed class GameDifficulty
     public double ReentryHeatScale { get; set; } = 1.0;
 
     /// <summary>
+    /// Plan 1618: multiplier on the strength of the joints between parts (aerodynamic, thrust and inertial loads break a joint over its limit); 0 turns the check off.
+    /// On at 1 by default in every mode (owner decision 4, 2026-11-11), stored per game.
+    /// </summary>
+    [JsonProperty("structuralStrength")]
+    public double StructuralStrength { get; set; } = 1.0;
+
+    /// <summary>
     /// Multiplier on the ore abundance a drill or scanner finds (the shipped <c>ResourceAbundance</c>, 1 in 63 of 63 saves; plan 684). Its effect is not measurable from data, so it multiplies the field [H].
     /// Stored with the game; no option row (the original's label is not in the dictionary's new-game page).
     /// </summary>

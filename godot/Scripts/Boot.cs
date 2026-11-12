@@ -151,6 +151,11 @@ public partial class Boot : Node3D
     private EffectsCheck? _effectsCheck;
     private MirrorParityCheck? _mirrorCheck;
     private TurnCheck? _turnCheck;
+    private AeroStressCheck? _aeroStressCheck;
+
+    /// <summary>Plan 1618: the id of the structural load overlay, and whether it is on.</summary>
+    public const string StressOverlayId = "stress";
+    private bool _stressOverlayOn;
     private WreckCheck? _wreckCheck;
     private CrashCheck? _crashCheck; // plan 729
     private RoverTerrainCheck? _roverTerrainCheck;
@@ -526,7 +531,7 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
             && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.HudLayoutScenario && harnessScenario != Harness.AscentScenario
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
-            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !WreckCheck.IsScenario(harnessScenario) && !CrashCheck.IsScenario(harnessScenario) &&!RoverTerrainCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !ScienceCheck.IsScenario(harnessScenario) && !KalCheck.IsScenario(harnessScenario) &&!VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !FuelFlowCheck.IsScenario(harnessScenario) && !TransferCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !MapPlumeCheck.IsScenario(harnessScenario) && Periapsis.Sim.Presentation.Mods.ModHeads.FindScenario(harnessScenario) is null &&!Iva.IvaCheck.IsScenario(harnessScenario) && !SoundCheck.IsScenario(harnessScenario) && !PrecisionCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
+            && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !AeroStressCheck.IsScenario(harnessScenario) && !WreckCheck.IsScenario(harnessScenario) && !CrashCheck.IsScenario(harnessScenario) &&!RoverTerrainCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !ScienceCheck.IsScenario(harnessScenario) && !KalCheck.IsScenario(harnessScenario) &&!VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !FuelFlowCheck.IsScenario(harnessScenario) && !TransferCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !MapPlumeCheck.IsScenario(harnessScenario) && Periapsis.Sim.Presentation.Mods.ModHeads.FindScenario(harnessScenario) is null &&!Iva.IvaCheck.IsScenario(harnessScenario) && !SoundCheck.IsScenario(harnessScenario) && !PrecisionCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
         {
             GD.PushError($"-harness must be selftest, grasscolour, quicksave, tick-smooth, pad-idle, launch, asymmetric, terrain, bodylook, surface-objects, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, kal, partwindow,messages, hud-layout, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, wreck, crash, eva, docking, vessels, report, forces, surfaces, gimbal-sense, fuel-flow, glow, map-plume, sound, precision, asymmetric-physics, shadows, grass, gearlights, facility-animation, iva or atmosphere, got '{harness}'.");
             GetTree().Quit(2);
@@ -1011,6 +1016,20 @@ public partial class Boot : Node3D
         // Plan 689: the rail's Overlays tool lists what the map registered.
         if (_hud.Overlays is { } overlaysPanel)
             overlaysPanel.Source = _map.Overlays;
+        // Plan 1618: the structural load overlay of the flight view (parts tinted by their joint's load) with the q and g readout as its detail line.
+        _map.Overlays.Register(new Ui.OverlayEntry
+        {
+            Id = StressOverlayId,
+            Group = Periapsis.Data.Localization.OwnText.Get("#PERI_ovl_group_flight"),
+            Label = Periapsis.Data.Localization.OwnText.Get("#PERI_ovl_stress"),
+            Available = () => _map is not { Active: true } && flightSession.StructuralStrength > 0,
+            IsOn = () => _stressOverlayOn,
+            Toggle = () => _stressOverlayOn = !_stressOverlayOn,
+            Detail = () => Periapsis.Data.Localization.OwnText.Get("#PERI_ovl_stress_detail",
+                flightSession.DynamicPressureKPa.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture),
+                flightSession.FeltG.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture),
+                (flightSession.StressWorstRatio * 100.0).ToString("0", System.Globalization.CultureInfo.InvariantCulture)),
+        });
         if (Settings is { } mapSettings)
         {
             _map.NetworkMode = mapSettings.NetworkOverlayMode;
@@ -1110,6 +1129,16 @@ public partial class Boot : Node3D
                 Log("[Periapsis.Godot] star-warp: warp in force " + _input.Warp.ToString(CultureInfo.InvariantCulture));
                 if (openMap && _map is { Active: false })
                     _map.Toggle();
+            };
+        }
+        if (_rateCheck is not null && (ReadArg(args, "-rate-script") ?? "launch") == "launch"
+            && double.TryParse(ReadArg(args, "-rate-warp"), NumberStyles.Float, CultureInfo.InvariantCulture, out var launchWarp))
+        {
+            // Plan 1618: the launch script under physics warp (the stress pass's warp budget case).
+            _rateCheck.Setup = () =>
+            {
+                _input.RequestWarp(launchWarp);
+                Log("[Periapsis.Godot] launch: warp in force " + _input.Warp.ToString(CultureInfo.InvariantCulture));
             };
         }
         if (Request?.StartMessage is { } startMessage)
@@ -1249,6 +1278,8 @@ public partial class Boot : Node3D
             _vesselsCheck = new VesselsCheck(harnessScenario!, this, System.IO.Path.IsPathRooted(craft) ? craft : System.IO.Path.Combine(roots.InstallRoot, craft),() => _harness!.FinishNow(), SaveShot, outDir, Log);
         if (TurnCheck.IsScenario(harnessScenario))
             _turnCheck = new TurnCheck(_session, _vessel, _input, SaveShot, outDir);
+        if (AeroStressCheck.IsScenario(harnessScenario))
+            _aeroStressCheck = new AeroStressCheck(_session, SaveShot, outDir);
         if (WreckCheck.IsScenario(harnessScenario))
             _wreckCheck = new WreckCheck(_session, _input, () => _report is not null, CloseFlightReport);
         if (CrashCheck.IsScenario(harnessScenario))
@@ -2196,6 +2227,7 @@ public partial class Boot : Node3D
             _effectsCheck?.DriveBeforeStep(_harness.SimSeconds);
             _mirrorCheck?.DriveBeforeStep(_harness.SimSeconds);
             _turnCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _aeroStressCheck?.DriveBeforeStep(_harness.SimSeconds);
             _wreckCheck?.DriveBeforeStep(_harness.SimSeconds);
             _crashCheck?.DriveBeforeStep(_harness.SimSeconds);
             _roverTerrainCheck?.DriveBeforeStep(_harness.SimSeconds);
@@ -2261,6 +2293,7 @@ public partial class Boot : Node3D
             _effectsCheck?.Sample(frame, _harness.SimSeconds);
             _mirrorCheck?.Sample(frame, _harness.SimSeconds);
             _turnCheck?.Sample(_harness.SimSeconds);
+            _aeroStressCheck?.Sample(_harness.SimSeconds);
             _wreckCheck?.Sample(_harness.SimSeconds);
             _crashCheck?.Sample(_harness.SimSeconds);
             _roverTerrainCheck?.Sample(_harness.SimSeconds);
@@ -2581,9 +2614,9 @@ public partial class Boot : Node3D
         _harnessReported = true;
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
-            _terrainCheck?.Report(), _siteCheck?.Report() ?? _surfaceObjectsCheck?.Report() ?? _bodyLookCheck?.Report() ?? _terrainLodCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _wreckCheck?.Report() ?? _crashCheck?.Report() ?? _roverTerrainCheck?.Report() ?? _evaCheck?.Report() ?? _vesselsCheck?.Report() ?? _surfaceCheck?.Report() ?? _ivaCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _precisionCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
+            _terrainCheck?.Report(), _siteCheck?.Report() ?? _surfaceObjectsCheck?.Report() ?? _bodyLookCheck?.Report() ?? _terrainLodCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _aeroStressCheck?.Report() ?? _wreckCheck?.Report() ?? _crashCheck?.Report() ?? _roverTerrainCheck?.Report() ?? _evaCheck?.Report() ?? _vesselsCheck?.Report() ?? _surfaceCheck?.Report() ?? _ivaCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _precisionCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
                 ?? _soundCheck?.Report() ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _hudLayoutCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report() ?? _fuelFlowCheck?.Report() ?? _transferCheck?.Report() ?? _glowCheck?.Report() ?? _mapPlumeCheck?.Report() ?? _modHeadCheck?.Report() ?? _scienceCheck?.Report() ?? _kalCheck?.Report());
-        if (_terrainCheck is { Failed: true } || _bodyLookCheck is { Failed: true } || _terrainLodCheck is { Failed: true } || _surfaceObjectsCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _wreckCheck is { Failed: true } || _crashCheck is { Failed: true } || _roverTerrainCheck is { Failed: true } || _evaCheck is { Failed: true } || _vesselsCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _ivaCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _precisionCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
+        if (_terrainCheck is { Failed: true } || _bodyLookCheck is { Failed: true } || _terrainLodCheck is { Failed: true } || _surfaceObjectsCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _aeroStressCheck is { Failed: true } || _wreckCheck is { Failed: true } || _crashCheck is { Failed: true } || _roverTerrainCheck is { Failed: true } || _evaCheck is { Failed: true } || _vesselsCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _ivaCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _precisionCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _fuelFlowCheck is { Failed: true } || _mapPlumeCheck is { Failed: true } || _transferCheck is { Failed: true } || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
             || _soundCheck is { Failed: true } || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _hudLayoutCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true } || _scienceCheck is { Failed: true } || _kalCheck is { Failed: true })
             _harnessFailed = true;
@@ -2631,6 +2664,20 @@ public partial class Boot : Node3D
             var readouts = _vessel?.ForcedHeatRatio is { } forced ? ForcedThermalReadouts(forced) : _session.ThermalReadouts;
             var (level, text) = HeatWarning.Describe(readouts, _session.IsCrashed);
             _hud.Heat?.Set(level, text, readouts.Count > 0 ? readouts[0].Ratio : 0.0);
+        });
+        GuardHud("hud.stress", () =>
+        {
+            // Plan 1618: the structural load line, the overlay's tint and the drawn bend of a joint near its limit.
+            var ratio = _session.StressWorstRatio;
+            var title = ratio >= StructuralWarning.ShowRatio ? _session.StressWorstPartTitle : null;
+            var (level, text) = StructuralWarning.Describe(ratio, title, _session.IsCrashed);
+            _hud.Stress?.Set(level, text, ratio);
+            _session.StressRatiosWanted = _stressOverlayOn;
+            if (_vessel is { } stressVessel)
+            {
+                stressVessel.StressRatios = _stressOverlayOn ? _session.StressPartRatios : null;
+                stressVessel.StressBends = _session.StressBends;
+            }
         });
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.messages-heat-readouts", ref lap);
         GuardHud("hud.tick", () => _hud.Tick(deltaSeconds));

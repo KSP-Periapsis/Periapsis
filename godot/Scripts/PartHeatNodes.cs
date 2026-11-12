@@ -87,7 +87,7 @@ public sealed class PartHeatNodes
         {
             TransferMark.From => _fromMaterial ??= Ui.UiKit.PartTintMaterial(Ui.UiTheme.TransferFromTint),
             TransferMark.To => _toMaterial ??= Ui.UiKit.PartTintMaterial(Ui.UiTheme.TransferToTint),
-            _ => _highlighted ? _highlight : null,
+            _ => _highlighted ? _highlight : _stressBucket >= 0 ? StressMaterial(_stressBucket) : null,
         };
         if (_overlay is not null)
             _overlay.NextPass = shown;
@@ -105,6 +105,33 @@ public sealed class PartHeatNodes
         if (_mark == mark)
             return;
         _mark = mark;
+        _dirty = true;
+    }
+
+    // Plan 1618: the stress overlay's tint, in StressBuckets steps from green (no load) to red (at the limit), shared by every part.
+    private const int StressBuckets = 10;
+    private static readonly StandardMaterial3D?[] StressMaterials = new StandardMaterial3D?[StressBuckets + 1];
+    private int _stressBucket = -1;
+
+    /// <summary>True while the part carries a stress overlay tint.</summary>
+    public bool StressShown => _stressBucket >= 0;
+
+    private static StandardMaterial3D StressMaterial(int bucket)
+    {
+        if (StressMaterials[bucket] is { } made)
+            return made;
+        var t = bucket / (float)StressBuckets;
+        var colour = new Color(Mathf.Min(1f, 2f * t), Mathf.Min(1f, 2f * (1f - t)), 0.1f, 0.45f);
+        return StressMaterials[bucket] = Ui.UiKit.PartTintMaterial(colour);
+    }
+
+    /// <summary>Plan 1618: tints the part by its joint's load over its limit (null: no stress tint); writes nothing when the step is unchanged, takes effect at the next <see cref="Apply"/>.</summary>
+    public void SetStress(double? ratio)
+    {
+        var bucket = ratio is { } r ? (int)System.Math.Round(System.Math.Clamp(r, 0.0, 1.0) * StressBuckets) : -1;
+        if (bucket == _stressBucket)
+            return;
+        _stressBucket = bucket;
         _dirty = true;
     }
 

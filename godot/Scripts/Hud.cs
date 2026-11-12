@@ -140,6 +140,9 @@ public partial class Hud : CanvasLayer
     /// <summary>The overheat indicator (plan 268); null until the node is in the tree.</summary>
     public HeatIndicatorView? Heat { get; private set; }
 
+    /// <summary>Plan 1618: the structural load line (the same pill as the heat line, under it); null until the node is in the tree.</summary>
+    public HeatIndicatorView? Stress { get; private set; }
+
     /// <summary>Plan 429: the signal indicator (bars and a line of text; hidden while the network is off); null until the node is in the tree.</summary>
     public SignalIndicator? Signal { get; private set; }
 
@@ -392,6 +395,8 @@ public partial class Hud : CanvasLayer
         root.AddChild(Rail);
         Heat = new HeatIndicatorView();
         root.AddChild(Heat);
+        Stress = new HeatIndicatorView();
+        root.AddChild(Stress);
         // Plan 427: the career bar (funds, science, reputation, the converting marker), the one the space centre and the editor have.
         Career = new CareerBar();
         root.AddChild(Career);
@@ -452,6 +457,7 @@ public partial class Hud : CanvasLayer
         if (ContractTracker is not null)
             ContractTracker.Resized += Place;
         Heat.Resized += Place;
+        Stress.Resized += Place;
         Manoeuvre.Resized += Place;
         CallDeferred(nameof(Place));
     }
@@ -687,6 +693,8 @@ public partial class Hud : CanvasLayer
         if (Readouts is not null && heatLeft < Readouts.StatusPanel.Position.X + Readouts.StatusPanel.Size.X + gap)
             heatTop = Mathf.Max(heatTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);
         Heat.Position = new Vector2(Mathf.Max(margin, heatLeft), heatTop);
+        if (Stress is not null)
+            Stress.Position = new Vector2(Heat.Position.X, heatTop + (Heat.PillSize.Y > 0 ? Heat.PillSize.Y + gap : 0f));
         // Plans 268 and 427: the messages at the top centre under the career bar (or the top edge without one): the strip between the altitude box and the data panel is as wide as a toast, and nothing
         // else lives there, so a toast of three lines (a launch charge, a strategy's price) no longer lands on the altitude box as it did at the top left. (Plan 477: the flight's corners all hold panels
         // - status, altitude, signal and manoeuvre at the left, the data panel and the rail at the right, the stage stack below - so the flight keeps the top strip; the space centre and the tracking

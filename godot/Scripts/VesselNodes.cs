@@ -807,6 +807,12 @@ public sealed class VesselNodes
     /// <summary>Harness: when set, every part shows the tint of this temperature ratio instead of the session's.</summary>
     public double? ForcedHeatRatio { get; set; }
 
+    /// <summary>Plan 1618: the parts drawn bent by a joint near its limit (<see cref="DemoFreePlaySession.StressBends"/>), or null.</summary>
+    public IReadOnlyDictionary<string, (Periapsis.Sim.Math.Quat Rotation, Periapsis.Sim.Math.Vec3 Offset)>? StressBends { get; set; }
+
+    /// <summary>Plan 1618: the stress overlay's per-part load ratios (green to red), or null while the overlay is off.</summary>
+    public IReadOnlyDictionary<string, double>? StressRatios { get; set; }
+
     /// <summary>Harness: when set, the canopies trail along this airflow (Godot world) at <see cref="AirspeedOverride"/> instead of the snapshot's.</summary>
     public Vector3? AirflowOverride { get; set; }
 
@@ -1113,8 +1119,16 @@ public sealed class VesselNodes
                 _partNodes[i].Transform = Transform3D.Identity;
                 continue;
             }
-            var q = part.VesselBodyLocalRotation * CraftAssembly.AssemblyToBodyBasis;
-            var partTransform = GodotFrames.VesselPartTransform(part.VesselBodyLocalPosition, q);
+            var bodyPosition = part.VesselBodyLocalPosition;
+            var bodyRotation = part.VesselBodyLocalRotation;
+            // Plan 1618: a joint near its limit is drawn bent (the sim stays rigid); nothing to look up while no joint is.
+            if (StressBends is { Count: > 0 } bends && part.PartInstanceId is { } bentId && bends.TryGetValue(bentId, out var bend))
+            {
+                bodyPosition = bend.Rotation.Rotate(bodyPosition) + bend.Offset;
+                bodyRotation = bend.Rotation * bodyRotation;
+            }
+            var q = bodyRotation * CraftAssembly.AssemblyToBodyBasis;
+            var partTransform = GodotFrames.VesselPartTransform(bodyPosition, q);
             if (part.MirrorAxis >= 0)
                 partTransform = GodotFrames.FlippedPartTransform(partTransform, part.MirrorAxis);
             if (i >= _lastPartTransforms.Count)
@@ -1350,6 +1364,11 @@ public sealed class VesselNodes
                 heat.SetMark(part.PartInstanceId is { } markId && marks.TryGetValue(markId, out var mark) ? mark : PartHeatNodes.TransferMark.None);
             else if (heat.Mark != PartHeatNodes.TransferMark.None)
                 heat.SetMark(PartHeatNodes.TransferMark.None);
+            // Plan 1618: the stress overlay tints each part by its joint's load.
+            if (StressRatios is { } stress)
+                heat.SetStress(part.PartInstanceId is { } stressId && stress.TryGetValue(stressId, out var s) ? s : 0.0);
+            else if (heat.StressShown)
+                heat.SetStress(null);
             heat.Apply(ratio);
             // Plan 448: the shield's char follows the ablator left (full when no figure is known).
             if (heat.Char is { } charNodes)

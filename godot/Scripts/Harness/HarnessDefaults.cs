@@ -67,6 +67,7 @@ public static class HarnessDefaults
         ["grapple"] = new(StationCore, "orbit"), // plan 606: the scenario writes its own craft (a probe with a grabbing unit); this is only the start craft
         // The spaceplane.
         ["surfaces"] = new(Aeris, "runway"),
+        ["aero-stress"] = new(Aeris, "orbit"), // plan 1618: the scenario holds it in low, fast air itself
         ["wheels"] = new(Aeris, "runway"),
         ["gearlights"] = new(Aeris, "runway"),
         ["mirror-parity"] = new(Aeris, "runway"),

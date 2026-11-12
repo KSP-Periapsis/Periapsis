@@ -159,6 +159,8 @@ public static class DifficultyOptions
 
         // Game systems (the dictionary's "Game Systems"): heating takes effect now; the building impact multiplier is the advanced option that carries "limited crash damage".
         Multiplier("reentryHeatScale", "#autoLOC_189833", DifficultyGroup.Systems, DifficultyEffect.Active, d => d.ReentryHeatScale, (d, v) => d.ReentryHeatScale = v, 0, 200, 5),
+        // Plan 1618: joint strength against aerodynamic, thrust and inertial loads (0 % = parts never break off under load).
+        Multiplier("structuralStrength", "#PERI_diff_structural", DifficultyGroup.Systems, DifficultyEffect.Active, d => d.StructuralStrength, (d, v) => d.StructuralStrength = v, 0, 400, 25),
         // Plan 668: g blackout. The labels are the dictionary's "Kerbal G-Force Limits" and "Kerbal G-Force Tolerance" ("Multiplier to how much G-force Kerbals tolerate before going unconscious").
         Toggle("gKerbalLimits", "#autoLOC_140953", DifficultyGroup.Systems, DifficultyEffect.Active, d => d.GKerbalLimits, (d, v) => d.GKerbalLimits = v),
         Multiplier("kerbalGToleranceMultiplier", "#autoLOC_140956", DifficultyGroup.Systems, DifficultyEffect.Active, d => d.KerbalGToleranceMultiplier, (d, v) => d.KerbalGToleranceMultiplier = v, 10, 500, 5),

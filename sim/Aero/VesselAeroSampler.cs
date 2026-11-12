@@ -461,15 +461,20 @@ public static class VesselAeroSampler
         Vec3 angularVelocityBody = default)
     {
         using var scope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("aero.sample");
+        // Plan 1618: the per-part forces the structural stress pass reads, when the session asked for them on this thread (written in place, no allocation;
+        // the vessel's sums below are unchanged by it).
+        var partSink = AeroPartForces.Ambient;
+        if (partSink is not null && !partSink.Prepare(comRelativeParts.Count))
+            partSink = null;
         // Plan 391: a big craft's parts are sampled in fixed chunks, in parallel, and the chunk sums are added in chunk order. The chunk edges depend only on the part
         // count (never on the threads or the machine), so the result is the same everywhere; it differs from one sequential sum only in the last bits of the additions, and a
         // craft under ParallelPartThreshold parts (every stock craft but the very largest) takes the sequential path and is bit for bit what it was. The breakdown sink is
         // filled in part order as a side effect, so a call with one stays sequential.
         var core = comRelativeParts.Count >= ParallelPartThreshold && breakdown is null && dragOcclusion?.BreakdownSink is null
             ? SampleParallel(orientation, velocityRelativeToAtmosphere, mach, density, comRelativeParts, dragCubesByPartName, physics, dragCubeLabel,
-                liftingSurfacesByPartName, dragOcclusion, bodyLift, angularVelocityBody)
+                liftingSurfacesByPartName, dragOcclusion, bodyLift, angularVelocityBody, partSink)
             : SampleCore(orientation, velocityRelativeToAtmosphere, mach, density, comRelativeParts, dragCubesByPartName, physics, dragCubeLabel,
-                liftingSurfacesByPartName, dragOcclusion, bodyLift, breakdown, angularVelocityBody);
+                liftingSurfacesByPartName, dragOcclusion, bodyLift, breakdown, angularVelocityBody, partSink);
         // plan 458: the blades of the vessel's rotors were left out of the sample above; they are sampled here, as one set, and they still work with no airspeed.
         if (dragOcclusion?.Rotors is not { } rotors || physics is null)
             return core;
@@ -490,7 +495,7 @@ public static class VesselAeroSampler
     private static VesselAeroResult SampleParallel(
         Quat orientation, Vec3 velocityRelativeToAtmosphere, double mach, double density,
         IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName, PhysicsConfig physics, string dragCubeLabel,
-        IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName, VesselDragOcclusion? dragOcclusion, bool? bodyLift, Vec3 angularVelocityBody)
+        IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName, VesselDragOcclusion? dragOcclusion, bool? bodyLift, Vec3 angularVelocityBody, AeroPartForces? partSink)
     {
         // The same checks and early exits as the sequential path, so an invalid call fails the same way.
         Guard.ThrowIfNull(dragCubesByPartName);
@@ -510,7 +515,7 @@ public static class VesselAeroSampler
             var start = chunk * ParallelChunkParts;
             var slice = new PartSlice(parts, start, System.Math.Min(ParallelChunkParts, parts.Count - start));
             results[chunk] = SampleCore(orientation, velocityRelativeToAtmosphere, mach, density, slice, dragCubesByPartName, physics, dragCubeLabel,
-                liftingSurfacesByPartName, dragOcclusion, bodyLift, null, angularVelocityBody);
+                liftingSurfacesByPartName, dragOcclusion, bodyLift, null, angularVelocityBody, partSink, start);
         });
 
         var net = Vec3.Zero;
@@ -570,7 +575,9 @@ public static class VesselAeroSampler
         VesselDragOcclusion? dragOcclusion = null,
         bool? bodyLift = null,
         VesselAeroBreakdown? breakdown = null,
-        Vec3 angularVelocityBody = default)
+        Vec3 angularVelocityBody = default,
+        AeroPartForces? partSink = null,
+        int partBase = 0)
     {
         Guard.ThrowIfNull(comRelativeParts);
         Guard.ThrowIfNull(dragCubesByPartName);
@@ -600,6 +607,9 @@ public static class VesselAeroSampler
         for (var partIndex = 0; partIndex < comRelativeParts.Count; partIndex++)
         {
             var part = comRelativeParts[partIndex];
+            // Plan 1618: the part's own share is what the vessel's sums gain over this iteration.
+            var partForceBefore = netForce;
+            var partTorqueBefore = netTorque;
             // Inside a closed payload fairing (plan 131): no drag, lift or body lift.
             if (dragOcclusion?.ShieldedParts?.Contains(part.PartInstanceId) == true)
                 continue;
@@ -829,6 +839,8 @@ public static class VesselAeroSampler
                     part.PartInstanceId, part.PartName, bkCubeForce.Magnitude, bkCubeForce, bkDragArea,
                     bkFace, bkFaceArea, bkFaceRaw, bkShare, bkProjected, bkLift, bkInduced, bkBodyLift,
                     bkSurfaceForce, bkCubeTorque, bkSurfaceTorque));
+
+            partSink?.Set(partBase + partIndex, netForce - partForceBefore, netTorque - partTorqueBefore);
 
             // If neither drag cube nor lifting surface resolved, skip this part.
             if (!hadDragCube && (liftingSurfacesByPartName is null

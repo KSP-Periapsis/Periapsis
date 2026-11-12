@@ -5937,10 +5937,12 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             // lending the live engine their gimbal torque.
             var liveThrustNewtons = ThrustForceNewtons;
             HashSet<string>? liveEngineIds = null;
+            _stressLiveGroups = null;
             if (thrusterGroups is not null)
             {
                 var liveGroups = ActiveEngines.LiveGroups(thrusterGroups, inventory);
                 liveThrustNewtons = liveGroups.Sum(g => g.Thruster.ThrustForceNewtons);
+                _stressLiveGroups = liveGroups;
                 liveEngineIds = new HashSet<string>(
                     liveGroups.SelectMany(g => g.EnginePartIndices).Select(i => assemblyParts[i].PartInstanceId),
                     StringComparer.Ordinal);
@@ -5972,6 +5974,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             // the one 027 Block 3a caught.
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.gimbal-build", ref lap);
             var aeroBodyParts = ToBodyFrameAboutCom(assemblyParts, centreOfMass);
+            _stressBodyParts = aeroBodyParts;
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.body-frame-parts", ref lap);
 
             // Drag occlusion and per-part cube labels (plan 048). Rebuilt only when the vessel's part
@@ -6031,6 +6034,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
             // aeroProfile must be null here: the flat ballistic profile and the per-part
             // VesselAeroSampler path are mutually exclusive (PoweredPhysics's double-counting note).
+            // Plan 1618: the per-part aerodynamic forces of this advance are kept for the stress pass.
+            StressBeforeAdvance();
+            try
+            {
             (_flight, inventory) = _flight.AdvancePowered(
                 deltaTime,
                 PhysicsMaxStep,
@@ -6065,6 +6072,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 thrusterGroups: thrusterGroups,
                 controlFrame: ControlFrame,
                 controlSurfaces: _controlSurfaces);
+            }
+            finally
+            {
+                StressAfterAdvance();
+            }
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.advance-powered", ref lap);
             // Plan 078, decision 4: a held craft burns nothing. The engines still run; their thrust moves nothing.
             if (IsClampHeld)
@@ -6105,6 +6117,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         // Plan 091: the thrust the step applied (scaled), from the acceleration it integrated at the start mass.
         AppliedThrustNewtons = (_flight?.LastThrustAccelerationWorldFrame.Magnitude ?? 0) * stepStartMassKg;
+        // Plan 1618: the tick's forces are final; the stress pass runs on a worker beside the rest of the tick and is joined at its end.
+        StartStressPass(assemblyParts, phys, body, atmosphere, deltaTime);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.stress-start", ref lap);
 
         // Plan 046: record which engines really burned this step (live groups only).
         var burning = new HashSet<string>(StringComparer.Ordinal);
@@ -6165,6 +6180,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.thermal", ref lap);
         if (_lastOverheat is { } overheat && overheat.Time == UniversalTime)
             CommitFlightToWorld();
+        JoinStressPass();
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.stress-join", ref lap);
     }
 
     /// <summary>
