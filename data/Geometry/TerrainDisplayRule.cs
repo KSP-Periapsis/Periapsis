@@ -14,8 +14,12 @@ public static class TerrainDisplayRule
     /// </summary>
     public const double DefaultDistanceMultiplier = 1.17;
 
-    /// <summary>Bodies drawn with a sea-level water surface over their terrain: the home body only.</summary>
-    public static readonly IReadOnlyCollection<int> OceanBodyIds = new[] { 5 };
+    /// <summary>
+    /// Bodies with a sea: water at the datum over their terrain, drawn by the heads and acted on by the sim (contact floored at the datum, buoyancy). The home body, the
+    /// veiled world and the ocean moon: the three bodies whose scene carries a "&lt;Body&gt;Ocean" root (<c>ProceduralTerrainReader</c>). Plan 1623: this was the home body
+    /// only while the sim floored every mapped body at the datum, so a craft on the veiled world's sea floated over a drawn sea floor up to 1.5 km down (issue 8).
+    /// </summary>
+    public static readonly IReadOnlyCollection<int> OceanBodyIds = new[] { 5, 3, 12 };
 
     /// <summary>
     /// True when the camera is close enough for terrain. Both distances must be in the same unit; the focus condition

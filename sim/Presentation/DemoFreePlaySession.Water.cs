@@ -67,7 +67,8 @@ public sealed partial class DemoFreePlaySession
     private static bool IsDeepWaterBelow(BodyRecord body, BodyElevationSampler sampler, Vec3 bodyFixed, double seaRadius)
     {
         var (lat, lon, _) = BodyFixedFrame.ToElevationSpherical(bodyFixed);
-        return SurfaceQuery.DrawnGroundRadius(body, sampler, lat, lon) <= seaRadius - DeepWaterMetres;
+        // Plan 1623: only a body with a sea has water.
+        return sampler.FloorsContactAtDatum(body.Id) && SurfaceQuery.DrawnGroundRadius(body, sampler, lat, lon) <= seaRadius - DeepWaterMetres;
     }
 
     /// <summary>Plan 411: the controlled person is floating in the sea (set by the person's step).</summary>
@@ -101,7 +102,7 @@ public sealed partial class DemoFreePlaySession
             return false;
 
         var (lat, lon) = ElevationLatLon(phys, body);
-        if (SurfaceQuery.DrawnGroundRadius(body, ElevationSampler, lat, lon) > R - DeepWaterMetres)
+        if (!ElevationSampler.FloorsContactAtDatum(body.Id) || SurfaceQuery.DrawnGroundRadius(body, ElevationSampler, lat, lon) > R - DeepWaterMetres)
         {
             _inWater = false;
             _waterSubmergedVolume = 0;

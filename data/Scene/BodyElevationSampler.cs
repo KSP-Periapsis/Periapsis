@@ -138,11 +138,12 @@ public sealed class BodyElevationSampler
         _procedural.TryGetValue(bodyId, out var t) && !BodyMapNames.ContainsKey(bodyId) ? Math.Max(0.0, _shapers.TryGetValue(bodyId, out var sh) ? Math.Max(t.MaximumPossibleMetres(), sh.MaxMetres) : t.MaximumPossibleMetres()) : 0.0;
 
     /// <summary>
-    /// True when the body's datum sphere is a surface craft meet before the ground below it: every body except those whose terrain is procedural
-    /// only (plan 347). A body with a stored height map keeps the rule that ground below the datum is not what a craft rests on (the home body's
-    /// sea, drawn at the datum); a procedural body has no water, and its ground may dip below the datum (id 16 by up to 700 m), so contact follows the ground.
+    /// True when the body's datum sphere is a surface craft meet before the ground below it: a body with a sea (<see cref="Geometry.TerrainDisplayRule.OceanBodyIds"/>,
+    /// drawn at the datum) and a body with no terrain at all (the sphere is its surface). Every other body has no water, and its ground may dip below the datum
+    /// (id 16 by up to 700 m, plan 347; a basin of id 17 to -178 m), so contact follows the ground. Plan 1623: this was "every body with a stored height map", which
+    /// made a sea the heads did not draw on the veiled world and the ocean moon.
     /// </summary>
-    public bool FloorsContactAtDatum(int bodyId) => BodyMapNames.ContainsKey(bodyId) || !_procedural.ContainsKey(bodyId);
+    public bool FloorsContactAtDatum(int bodyId) => Geometry.TerrainDisplayRule.OceanBodyIds.Contains(bodyId) || !HasTerrain(bodyId);
 
     /// <summary>The procedural terrain registered for <paramref name="bodyId"/>, or null.</summary>
     public ProceduralBodyTerrain? GetProceduralTerrain(int bodyId) =>

@@ -21,7 +21,7 @@ public sealed record BugReportInfo(string Version, string Scene, string Operatin
 public static class BugReport
 {
     /// <summary>The repository the new-issue page is opened on unless the settings name another one.</summary>
-    public const string DefaultRepositoryUrl = "https://github.com/onack/Periapsis";
+    public const string DefaultRepositoryUrl = "https://github.com/KSP-Periapsis/Periapsis";
 
     /// <summary>The longest address the report opens (browsers and GitHub accept about 8 000; the margin is for the shell that hands it to the browser).</summary>
     public const int MaxUrlLength = 6000;

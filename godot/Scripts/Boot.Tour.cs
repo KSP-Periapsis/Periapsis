@@ -48,6 +48,9 @@ public partial class Boot
         return list.ToArray();
     }
 
+    /// <summary>Plan 1623 harness: the water chunks drawn over a body's terrain now (0 when it has no terrain or no water).</summary>
+    public int HarnessWaterChunksShown(int bodyId) => _bodies?.TerrainFor(bodyId)?.WaterCounts().Shown ?? 0;
+
     /// <summary>Plan 466 harness: the home terrain's drawn chunks per quadtree level ("level:count ...").</summary>
     public string TourHomeTerrainLevels() => _bodies?.TerrainFor(_boot?.BodyId ?? 0)?.DrawnLevelHistogram() ?? "";
 

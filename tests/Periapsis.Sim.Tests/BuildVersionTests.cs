@@ -74,7 +74,7 @@ public sealed class BuildVersionTests
     public void BuildUrl_encodes_the_title_and_the_body()
     {
         var url = BugReport.BuildUrl(BugReport.DefaultRepositoryUrl, "[Bug] flight: a & b", "line one\nline two", new[] { "log \"A\" & B=1" })!;
-        Assert.StartsWith("https://github.com/onack/Periapsis/issues/new?title=%5BBug%5D%20flight%3A%20a%20%26%20b&body=", url);
+        Assert.StartsWith("https://github.com/KSP-Periapsis/Periapsis/issues/new?title=%5BBug%5D%20flight%3A%20a%20%26%20b&body=", url);
         Assert.DoesNotContain(" ", url);
         Assert.DoesNotContain("\n", url);
         var body = System.Uri.UnescapeDataString(url.Substring(url.IndexOf("&body=", System.StringComparison.Ordinal) + 6));

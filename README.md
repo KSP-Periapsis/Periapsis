@@ -28,7 +28,7 @@ need any of this: ready builds come from the distributable-build workflow (`godo
 ## Setup
 
 ```bash
-git clone https://github.com/onack/Periapsis.git
+git clone https://github.com/KSP-Periapsis/Periapsis.git
 cd Periapsis
 dotnet test Periapsis.sln --filter "Tier!=Install&Tier!=Slow"   # quick tier, about a minute; drop the filter for the full suite
 ```

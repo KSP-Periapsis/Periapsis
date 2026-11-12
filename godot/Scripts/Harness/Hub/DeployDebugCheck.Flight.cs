@@ -501,6 +501,8 @@ public sealed partial class DeployDebugCheck
             ("moon 60,-30", () => _moonId, 60, -30),
             ("moon -85,10", () => _moonId, -85, 10),
             ("other planet 20,200", OtherBodyId, 20, 200),
+            // Plan 1623 (issue 8): on the veiled world's sea the craft floats on water the head draws, not over a bare sea floor.
+            ("sea planet 5,5", SeaPlanetId, 5, 5),
             ("home 45,20", () => _homeId, 45, 20),
         };
         var lastCase = cases.Count - 1;
@@ -518,6 +520,11 @@ public sealed partial class DeployDebugCheck
                 Check(ok, $"camera up: landing at {name} refused ({message})");
             }, 12);
             WaitSeconds(2.0);
+            if (name.StartsWith("sea planet", StringComparison.Ordinal))
+            {
+                WaitSeconds(4.0);
+                Do(() => SeaCheck(name));
+            }
             Do(() => CameraUpCheck(name));
             if (index++ == lastCase)
             {
@@ -565,6 +572,30 @@ public sealed partial class DeployDebugCheck
         });
         DoThenWait(() => Press(Flight.Hub!.View.FindChild("ResumeFlight", true, false) as Button), 4);
         Do(() => Check(!Flight.HubActive, $"hub ({from}): Resume must give the flight back"));
+    }
+
+    /// <summary>Plan 1623: the planet other than the home body that has a sea.</summary>
+    private int? SeaPlanetId()
+    {
+        foreach (var b in Session.DebugBodies())
+        {
+            if (b.Id != _homeId && b.ParentId == Home().ParentId && Periapsis.Data.Geometry.TerrainDisplayRule.OceanBodyIds.Contains(b.Id))
+                return b.Id;
+        }
+        return null;
+    }
+
+    /// <summary>Plan 1623: the craft put on the sea planet's water floats, splashed, near the datum, and the head draws water chunks there.</summary>
+    private void SeaCheck(string label)
+    {
+        Session.TryPrimaryPhys(out var phys, out var body);
+        var height = phys.Position.Magnitude - body.EquatorialRadius!.Value;
+        var water = Flight.HarnessWaterChunksShown(body.Id);
+        _cameraUp[label + " sea"] = new Dictionary<string, object?> { ["splashed"] = Session.IsSplashed, ["heightAboveDatumMetres"] = height, ["waterChunksShown"] = water };
+        Check(Session.IsSplashed, $"sea ({label}): the craft must be splashed");
+        Check(height > -10.0 && height < 5.0, $"sea ({label}): the craft is {height:F1} m from the datum");
+        Check(water > 0, $"sea ({label}): no water drawn on the body");
+        Shot("debug-sea-planet.png");
     }
 
     private int? OtherBodyId()

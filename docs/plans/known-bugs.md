@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### `-harness deploy-debug` fails on main - [verified]
+
+Plan 1623 ran it on `origin/main` b28f7a65 (low quality, 1280x720). It fails before its placement steps: "a press on empty space must close an unpinned window (open: 1)" and the two related window checks fail. Then "the craft must rest on the surface" fails after the home landing (the science line says flying low). The craft crashes, and every later placement is refused, so the moon, other-planet, sea-planet (plan 1623) and camera-up checks measure nothing.
+
+### Seas of the veiled world and the ocean moon drawn in the home sea's colours - [verified]
+
+Plan 1623 draws water on bodies 3 and 12 (`TerrainDisplayRule.OceanBodyIds`) with the one `WaterShader`, whose shallow and deep colours are the home sea's. The original's seas there are not blue. No colour source has been read from the install yet.
+
 ### Sound that is still missing - [data or sim missing]
 
 No data file names a clip for crew and EVA (jetpack, footsteps; observation Q-29-clips) or the 104 `EFFECTS` groups no module names (`docs/29` section 8 question 2; observation Q-29-unnamed-groups); `docs/observations/OBS-2026-11-03-embedded-audio-clip-bindings.md` found no jetpack or footstep clip anywhere in the data (`[P]`) and nothing that binds the 104 groups; those stay undone because the install holds no data to take them from. No occlusion. Plan 620 did the listener effects (a low-pass on the effects bus by air density, a further cut and -6 dB in the cockpit view; values `[H]`, the install holds none). Plans 504 and 617 did the ambience beds (hub day and night, editors, menu, four space tracks) and Doppler.
