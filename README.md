@@ -46,6 +46,10 @@ so there is no sync step.
 **3. Pick your install.** On first run a path picker asks for your game install folder — choose the directory
 containing `GameData`. The choice is remembered, and can be changed later from the settings screen.
 
+**macOS players:** the macOS edition of the original game keeps its data folders inside the app bundle, a layout the
+install finder does not accept yet. For now, download the Windows edition of the original game (for example through
+the store's platform option) and point Periapsis at that folder.
+
 The first launch is slow: textures, models and part definitions are converted and cached. Later
 launches read the cache and start quickly. The loading screen tells you which kind of run you are
 getting, and why.

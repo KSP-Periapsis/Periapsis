@@ -17,7 +17,7 @@ powershell -File godot/build-engine.ps1 -WorkDir <folder outside the repo> -Ming
 ```
 
 ```bash
-# Linux / macOS (needs Godot's usual build dependencies; untested so far)
+# Linux / macOS (needs Godot's usual build dependencies; the GitHub release workflow runs it on Linux and macOS)
 bash godot/build-engine.sh <folder outside the repo>
 ```
 
@@ -43,7 +43,7 @@ powershell -File godot/build-export.ps1 -OutDir <new folder> -TemplateDir <engin
 ```
 
 ```bash
-# Linux / macOS (written, not yet run: treat the first run as a check)
+# Linux / macOS (run by the GitHub release workflow; the macOS release build runs for testers, owner 2026-11-13)
 bash godot/build-export-templates.sh <engine work dir>
 bash godot/build-export.sh <new folder> <engine work dir>/export-templates
 ```
@@ -63,7 +63,7 @@ builds attached (Windows zip, Linux tar.gz, macOS zip) and install notes; review
 file type and personal-path checks run too; warnings show in the job summary) and uploads an artifact named `periapsis-<date>.<commits that day>-<hash>-<platform>` (plan 641's version; Linux is a
 `.tar.gz` to keep the executable bit). No secrets are needed and the build holds no install content; the install-backed tests are not part of it.
 The engine, packages and templates are cached (key: Godot tag, runner, hash of the build scripts), so only the first run, or one after editing those scripts, compiles Godot. Expect roughly 1 to
-2 hours per platform for a cold run (the runners have 4 cores, the macOS one builds two architectures) and about 10 to 20 minutes with a warm cache (an estimate: not yet run). The macOS build is
+2 hours per platform for a cold run (the runners have 4 cores, the macOS one builds two architectures) and about 10 to 20 minutes with a warm cache (an estimate). The macOS build is
 unsigned and not notarised (Gatekeeper needs right-click, Open); a disabled, commented signing step in the workflow marks where certificate secrets would go.
 
 ### Weekly releases and the self-updater (plan 718, ADR-018)
@@ -81,7 +81,7 @@ Restore previous version. The release flow that feeds it:
   Local builds never hold the token (`eng/BuildVersion.targets` takes it from the environment variable of that name only).
 - The game replaces itself with a copy of itself (`Periapsis.exe --headless -- --apply-update <request>` from `<user data>/Updates/helper/`): on Windows and Linux it swaps the install folder, on macOS the `.app` bundle,
   keeping one previous build in `<user data>/Updates/backup/`. An install folder the player cannot write (Program Files, a translocated macOS app) is not updated in place: the release page opens instead.
-  Linux and macOS have not been run on a machine yet: treat the first update there as a check.
+  The self-updater has not been run on Linux or macOS yet: treat the first update there as a check.
 
 ## Build and run
 

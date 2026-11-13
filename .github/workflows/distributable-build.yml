@@ -468,6 +468,7 @@ jobs:
           - Windows: unzip and run `Periapsis.exe`.
           - Linux: `tar -xzf` the archive and run `Periapsis.x86_64`.
           - macOS (Apple Silicon): unzip and open `Periapsis.app`. It is unsigned, so the first time right-click it and choose Open (or System Settings > Privacy & Security > Open Anyway).
+          - macOS players: the macOS edition of the original game keeps its data folders inside the app bundle, which Periapsis does not accept yet. Download the Windows edition of the original game (for example through the store's platform option) and point Periapsis at that folder.
           EOF
           echo "Build $VERSION" >> notes.md
           flags="--prerelease"
