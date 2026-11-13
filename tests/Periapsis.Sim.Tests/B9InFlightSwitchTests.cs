@@ -101,7 +101,7 @@ public class B9InFlightSwitchTests
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + PartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-b9flight-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-b9flight-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "tank.craft");
         File.WriteAllText(craftPath, CraftText);

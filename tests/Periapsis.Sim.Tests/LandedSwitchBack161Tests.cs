@@ -55,7 +55,7 @@ public sealed class LandedSwitchBack161Tests
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-161-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-161-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "probe.craft");
         File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);

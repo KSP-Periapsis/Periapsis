@@ -9,7 +9,7 @@ namespace Periapsis.Data.Tests;
 [Collection("LanguageState")]
 public class PartOriginTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-origin-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-origin-" + Guid.NewGuid().ToString("N"));
 
     private void Write(string relative, string text)
     {

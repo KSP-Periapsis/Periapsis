@@ -24,7 +24,7 @@ public class CacheLayoutTests
     public CacheLayoutTests()
     {
         _testCacheRoot = Path.Combine(
-            Path.GetTempPath(),
+            TestTemp.Root,
             "PeriapsisTests",
             Guid.NewGuid().ToString());
         Directory.CreateDirectory(_testCacheRoot);

@@ -69,7 +69,7 @@ public class NearbyCraftWarpTests
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + PodPart);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-nearwarp-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-nearwarp-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "pod.craft");
         File.WriteAllText(craftPath, CraftText);
@@ -101,7 +101,7 @@ public class NearbyCraftWarpTests
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + PodPart);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-nearwarp-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-nearwarp-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "pod.craft");
         File.WriteAllText(craftPath, CraftText);

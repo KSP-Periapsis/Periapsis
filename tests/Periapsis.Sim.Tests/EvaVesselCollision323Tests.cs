@@ -55,7 +55,7 @@ public class EvaVesselCollision323Tests
         var bodiesText = InstallCache.StockBodiesText(dataDir);
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-eva323-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-eva323-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {

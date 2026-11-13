@@ -195,7 +195,7 @@ public sealed class RoofWheels115Tests
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + partsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-roof115-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-roof115-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "roof.craft");
         File.WriteAllText(craftPath, craftText);

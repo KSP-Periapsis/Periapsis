@@ -8,7 +8,7 @@ namespace Periapsis.Data.Tests;
 /// <summary>Plan 1488: deleting a saved craft from the load list.</summary>
 public class CraftDeletionTests
 {
-    private static string Temp() => Path.Combine(Path.GetTempPath(), "craftdel1488-" + Guid.NewGuid().ToString("N"));
+    private static string Temp() => Path.Combine(TestTemp.Root, "craftdel1488-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
     public void A_game_craft_is_deleted_with_its_thumbnail_and_a_stock_craft_is_not()

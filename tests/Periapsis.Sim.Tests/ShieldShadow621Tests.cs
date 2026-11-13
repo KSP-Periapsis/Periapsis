@@ -49,7 +49,7 @@ public class ShieldShadow621Tests
     private (double wheelFrac, double podFrac, double wheelArea) Run(double aoaDeg)
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot!;
-        var craftPath = Path.Combine(Path.GetTempPath(), "wheel621.craft");
+        var craftPath = Path.Combine(TestTemp.Root, "wheel621.craft");
         File.WriteAllText(craftPath, Craft());
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");

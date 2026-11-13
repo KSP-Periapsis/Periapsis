@@ -106,7 +106,7 @@ public class TerrainBuildQueueTests
     [Fact]
     public void Prebake_RunsOnTheBackgroundThread_AndFillsTheCache()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-tbq-" + Guid.NewGuid().ToString("N"), "h");
+        var dir = Path.Combine(TestTemp.Root, "periapsis-tbq-" + Guid.NewGuid().ToString("N"), "h");
         try
         {
             var cache = new TerrainChunkCache(dir);

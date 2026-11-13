@@ -718,7 +718,7 @@ public class DemoFreePlaySessionFlightTests
         var densities = CraftResourceBuilder.DensityMap(
             ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
 
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-stock-eng-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-stock-eng-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "stock-engine-test.craft");
         File.WriteAllText(craftPath, craftText);

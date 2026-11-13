@@ -29,7 +29,7 @@ public class Science568Tests
             + Part("ScienceBox", 101, "0,0.5,0", "", "\tattN = top,probeStackSmall_100_0|0.4|0\n")
             + Part("sensorThermometer", 102, "0.3,1,0", "", "\tattN = srfAttach,probeStackSmall_100_0|0|0\n")
             + Part("sensorBarometer", 103, "-0.3,1,0", "", "\tattN = srfAttach,probeStackSmall_100_0|0|0\n");
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-569-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-569-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "Probe569.craft");
         File.WriteAllText(path, text);
@@ -98,7 +98,7 @@ public class Science568Tests
             + Part("ScienceBox", 101, "0,0.5,0", "", "\tattN = top,mk1pod_v2_100_0|0.4|0\n")
             + Part("sensorThermometer", 102, "0.3,1,0", "", "\tattN = srfAttach,mk1pod_v2_100_0|0|0\n")
             + Part("sensorBarometer", 103, "-0.3,1,0", "", "\tattN = srfAttach,mk1pod_v2_100_0|0|0\n");
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-598-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-598-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "Pod598.craft");
         File.WriteAllText(path, text);

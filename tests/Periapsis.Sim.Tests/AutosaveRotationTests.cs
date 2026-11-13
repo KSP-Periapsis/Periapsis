@@ -23,7 +23,7 @@ public class AutosaveRotationTests
     [Fact]
     public void Four_autosaves_keep_the_last_three_newest_first_and_drop_the_oldest()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-850-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-850-" + Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new GameFolder(root);
@@ -49,7 +49,7 @@ public class AutosaveRotationTests
     [Fact]
     public void A_point_moves_with_its_career_and_message_copies_and_picture()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-850-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-850-" + Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new GameFolder(root);
@@ -75,7 +75,7 @@ public class AutosaveRotationTests
     [Fact]
     public void An_autosave_right_after_another_replaces_it_without_pushing_the_older_ones_down()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-850-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-850-" + Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new GameFolder(root);

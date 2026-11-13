@@ -43,7 +43,7 @@ public class EditorSubassemblyTests
         return (draft, pod, tank, tank2, fins);
     }
 
-    private static string TempFolder() => Path.Combine(Path.GetTempPath(), "periapsis-sub-" + Guid.NewGuid().ToString("N"));
+    private static string TempFolder() => Path.Combine(TestTemp.Root, "periapsis-sub-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
     public void A_saved_branch_keeps_its_stage_numbers_and_its_place_and_loads_back_with_the_same_parts()

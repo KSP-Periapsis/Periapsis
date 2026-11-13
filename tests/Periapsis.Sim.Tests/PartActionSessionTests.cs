@@ -260,7 +260,7 @@ public class PartActionSessionTests
     {
         var catalogue = PartCatalogue.FromText(partsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-072-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-072-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "action.craft");
         File.WriteAllText(craftPath, Craft);

@@ -53,7 +53,7 @@ public class BodyRotation341Tests
     [InlineData(138984.0)]
     public void A_landed_rover_turns_with_a_spinning_moon_and_stays_where_it_is(double period)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-341-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-341-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
@@ -88,7 +88,7 @@ public class BodyRotation341Tests
     [Fact]
     public void A_landed_rover_stays_put_under_time_warp_on_a_spinning_moon()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-341-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-341-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
@@ -112,7 +112,7 @@ public class BodyRotation341Tests
     [Fact]
     public void The_drawn_body_turns_by_its_period()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-341-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-341-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {

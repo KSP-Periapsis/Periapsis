@@ -44,7 +44,7 @@ public class RoboticsPerf469Tests
 
     private static string TempCraft(string text, out string dir)
     {
-        dir = Path.Combine(Path.GetTempPath(), "periapsis-469-" + Guid.NewGuid().ToString("N"));
+        dir = Path.Combine(TestTemp.Root, "periapsis-469-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "built.craft");
         File.WriteAllText(path, text);

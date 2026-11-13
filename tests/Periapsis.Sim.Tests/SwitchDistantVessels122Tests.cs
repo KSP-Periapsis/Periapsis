@@ -70,7 +70,7 @@ public class SwitchDistantVessels122Tests
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-122-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-122-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "probe.craft");
         File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);

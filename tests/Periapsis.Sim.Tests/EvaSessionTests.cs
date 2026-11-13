@@ -67,7 +67,7 @@ public class EvaSessionTests
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + PodPart + extraParts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-eva-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-eva-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "pod.craft");
         File.WriteAllText(craftPath, PodCraft);
@@ -336,7 +336,7 @@ public class EvaSessionTests
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + OffsetParts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-eva-offset-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-eva-offset-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "stack.craft");
         File.WriteAllText(craftPath, OffsetCraft);

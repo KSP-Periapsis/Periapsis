@@ -8,7 +8,7 @@ namespace Periapsis.Sim.Tests;
 /// <summary>Plan 532: the pause menu's "Save as": name cleaning, the file it writes, the list it joins and the round trip. Expected values are hand-written.</summary>
 public class NamedSave532Tests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-532-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-532-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {

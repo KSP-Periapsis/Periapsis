@@ -183,7 +183,7 @@ public sealed class DebrisWarpSpinCollision639Tests
 
     private static string NewDir()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-639-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-639-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         return dir;
     }

@@ -228,7 +228,7 @@ public sealed class AudioTests
         Assert.Equal(SoundSettings.DefaultUi, a.Ui, 1e-9);
         Assert.Equal("80 %", SoundSettings.FormatPercent(0.8));
 
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-audio-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-audio-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {

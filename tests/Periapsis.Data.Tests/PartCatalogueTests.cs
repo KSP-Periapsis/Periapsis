@@ -100,7 +100,7 @@ public class PartCatalogueTests
     [Fact]
     public void FromDirectory_deprecated_part_resolves_but_is_not_listed()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-cat-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-cat-" + Guid.NewGuid().ToString("N"));
         try
         {
             var live = Path.Combine(root, "Parts");
@@ -129,7 +129,7 @@ public class PartCatalogueTests
     [Fact]
     public void FromDirectory_current_part_wins_shared_name_even_when_deprecated_path_sorts_first()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-cat-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-cat-" + Guid.NewGuid().ToString("N"));
         try
         {
             var live = Path.Combine(root, "zLive");

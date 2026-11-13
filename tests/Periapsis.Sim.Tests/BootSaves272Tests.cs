@@ -10,7 +10,7 @@ namespace Periapsis.Sim.Tests;
 /// </summary>
 public class BootSaves272Tests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-272-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-272-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {

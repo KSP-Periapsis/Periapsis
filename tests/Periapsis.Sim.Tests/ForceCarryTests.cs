@@ -93,7 +93,7 @@ public class ForceCarryTests
             ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
 
         var dir = System.IO.Path.Combine(
-            System.IO.Path.GetTempPath(), "periapsis-force-carry-" + System.Guid.NewGuid().ToString("N"));
+            TestTemp.Root, "periapsis-force-carry-" + System.Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "force-test.craft");
         System.IO.File.WriteAllText(craftPath, SimpleCraftText);

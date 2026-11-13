@@ -113,7 +113,7 @@ public class WreckNoControl727Tests
     {
         var catalogue = PartCatalogue.FromText(PartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(ResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-727-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-727-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "wreck727.craft");
         File.WriteAllText(craftPath, craftText);

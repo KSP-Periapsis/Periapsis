@@ -135,7 +135,7 @@ public class AsymmetricCraft281Tests
     {
         var catalogue = PartCatalogue.FromText(PartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-asym281-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-asym281-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "asym.craft");
         File.WriteAllText(craftPath, craftText);

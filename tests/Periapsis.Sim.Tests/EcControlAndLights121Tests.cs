@@ -184,7 +184,7 @@ public class EcControlAndLights121Tests
     {
         var catalogue = PartCatalogue.FromText(PartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(ResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-121-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-121-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "ec121.craft");
         File.WriteAllText(craftPath, craftText);
@@ -342,7 +342,7 @@ public class EcControlAndLights121Tests
 
     private static string WriteCraft(string text)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-121-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-121-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "ec121.craft");
         File.WriteAllText(path, text);

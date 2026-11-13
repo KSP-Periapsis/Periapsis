@@ -183,7 +183,7 @@ public static class KspCorpus
         internal static string Build(string installRoot)
         {
             var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("v4|" + installRoot.ToLowerInvariant()))).Substring(0, 12);
-            var view = Path.Combine(Path.GetTempPath(), "periapsis-stock-view", key);
+            var view = Path.Combine(TestTemp.Root, "periapsis-stock-view", key);
             using var gate = new Mutex(false, "Periapsis.StockView." + key);
             gate.WaitOne();
             try

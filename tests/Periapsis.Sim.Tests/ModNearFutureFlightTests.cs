@@ -68,7 +68,7 @@ public class ModNearFutureFlightTests
 
     private static string FreshFolder()
     {
-        var folder = Path.Combine(Path.GetTempPath(), "periapsis-1392-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(TestTemp.Root, "periapsis-1392-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         return folder;
     }

@@ -58,7 +58,7 @@ public class FixedTickFlightTests
     {
         var catalogue = PartCatalogue.FromText(PartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "periapsis-tick-" + System.Guid.NewGuid().ToString("N"));
+        var dir = System.IO.Path.Combine(TestTemp.Root, "periapsis-tick-" + System.Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "tick.craft");
         System.IO.File.WriteAllText(craftPath, GimbalEndToEndTests.GimballedCraftText);

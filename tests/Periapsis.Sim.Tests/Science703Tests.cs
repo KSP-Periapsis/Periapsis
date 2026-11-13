@@ -25,7 +25,7 @@ public class Science703Tests
         var text = "ship = Pod703\nversion = 1.6.0\ntype = VAB\nsize = 1,1,1\nrot = 0,0,0,1\nvesselType = Ship\n"
             + Part("mk1pod_v2", 100, "0,1,0", "\tlink = ScienceBox_101\n", "\tattN = bottom,ScienceBox_101_0|-0.1|0\n")
             + Part("ScienceBox", 101, "0,0.5,0", "", "\tattN = top,mk1pod_v2_100_0|0.4|0\n");
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-703-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-703-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "Pod703.craft");
         File.WriteAllText(path, text);

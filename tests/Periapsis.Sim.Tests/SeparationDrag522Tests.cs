@@ -118,7 +118,7 @@ public class SeparationDrag522Tests
         var bodiesText = InstallCache.StockBodiesText(dataDir);
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-pod522-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-pod522-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
@@ -165,7 +165,7 @@ public class SeparationDrag522Tests
         var bodiesText = InstallCache.StockBodiesText(dataDir);
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-sep522-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-sep522-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {

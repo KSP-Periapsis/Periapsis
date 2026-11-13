@@ -436,7 +436,7 @@ public class Science405Tests
         Assert.Equal(before.Count, s.ScienceDataOf(0).Count);
         Assert.Null(s.SwitchControlTo(1)); // and away again: the experiment craft goes back to rails
         Run(s, 1);
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-sci-" + System.Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-sci-" + System.Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new Periapsis.Sim.Save.GameFolder(root);

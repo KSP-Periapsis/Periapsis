@@ -9,7 +9,7 @@ public class CraftCorpusTests
     [Fact]
     public void ValidateAll_temp_root_pass_and_fail()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-craft-corpus-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-craft-corpus-" + Guid.NewGuid().ToString("N"));
         try
         {
             var ships = Path.Combine(root, "Ships", "VAB");

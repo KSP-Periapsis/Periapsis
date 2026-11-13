@@ -109,7 +109,7 @@ public class DynamicPhysicsRateFlightTests
     public void A_docking_target_within_200_metres_keeps_the_high_rate_and_a_farther_one_does_not(double separation, bool high)
     {
         var session = TestCraftHelper.CreateSession(bodyId: 2, physicsConfig: DemoFreePlayRotationTests.MinimalPhysics());
-        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "periapsis-ratedock-" + System.Guid.NewGuid().ToString("N"));
+        var dir = System.IO.Path.Combine(TestTemp.Root, "periapsis-ratedock-" + System.Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "dock.craft");
         System.IO.File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);
@@ -239,7 +239,7 @@ public class DynamicPhysicsRateFlightTests
     {
         var catalogue = PartCatalogue.FromText(BurnPartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "periapsis-rate-" + System.Guid.NewGuid().ToString("N"));
+        var dir = System.IO.Path.Combine(TestTemp.Root, "periapsis-rate-" + System.Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "burn.craft");
         System.IO.File.WriteAllText(craftPath, GimbalEndToEndTests.GimballedCraftText);

@@ -206,7 +206,7 @@ public class ConverterEngineerTests
 
     private static double HeatKwAt(int engineerLevel)
     {
-        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "periapsis-1386-" + System.Guid.NewGuid().ToString("N"));
+        var dir = System.IO.Path.Combine(TestTemp.Root, "periapsis-1386-" + System.Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "isru.craft");
         System.IO.File.WriteAllText(craftPath,

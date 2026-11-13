@@ -538,7 +538,7 @@ public class AlarmClockTests
     [Fact]
     public void The_game_folder_keeps_the_clock_per_game_and_puts_it_back_with_a_save_point()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-1391-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-1391-" + Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new GameFolder(root);

@@ -87,7 +87,7 @@ public class Reputation421Tests
     {
         var (state, _, account) = Make(10);
         account.Add(5, ReputationReason.Progression, "Orbit");
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-rep-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-rep-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         CareerStore.Save(dir, state);
         var back = CareerStore.Load(dir);

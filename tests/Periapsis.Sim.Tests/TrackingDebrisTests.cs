@@ -82,7 +82,7 @@ public sealed class TrackingDebrisTests
 
     private static string NewDir()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-trackdebris-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-trackdebris-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         return dir;
     }

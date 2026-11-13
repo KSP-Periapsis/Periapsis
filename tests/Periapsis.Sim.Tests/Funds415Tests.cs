@@ -329,7 +329,7 @@ public class Funds415Tests
 
     private static string WriteCraft()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-funds-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-funds-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "probe.craft");
         File.WriteAllText(path, TestCraftHelper.TestCraftText);
@@ -392,8 +392,8 @@ public class Funds415Tests
     public void A_craft_that_cannot_be_read_is_never_charged_or_refused()
     {
         var s = Session(GameModeRules.Career, 10, out var state);
-        Assert.Null(s.LaunchFundsRefusalForCraftFile(Path.Combine(Path.GetTempPath(), "does-not-exist.craft")));
-        Assert.Equal(0.0, s.ChargeLaunch(Path.Combine(Path.GetTempPath(), "does-not-exist.craft")), 9);
+        Assert.Null(s.LaunchFundsRefusalForCraftFile(Path.Combine(TestTemp.Root, "does-not-exist.craft")));
+        Assert.Equal(0.0, s.ChargeLaunch(Path.Combine(TestTemp.Root, "does-not-exist.craft")), 9);
         Assert.Equal(10.0, state.Funds, 9);
     }
 

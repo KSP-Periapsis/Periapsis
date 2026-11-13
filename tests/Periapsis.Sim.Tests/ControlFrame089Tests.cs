@@ -249,7 +249,7 @@ public class ControlFrame089Tests
     {
         var catalogue = PartCatalogue.FromText(PlanePartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(StockResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-089-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-089-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "plane.craft");
         File.WriteAllText(path, PlaneCraft());
@@ -609,7 +609,7 @@ public class ControlFrame089Tests
     {
         var catalogue = PartCatalogue.FromText(partsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(StockResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-089b-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-089b-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "stack.craft");
         File.WriteAllText(path, craftText);

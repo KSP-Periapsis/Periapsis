@@ -66,7 +66,7 @@ public class InflatableShield493Tests
         var engineId = draft.Attach(podId, Node(pod, "node_stack_top"), engine.Name, Node(engine, "node_stack_bottom"));
         new EditorStaging(catalogue).AutoStagePrimaryParts(draft);
         var craftText = EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "Shield492").ToConfigString();
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-492-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-492-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "shield.craft");
         File.WriteAllText(craftPath, craftText);

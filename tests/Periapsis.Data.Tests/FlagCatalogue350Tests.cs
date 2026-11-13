@@ -13,7 +13,7 @@ namespace Periapsis.Data.Tests;
 /// </summary>
 public class FlagCatalogue350Tests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-flagcat-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-flagcat-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {

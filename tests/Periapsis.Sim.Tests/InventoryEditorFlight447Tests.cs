@@ -387,7 +387,7 @@ public class InventoryEditorFlight447Tests
         var bodiesText = InstallCache.StockBodiesText(dataDir);
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
-        var rig = new Rig { Dir = Path.Combine(Path.GetTempPath(), "periapsis-inventory-" + Guid.NewGuid().ToString("N")), Parts = catalogue };
+        var rig = new Rig { Dir = Path.Combine(TestTemp.Root, "periapsis-inventory-" + Guid.NewGuid().ToString("N")), Parts = catalogue };
         Directory.CreateDirectory(rig.Dir);
         var craftPath = Path.Combine(rig.Dir, "pod.craft");
         File.WriteAllText(craftPath, PodCraft);

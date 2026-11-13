@@ -111,7 +111,7 @@ public static class SurveyTelescopeFixture
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + "\n" + Parts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-session-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-session-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "test-craft.craft");
         File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);

@@ -10,7 +10,7 @@ namespace Periapsis.Sim.Tests;
 [Trait("Tier", "Slow")]
 public sealed class ModHostTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-modhost-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-modhost-" + Guid.NewGuid().ToString("N"));
     private readonly string _mods;
 
     public ModHostTests()

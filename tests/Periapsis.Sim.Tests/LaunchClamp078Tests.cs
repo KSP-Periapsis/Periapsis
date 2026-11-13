@@ -220,7 +220,7 @@ public class LaunchClamp078Tests
         var densities = CraftResourceBuilder.DensityMap(
             ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
 
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-clamp078-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-clamp078-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "clamp-craft.craft");
         File.WriteAllText(craftPath, craftText);

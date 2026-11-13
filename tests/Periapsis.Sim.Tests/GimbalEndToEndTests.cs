@@ -107,7 +107,7 @@ public class GimbalEndToEndTests
             ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
 
         var dir = System.IO.Path.Combine(
-            System.IO.Path.GetTempPath(), "periapsis-gimbal-e2e-" + System.Guid.NewGuid().ToString("N"));
+            TestTemp.Root, "periapsis-gimbal-e2e-" + System.Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "gimbal-test.craft");
         System.IO.File.WriteAllText(craftPath, GimballedCraftText);

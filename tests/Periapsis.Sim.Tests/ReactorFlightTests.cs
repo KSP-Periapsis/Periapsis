@@ -59,7 +59,7 @@ public class ReactorFlightTests
         var parent = draft.InsertRoot(pod.Name, Pose.Identity, massTonnes: pod.MassTonnes);
         var reactorId = draft.Attach(parent, AnyNode(pod, "node_stack_bottom"), reactor.Name, AnyNode(reactor, "node_stack_top"), reactor.MassTonnes);
         draft.Attach(reactorId, AnyNode(reactor, "node_stack_bottom"), radiator.Name, AnyNode(radiator, "node_stack_top", "node_attach"), radiator.MassTonnes);
-        var folder = Path.Combine(Path.GetTempPath(), "periapsis-1440-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(TestTemp.Root, "periapsis-1440-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var craft = Path.Combine(folder, "reactor-test.craft");
         File.WriteAllText(craft, EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "reactor-test").ToConfigString());
@@ -163,7 +163,7 @@ public class ReactorFlightTests
         var draft = new EditorAssemblyDraft();
         var parent = draft.InsertRoot(pod.Name, Pose.Identity, massTonnes: pod.MassTonnes);
         draft.Attach(parent, AnyNode(pod, "node_stack_bottom"), reactor.Name, AnyNode(reactor, "node_stack_top"), reactor.MassTonnes);
-        var folder = Path.Combine(Path.GetTempPath(), "periapsis-1440-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(TestTemp.Root, "periapsis-1440-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var craft = Path.Combine(folder, "hot-reactor.craft");
         File.WriteAllText(craft, EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "hot-reactor").ToConfigString());
@@ -199,7 +199,7 @@ public class ReactorFlightTests
         var draft = new EditorAssemblyDraft();
         var parent = draft.InsertRoot(pod.Name, Pose.Identity, massTonnes: pod.MassTonnes);
         draft.Attach(parent, AnyNode(pod, "node_stack_bottom"), fuel.Name, AnyNode(fuel, "node_stack_top"), fuel.MassTonnes);
-        var folder = Path.Combine(Path.GetTempPath(), "periapsis-1440-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(TestTemp.Root, "periapsis-1440-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var craft = Path.Combine(folder, "fuel-test.craft");
         File.WriteAllText(craft, EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "fuel-test").ToConfigString());

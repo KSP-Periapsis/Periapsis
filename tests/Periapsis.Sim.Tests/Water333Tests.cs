@@ -84,7 +84,7 @@ public class Water333Tests
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null)
             return null;
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-water-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-water-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "w.craft");
         File.WriteAllText(craftPath, craftText);

@@ -54,7 +54,7 @@ public class StackWake576Tests
     public void Stack_deorbit_retrograde_peak_fractions(double aoaDeg)
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
-        var craftPath = Path.Combine(Path.GetTempPath(), "stack576.craft");
+        var craftPath = Path.Combine(TestTemp.Root, "stack576.craft");
         File.WriteAllText(craftPath, Craft());
         var dataDir = Path.Combine(root, "KSP_x64_Data");
         var gameData = Path.Combine(root, "GameData");

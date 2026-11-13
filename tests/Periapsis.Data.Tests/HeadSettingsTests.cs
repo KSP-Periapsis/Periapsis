@@ -14,7 +14,7 @@ namespace Periapsis.Data.Tests;
 /// </summary>
 public sealed class HeadSettingsTests : IDisposable
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "PeriapsisTests", "HeadSettings_" + Guid.NewGuid());
+    private readonly string _dir = Path.Combine(TestTemp.Root, "PeriapsisTests", "HeadSettings_" + Guid.NewGuid());
 
     private string PathFor(string name) => Path.Combine(_dir, name);
 

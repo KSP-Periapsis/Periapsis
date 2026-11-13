@@ -44,7 +44,7 @@ public class ConfigContractSessionVesselTests : IDisposable
         }
         """;
 
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-1441-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-1441-" + Guid.NewGuid().ToString("N"));
 
     public ConfigContractSessionVesselTests()
     {

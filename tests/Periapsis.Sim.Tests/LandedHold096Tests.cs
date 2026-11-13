@@ -232,7 +232,7 @@ public sealed class LandedHold096Tests
         var catalogue = PartCatalogue.FromText(PartsText);
         var densities = CraftResourceBuilder.DensityMap(
             ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-hold096-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-hold096-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "hold.craft");
         File.WriteAllText(craftPath, CraftText);
@@ -271,7 +271,7 @@ public sealed class LandedHold096Tests
         var catalogue = PartCatalogue.FromText(PartsText);
         var densities = CraftResourceBuilder.DensityMap(
             ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-hold1489-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-hold1489-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "hold.craft");
         File.WriteAllText(craftPath, CraftText);

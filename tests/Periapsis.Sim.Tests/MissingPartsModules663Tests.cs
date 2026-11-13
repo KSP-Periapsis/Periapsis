@@ -181,7 +181,7 @@ public class MissingPartsModules663Tests
     [Fact]
     public void A_craft_file_of_the_editor_load_path_reports_the_missing_parts()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-663-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-663-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "gone.craft");
         File.WriteAllText(path, StackWithMissingMiddle());
@@ -297,7 +297,7 @@ public class MissingPartsModules663Tests
 
     private static DemoFreePlaySession SessionFor(string craftText, PartCatalogue catalogue)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-663-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-663-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "craft.craft");
         File.WriteAllText(path, craftText);

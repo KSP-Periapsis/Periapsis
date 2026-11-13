@@ -91,7 +91,7 @@ public class PhysicsSettingsTests
     [Fact]
     public void Round_trip_carries_both_rates_and_other_categories()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-physics-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-physics-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
@@ -124,7 +124,7 @@ public class PhysicsSettingsTests
     [Fact]
     public void The_landing_margins_round_trip_and_sanitise()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-landing-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-landing-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
@@ -154,7 +154,7 @@ public class PhysicsSettingsTests
     [Fact]
     public void A_bad_value_in_the_file_reads_as_the_default_or_a_clamp_and_low_stays_under_high()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-physics-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-physics-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {

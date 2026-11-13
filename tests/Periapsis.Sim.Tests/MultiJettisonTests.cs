@@ -79,7 +79,7 @@ public class MultiJettisonTests
         var catalogue = PartCatalogue.FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(root)).Catalogue;
         var byName = catalogue.Parts.ToDictionary(p => p.Name, p => p, StringComparer.Ordinal);
         const string name = "nfe-reactor-25-1";
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-mj-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-mj-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craft = Path.Combine(dir, "mj.craft");
         File.WriteAllText(craft, CraftText(name));
@@ -112,7 +112,7 @@ public class MultiJettisonTests
         Assert.All(reactors, p => Assert.DoesNotContain("ModuleMultiJettison", catalogue.Modules.UnsupportedOf(p)));
 
         const string name = "nfe-reactor-25-1";
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-mj-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-mj-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craft = Path.Combine(dir, "mj.craft");
         File.WriteAllText(craft, CraftText(name));

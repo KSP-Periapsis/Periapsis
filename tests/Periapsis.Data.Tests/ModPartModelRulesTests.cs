@@ -11,7 +11,7 @@ namespace Periapsis.Data.Tests;
 /// </summary>
 public class ModPartModelRulesTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-modrules-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-modrules-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {

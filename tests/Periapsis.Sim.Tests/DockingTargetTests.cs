@@ -54,7 +54,7 @@ public sealed class DockingTargetTests
     public void Orbital_docking_pair_is_close_and_targeted()
     {
         var session = TestCraftHelper.CreateSession(bodyId: 2);
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-dockpair-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-dockpair-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "dock.craft");
         File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);
@@ -105,7 +105,7 @@ public sealed class DockingTargetTests
     public void Overlapping_vessels_are_pushed_apart()
     {
         var session = TestCraftHelper.CreateSession(bodyId: 2);
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-dockhit-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-dockhit-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "dock.craft");
         File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);
@@ -128,7 +128,7 @@ public sealed class DockingTargetTests
     public void Distant_vessel_stays_on_rails()
     {
         var session = TestCraftHelper.CreateSession(bodyId: 2);
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-dockfar-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-dockfar-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "dock.craft");
         File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);

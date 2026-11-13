@@ -7,7 +7,7 @@ namespace Periapsis.Sim.Tests;
 /// <summary>Plan 260: which craft an orbital spawn uses, over the four combinations of "game dock.craft exists" and "selected craft exists".</summary>
 public sealed class OrbitalSpawnCraft260Tests : IDisposable
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "periapsis-orbital-" + Guid.NewGuid().ToString("N"));
+    private readonly string _dir = Path.Combine(TestTemp.Root, "periapsis-orbital-" + Guid.NewGuid().ToString("N"));
 
     public OrbitalSpawnCraft260Tests() => Directory.CreateDirectory(_dir);
 

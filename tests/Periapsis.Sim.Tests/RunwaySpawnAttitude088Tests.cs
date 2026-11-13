@@ -157,7 +157,7 @@ public class RunwaySpawnAttitude088Tests
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + LegPart);
         var densities = CraftResourceBuilder.DensityMap(
             ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-088-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-088-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "craft.craft");
         File.WriteAllText(path, craftText ?? TestCraftHelper.TestCraftText);

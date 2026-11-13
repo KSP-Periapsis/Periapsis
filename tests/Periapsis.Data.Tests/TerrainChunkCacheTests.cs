@@ -7,7 +7,7 @@ namespace Periapsis.Data.Tests;
 [Trait("Tier", "Slow")]
 public class TerrainChunkCacheTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-tcc-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-tcc-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {

@@ -144,7 +144,7 @@ public class ModuleEngineBehaviourFlightTests
         var parent = draft.InsertRoot(parts[0].Name, Pose.Identity, massTonnes: parts[0].MassTonnes);
         for (var i = 1; i < parts.Count; i++)
             parent = draft.Attach(parent, Node(parts[i - 1], "node_stack_bottom"), parts[i].Name, Node(parts[i], "node_stack_top"), parts[i].MassTonnes);
-        var folder = Path.Combine(Path.GetTempPath(), "periapsis-1398-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(TestTemp.Root, "periapsis-1398-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, title + ".craft");
         File.WriteAllText(path, EditorAssemblyDraftCraftWriter.Write(draft, catalogue, title).ToConfigString());

@@ -29,7 +29,7 @@ public class UiScaleDefaultsTests
     [Fact]
     public void A_stored_scale_is_chosen_also_at_100_percent_and_an_absent_one_is_not()
     {
-        var path = Path.Combine(Path.GetTempPath(), "uiscale1488-" + Guid.NewGuid().ToString("N") + ".json");
+        var path = Path.Combine(TestTemp.Root, "uiscale1488-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
             GameSettingsStore.Save(GameSettingsFile.Default.WithUi(new UiSettings { OpenFlightToolId = "x" }), path);

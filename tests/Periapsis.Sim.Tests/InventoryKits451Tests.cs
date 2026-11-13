@@ -56,7 +56,7 @@ public class InventoryKits451Tests
     {
         var catalogue = PartCatalogue.FromText(PartBreakage430Tests.Parts + ExtraParts);
         var densities = Periapsis.Sim.Craft.CraftResourceBuilder.DensityMap(Periapsis.Sim.Config.ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-451-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-451-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "breakers.craft");
         File.WriteAllText(craftPath, PartBreakage430Tests.Craft);

@@ -76,7 +76,7 @@ public class EvaLadderSituation520Tests
 
     private static string TempDir()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-ladder520-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-ladder520-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         return dir;
     }

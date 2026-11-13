@@ -13,7 +13,7 @@ namespace Periapsis.Sim.Tests.Updates;
 /// <summary>Plan 1602: experimental channels. Ids and tags, <c>channel.json</c>, the release list per channel, what the picker shows, what choosing a row does, the manifest's channel and the settings.</summary>
 public sealed class UpdateChannelTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-1602-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-1602-" + Guid.NewGuid().ToString("N"));
 
     public UpdateChannelTests() => Directory.CreateDirectory(_root);
 

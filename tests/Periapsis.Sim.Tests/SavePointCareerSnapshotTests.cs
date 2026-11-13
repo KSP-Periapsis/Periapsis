@@ -22,7 +22,7 @@ public class SavePointCareerSnapshotTests
     [Fact]
     public void Restoring_a_save_point_brings_back_the_contract_funds_and_messages_it_was_written_with()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-814-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-814-" + Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new GameFolder(root);
@@ -55,7 +55,7 @@ public class SavePointCareerSnapshotTests
     [Fact]
     public void A_save_point_written_before_the_snapshot_existed_leaves_the_career_files_alone()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-814-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-814-" + Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new GameFolder(root);
@@ -74,7 +74,7 @@ public class SavePointCareerSnapshotTests
     [Fact]
     public void Deleting_a_save_point_deletes_its_career_copies()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-814-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-814-" + Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new GameFolder(root);

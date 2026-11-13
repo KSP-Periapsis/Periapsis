@@ -42,7 +42,7 @@ public class MuMeshExtractorTests
     [Fact]
     public void ResolveTextures_uses_extension_substitution()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-mu-tex-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-mu-tex-" + Guid.NewGuid().ToString("N"));
         try
         {
             Directory.CreateDirectory(dir);

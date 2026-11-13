@@ -15,7 +15,7 @@ namespace Periapsis.Data.Tests;
 public sealed class PatchOracle669Tests : IDisposable
 {
     private readonly ITestOutputHelper _output;
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-669-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-669-" + Guid.NewGuid().ToString("N"));
 
     public PatchOracle669Tests(ITestOutputHelper output) => _output = output;
 

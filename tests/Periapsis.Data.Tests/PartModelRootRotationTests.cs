@@ -136,7 +136,7 @@ public class PartModelRootRotationTests
     [Fact]
     public void The_card_of_a_stock_part_with_a_mod_model_names_the_mod()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-1588-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-1588-" + Guid.NewGuid().ToString("N"));
         try
         {
             Directory.CreateDirectory(Path.Combine(root, "Squad", "Parts"));

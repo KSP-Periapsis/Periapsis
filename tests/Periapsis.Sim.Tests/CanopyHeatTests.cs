@@ -168,7 +168,7 @@ public class CanopyHeatTests
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
-        dir = Path.Combine(Path.GetTempPath(), "periapsis-119-" + System.Guid.NewGuid().ToString("N"));
+        dir = Path.Combine(TestTemp.Root, "periapsis-119-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "canopy.craft");
         File.WriteAllText(craftPath, CraftText);

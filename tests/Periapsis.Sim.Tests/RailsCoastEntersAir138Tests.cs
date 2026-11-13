@@ -59,7 +59,7 @@ public class RailsCoastEntersAir138Tests
         var bodiesText = InstallCache.StockBodiesText(dataDir);
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-138-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-138-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "capsule.craft");
         File.WriteAllText(craftPath, CraftText);

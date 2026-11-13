@@ -15,7 +15,7 @@ public class GameSettingsStoreTests
     public GameSettingsStoreTests()
     {
         _dir = Path.Combine(
-            Path.GetTempPath(),
+            TestTemp.Root,
             "PeriapsisTests",
             $"GameSettings_{Guid.NewGuid()}");
         _path = Path.Combine(_dir, "settings.json");
@@ -523,7 +523,7 @@ public class GameSettingsStoreTests
     [Fact]
     public void Ui_round_trip_via_store()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"gs-ui-{Guid.NewGuid():N}.json");
+        var path = Path.Combine(TestTemp.Root, $"gs-ui-{Guid.NewGuid():N}.json");
         try
         {
             var settings = GameSettingsFile.Default.WithUi(new UiSettings
@@ -545,7 +545,7 @@ public class GameSettingsStoreTests
     [Fact]
     public void Old_file_without_ui_loads_with_null_ui()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"gs-old-{Guid.NewGuid():N}.json");
+        var path = Path.Combine(TestTemp.Root, $"gs-old-{Guid.NewGuid():N}.json");
         try
         {
             File.WriteAllText(path, "{\"schemaVersion\":1,\"graphics\":{\"resolutionWidth\":1920}}");

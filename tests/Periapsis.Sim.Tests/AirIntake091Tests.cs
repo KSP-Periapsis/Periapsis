@@ -364,7 +364,7 @@ public class AirIntake091Tests
     {
         var catalogue = PartCatalogue.FromText(PlanePartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(StockResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-091-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-091-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "jet.craft");
         File.WriteAllText(path, PlaneCraft());

@@ -105,7 +105,7 @@ public class ServoFlight432Tests
     {
         var catalogue = PartCatalogue.FromText(Parts + ServoKinematics432Tests.PartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "periapsis-432-" + Guid.NewGuid().ToString("N"));
+        var dir = System.IO.Path.Combine(TestTemp.Root, "periapsis-432-" + Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "armed.craft");
         System.IO.File.WriteAllText(craftPath, craft);

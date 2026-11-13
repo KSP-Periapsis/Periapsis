@@ -10,7 +10,7 @@ public class MuMeshModeSmokeTests
     [Fact]
     public void Empty_gamedata_has_zero_mu_files()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-mu-mesh-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-mu-mesh-" + Guid.NewGuid().ToString("N"));
         var gameData = Path.Combine(dir, "GameData");
         try
         {
@@ -27,7 +27,7 @@ public class MuMeshModeSmokeTests
     [Fact]
     public void WriteModel_round_trips_obj_file()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-obj-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-obj-" + Guid.NewGuid().ToString("N"));
         try
         {
             var mesh = new MeshData(

@@ -123,7 +123,7 @@ public class GrappleCapture606Tests
     {
         var catalogue = PartCatalogue.FromText(Parts);
         var densities = new Dictionary<string, double> { ["LiquidFuel"] = 5.0, ["Oxidizer"] = 5.0, ["ElectricCharge"] = 0.0 };
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-606-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-606-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "claw.craft");
         File.WriteAllText(craftPath, CraftText(animTime));
@@ -426,7 +426,7 @@ public class GrappleCapture606Tests
     {
         var catalogue = PartCatalogue.FromText(Parts);
         var densities = new Dictionary<string, double> { ["LiquidFuel"] = 5.0, ["Oxidizer"] = 5.0, ["ElectricCharge"] = 0.0 };
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-606p-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-606p-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "clawpad.craft");
         File.WriteAllText(craftPath, BottomClawCraft(animTime));

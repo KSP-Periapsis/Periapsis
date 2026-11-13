@@ -80,7 +80,7 @@ public class TextureResolverTests
     private sealed class TempDir : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(
-            System.IO.Path.GetTempPath(),
+            TestTemp.Root,
             "periapsis-tex-" + Guid.NewGuid().ToString("N"));
 
         public TempDir() => Directory.CreateDirectory(Path);

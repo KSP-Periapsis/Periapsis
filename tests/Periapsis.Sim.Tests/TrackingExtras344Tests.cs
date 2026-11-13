@@ -47,7 +47,7 @@ public sealed class TrackingExtras344Tests
     {
         var catalogue = PartCatalogue.FromText(GimbalEndToEndTests.GimballedPartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-344-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-344-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "gimbal-test.craft");
         File.WriteAllText(craftPath, GimbalEndToEndTests.GimballedCraftText);
@@ -73,7 +73,7 @@ public sealed class TrackingExtras344Tests
     [Fact]
     public void A_game_folder_reads_its_mode_and_a_missing_game_is_sandbox()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-344-modes-" + System.Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-344-modes-" + System.Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new GameFolder(root);
@@ -210,7 +210,7 @@ public sealed class TrackingExtras344Tests
         Assert.Null(s.SetVesselTypeTo(v, "Station"));
         Assert.Null(s.RenameVesselTo(v, "Hub One"));
 
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-344-save-" + System.Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-344-save-" + System.Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new GameFolder(root);

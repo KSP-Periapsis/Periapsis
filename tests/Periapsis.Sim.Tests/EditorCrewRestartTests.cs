@@ -58,7 +58,7 @@ public sealed class EditorCrewRestartTests
         }
     }
 
-    private static string TempDir() => Path.Combine(Path.GetTempPath(), "periapsis-1270-" + Guid.NewGuid().ToString("N"));
+    private static string TempDir() => Path.Combine(TestTemp.Root, "periapsis-1270-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
     public void Two_named_scientists_in_the_lab_are_still_there_after_a_fresh_load()

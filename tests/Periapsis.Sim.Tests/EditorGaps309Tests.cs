@@ -102,7 +102,7 @@ public class EditorGaps309Tests
     [Fact]
     public void Plan804_a_placeholder_autosave_takes_the_name_of_the_last_launch()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-autosave-fallback-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-autosave-fallback-" + Guid.NewGuid().ToString("N"));
         try
         {
             var path = EditorCraftFiles.WriteAutosave(ThreePart(), Catalogue(), dir, null);
@@ -124,7 +124,7 @@ public class EditorGaps309Tests
     [Fact]
     public void Autosave_keeps_the_craft_name_and_description_and_an_unnamed_craft_restores_with_no_name()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-autosave-name-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-autosave-name-" + Guid.NewGuid().ToString("N"));
         try
         {
             var catalogue = Catalogue();
@@ -149,7 +149,7 @@ public class EditorGaps309Tests
     [Fact]
     public void Autosave_writes_and_loads_back_an_equal_draft_and_launch_copies_to_it()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-309-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-309-" + Guid.NewGuid().ToString("N"));
         try
         {
             var catalogue = Catalogue();

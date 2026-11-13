@@ -16,7 +16,7 @@ public sealed class TargetAfterWarpTests
     private static (DemoFreePlaySession Session, OrbitalElements Elements) Pair()
     {
         var session = TestCraftHelper.CreateSession(bodyId: 2);
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-warptarget-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-warptarget-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "dock.craft");
         File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);

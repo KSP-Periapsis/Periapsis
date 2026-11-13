@@ -130,7 +130,7 @@ public class PartTestStaging513Tests
     {
         var catalogue = PartCatalogue.FromText(separatorCfg is null ? Parts : Parts + "\n" + separatorCfg);
         var densities = new Dictionary<string, double> { ["LiquidFuel"] = 5.0, ["Oxidizer"] = 5.0, ["ElectricCharge"] = 0.0 };
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-513-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-513-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "separator.craft");
         File.WriteAllText(craftPath, separatorCfg is null ? Craft : Craft.Replace("test_separator", partName.Replace('_', '.')));

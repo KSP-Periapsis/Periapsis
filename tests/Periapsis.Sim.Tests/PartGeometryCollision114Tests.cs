@@ -424,7 +424,7 @@ public class PartGeometryCollision114Tests
     {
         var catalogue = PartCatalogue.FromText(PartsText);
         var densities = new Dictionary<string, double> { ["LiquidFuel"] = 5.0, ["Oxidizer"] = 5.0, ["ElectricCharge"] = 0.0 };
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-114-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-114-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "station.craft");
         File.WriteAllText(craftPath, CraftText);
@@ -573,7 +573,7 @@ public class PartGeometryCollision114Tests
     {
         var catalogue = PartCatalogue.FromText(DockParts);
         var densities = new Dictionary<string, double> { ["LiquidFuel"] = 5.0, ["Oxidizer"] = 5.0, ["ElectricCharge"] = 0.0 };
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-114d-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-114d-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "dock.craft");
         File.WriteAllText(craftPath, DockCraft);

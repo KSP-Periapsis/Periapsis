@@ -171,7 +171,7 @@ public class BootstrapData420Tests
         var source = Root is { } root ? Path.Combine(root, "GameData", "Squad", "Parts", "Command", "mk1pod_v2", "Mk1Pod_v2.mu") : null;
         if (source is null || !File.Exists(source))
             return;
-        var copy = Path.Combine(Path.GetTempPath(), "periapsis-extract-" + Guid.NewGuid().ToString("N") + ".mu");
+        var copy = Path.Combine(TestTemp.Root, "periapsis-extract-" + Guid.NewGuid().ToString("N") + ".mu");
         File.Copy(source, copy);
         try
         {
@@ -199,7 +199,7 @@ public class BootstrapData420Tests
     public void A_read_that_fails_is_reported_not_thrown_until_asked_for()
     {
         // An install root with no GameData and no data directory: the reads fail or find nothing, and each says so in its own result.
-        var empty = Path.Combine(Path.GetTempPath(), "periapsis-nodata-" + Guid.NewGuid().ToString("N"));
+        var empty = Path.Combine(TestTemp.Root, "periapsis-nodata-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(empty);
         try
         {

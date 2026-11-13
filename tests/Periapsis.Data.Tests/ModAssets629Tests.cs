@@ -196,7 +196,7 @@ public class ModAssets629Tests
 
     private static string Temp()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-629-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-629-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         return dir;
     }
@@ -245,7 +245,7 @@ public class ModAssets629Tests
             // A stock model keeps the beside-the-model rule alone.
             Assert.Null(Resolve(Path.Combine(gameData, "Squad", "Parts", "s"), "uniq"));
             Assert.Equal(gameData, PartAssetResolver.GameDataRootOf(model));
-            Assert.Null(PartAssetResolver.GameDataRootOf(Path.GetTempPath()));
+            Assert.Null(PartAssetResolver.GameDataRootOf(TestTemp.Root));
         }
         finally
         {

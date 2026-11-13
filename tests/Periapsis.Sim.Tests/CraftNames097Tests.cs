@@ -87,7 +87,7 @@ public sealed class CraftNames097Tests
     private static DemoFreePlaySession CreateWithKeyedCraft(
         bool spawnOnPad, LocalizationDictionary? dictionary, out string craftPath)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-097-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-097-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         craftPath = Path.Combine(dir, "keyed-craft.craft");
         File.WriteAllText(craftPath, TestCraftHelper.TestCraftText.Replace("ship = Demo Probe", "ship = " + Key));

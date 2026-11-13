@@ -211,7 +211,7 @@ PART
     {
         var catalogue = PartCatalogue.FromText(SessionParts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(StockResourcesText));
-        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "periapsis-225-" + Guid.NewGuid().ToString("N"));
+        var dir = System.IO.Path.Combine(TestTemp.Root, "periapsis-225-" + Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "mixed.craft");
         System.IO.File.WriteAllText(craftPath, CraftText);

@@ -67,7 +67,7 @@ public class RoverRadialDrive638Tests
         var text = craft.ToConfigString();
         if (stripFlips)
             text = text.Replace("mir = -1,1,1", "mir = 1,1,1").Replace("mir = 1,-1,1", "mir = 1,1,1").Replace("mir = 1,1,-1", "mir = 1,1,1");
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-r638-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-r638-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {

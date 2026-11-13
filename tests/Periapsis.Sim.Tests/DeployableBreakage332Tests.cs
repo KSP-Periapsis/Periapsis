@@ -135,7 +135,7 @@ public class DeployableBreakage332Tests
     {
         var catalogue = PartCatalogue.FromText(Parts + extraParts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-332-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-332-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "panels.craft");
         File.WriteAllText(craftPath, craftText ?? Craft);

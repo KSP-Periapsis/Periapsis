@@ -11,7 +11,7 @@ public class InstallFingerprintTests
     public InstallFingerprintTests()
     {
         _testGameDataRoot = Path.Combine(
-            Path.GetTempPath(),
+            TestTemp.Root,
             "PeriapsisTests",
             Guid.NewGuid().ToString(),
             "GameData");
@@ -381,7 +381,7 @@ public class InstallFingerprintTests
         var fp1 = InstallFingerprint.ComputeFingerprint(_testGameDataRoot);
 
         // Move the entire directory tree to a new location
-        var newRoot = Path.Combine(Path.GetTempPath(), "PeriapsisTests", Guid.NewGuid().ToString(), "GameData2");
+        var newRoot = Path.Combine(TestTemp.Root, "PeriapsisTests", Guid.NewGuid().ToString(), "GameData2");
         Directory.CreateDirectory(newRoot);
         var filePath2 = Path.Combine(newRoot, "test.cfg");
         File.WriteAllText(filePath2, "content");

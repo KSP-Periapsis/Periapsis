@@ -441,7 +441,7 @@ public sealed class HullContact105Tests
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + SessionParts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-hull105-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-hull105-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "hull.craft");
         File.WriteAllText(craftPath, SessionCraft);

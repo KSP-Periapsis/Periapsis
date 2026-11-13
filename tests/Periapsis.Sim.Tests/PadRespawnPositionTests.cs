@@ -34,7 +34,7 @@ public class PadRespawnPositionTests
             Periapsis.Sim.Config.ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
 
         var dir = System.IO.Path.Combine(
-            System.IO.Path.GetTempPath(), "periapsis-padrespawn-" + System.Guid.NewGuid().ToString("N"));
+            TestTemp.Root, "periapsis-padrespawn-" + System.Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "test-craft.craft");
         System.IO.File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);

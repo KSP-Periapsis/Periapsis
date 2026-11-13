@@ -8,7 +8,7 @@ namespace Periapsis.Sim.Tests;
 /// <summary>Plan 310: the autosave cadence, the flight-save orchestration, the revert rule, the facility tier read and the game-name rules both heads share. Expected values are hand-written.</summary>
 public class SavesTierGaps310Tests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-310-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-310-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {

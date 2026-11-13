@@ -57,7 +57,7 @@ public class RescueStation644Tests
     {
         var (s, rescue) = AcceptedRescue();
         var person = rescue.Parameters[0].PersonName!;
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-644-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-644-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "launch.craft");
         File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);

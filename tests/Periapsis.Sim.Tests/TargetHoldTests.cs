@@ -125,7 +125,7 @@ public sealed class TargetHoldTests
     [InstallFact]
     public void Hold_target_points_the_nose_at_a_loaded_target_30_m_away()
     {
-        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "periapsis-holdtarget-" + Guid.NewGuid().ToString("N"));
+        var dir = System.IO.Path.Combine(TestTemp.Root, "periapsis-holdtarget-" + Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "dock.craft");
         System.IO.File.WriteAllText(craftPath, WheelCraftText);

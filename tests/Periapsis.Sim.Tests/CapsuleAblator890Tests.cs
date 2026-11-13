@@ -41,7 +41,7 @@ public class CapsuleAblator890Tests
     public void Kv2_deorbit_spends_its_ablator()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
-        var craftPath = Path.Combine(Path.GetTempPath(), "pea890.craft");
+        var craftPath = Path.Combine(TestTemp.Root, "pea890.craft");
         File.WriteAllText(craftPath, CraftText);
         var gameData = Path.Combine(root, "GameData");
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);

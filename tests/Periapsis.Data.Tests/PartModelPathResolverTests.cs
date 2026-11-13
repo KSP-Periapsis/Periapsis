@@ -15,7 +15,7 @@ namespace Periapsis.Data.Tests;
 /// </summary>
 public class PartModelPathResolverTests : IDisposable
 {
-    private readonly string _temp = Path.Combine(Path.GetTempPath(), "periapsis-model-path-" + Guid.NewGuid().ToString("N"));
+    private readonly string _temp = Path.Combine(TestTemp.Root, "periapsis-model-path-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {

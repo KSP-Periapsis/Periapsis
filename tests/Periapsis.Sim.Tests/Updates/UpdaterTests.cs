@@ -14,7 +14,7 @@ namespace Periapsis.Sim.Tests.Updates;
 /// <summary>Plan 718: version ordering, channel and platform selection, checksums, the HTTP client's token rule, unpacking, the swap, rollback and the settings.</summary>
 public sealed class UpdaterTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-718-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-718-" + Guid.NewGuid().ToString("N"));
 
     public UpdaterTests() => Directory.CreateDirectory(_root);
 

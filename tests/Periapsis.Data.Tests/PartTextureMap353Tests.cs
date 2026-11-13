@@ -30,7 +30,7 @@ public class PartTextureMap353Tests
     [Fact]
     public void Resolve_prefers_the_replacement_over_a_file_of_the_same_name_beside_the_model_and_falls_back_to_beside()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-353-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-353-" + Guid.NewGuid().ToString("N"));
         var modelDir = Path.Combine(root, "Parts", "A");
         var otherDir = Path.Combine(root, "Parts", "B");
         Directory.CreateDirectory(modelDir);

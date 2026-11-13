@@ -130,7 +130,7 @@ public static class TestCraftHelper
     /// </summary>
     public static (string CraftPath, string PartsPath, string ResourcesPath) WriteTempCraftFiles()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-test-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
 
         var craftPath = Path.Combine(dir, "test-craft.craft");
@@ -160,7 +160,7 @@ public static class TestCraftHelper
             ResourceDefinitionConfig.ParseAll(TestResourcesText));
 
         // Write craft to temp file so DemoFreePlaySession can load it
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-session-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-session-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "test-craft.craft");
         File.WriteAllText(craftPath, TestCraftText);

@@ -49,7 +49,7 @@ public class StagedSolarPanelTests
     {
         var catalogue = PartCatalogue.FromText(PartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll("RESOURCE_DEFINITION { name = ElectricCharge\n density = 0 }"));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-1436-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-1436-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {

@@ -152,7 +152,7 @@ public class ModParts629Tests
         var parts = PartsOf(catalogue, "FuelTanksPlus").ToList();
         if (parts.Count == 0)
             return;
-        var folder = Path.Combine(Path.GetTempPath(), "periapsis-629-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(TestTemp.Root, "periapsis-629-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var failures = new List<string>();
         foreach (var part in parts)

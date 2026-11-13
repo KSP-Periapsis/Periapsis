@@ -18,7 +18,7 @@ public class RevertLostAfterLeavingTests
         var s = TestCraftHelper.CreateSession(spawnOnPad: true, bodyId: 2);
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText);
         var densities = CraftResourceBuilder.DensityMap(Periapsis.Sim.Config.ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-1160-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-1160-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "launch.craft");
         File.WriteAllText(path, TestCraftHelper.TestCraftText);

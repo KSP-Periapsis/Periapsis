@@ -284,7 +284,7 @@ public class ScanCoverageFlightTests
     {
         var catalogue = PartCatalogue.FromText(PartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(ResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-1402-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-1402-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "scan1402.craft");
         File.WriteAllText(craftPath, CraftText);

@@ -168,7 +168,7 @@ public class Asteroids697Tests
     {
         var catalogue = PartCatalogue.FromText(PartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(ResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-697-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-697-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "rock.craft");
         File.WriteAllText(craftPath, CraftText(animTime));

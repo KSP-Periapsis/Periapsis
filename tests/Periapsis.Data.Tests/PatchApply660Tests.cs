@@ -12,7 +12,7 @@ namespace Periapsis.Data.Tests;
 public sealed class PatchApply660Tests : IDisposable
 {
     private readonly ITestOutputHelper _output;
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-660-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-660-" + Guid.NewGuid().ToString("N"));
 
     public PatchApply660Tests(ITestOutputHelper output) => _output = output;
 

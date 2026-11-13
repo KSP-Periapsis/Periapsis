@@ -27,7 +27,7 @@ public sealed class ModFolderReport624Tests
     [Fact]
     public void Scan_reports_each_top_level_folder_and_marks_stock()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-624-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-624-" + Guid.NewGuid().ToString("N"));
         try
         {
             var squad = Directory.CreateDirectory(Path.Combine(root, "Squad", "Parts"));

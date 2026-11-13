@@ -83,7 +83,7 @@ public class Splash411Tests
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot;
         if (root == null)
             return null;
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-splash411-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-splash411-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "w.craft");
         File.WriteAllText(craftPath, PodCraft);

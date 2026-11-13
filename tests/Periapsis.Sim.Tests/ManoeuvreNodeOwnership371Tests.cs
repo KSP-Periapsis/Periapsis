@@ -147,7 +147,7 @@ public class ManoeuvreNodeOwnership371Tests
         var catalogue = Periapsis.Data.Parts.PartCatalogue.FromText(BurnParts);
         var densities = Periapsis.Sim.Craft.CraftResourceBuilder.DensityMap(
             Periapsis.Sim.Config.ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "periapsis-node371-" + System.Guid.NewGuid().ToString("N"));
+        var dir = System.IO.Path.Combine(TestTemp.Root, "periapsis-node371-" + System.Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "burn.craft");
         System.IO.File.WriteAllText(craftPath, BurnCraft);

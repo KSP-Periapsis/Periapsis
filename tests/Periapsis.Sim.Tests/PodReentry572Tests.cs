@@ -51,7 +51,7 @@ public class PodReentry572Tests
     public void Pod_deorbit_from_80km_peak_fractions(bool shield)
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
-        var craftPath = Path.Combine(Path.GetTempPath(), "pod572-" + (shield ? "shield" : "bare") + ".craft");
+        var craftPath = Path.Combine(TestTemp.Root, "pod572-" + (shield ? "shield" : "bare") + ".craft");
         File.WriteAllText(craftPath, CraftText(shield));
         var partDatabase = Path.Combine(root, "PartDatabase.cfg");
         var physicsCfg = Path.Combine(root, "Physics.cfg");

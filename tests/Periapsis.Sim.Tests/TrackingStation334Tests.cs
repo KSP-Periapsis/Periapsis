@@ -239,7 +239,7 @@ public sealed class TrackingStation334Tests
     {
         var catalogue = PartCatalogue.FromText(GimbalEndToEndTests.GimballedPartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-334-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-334-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "gimbal-test.craft");
         File.WriteAllText(craftPath, GimbalEndToEndTests.GimballedCraftText);
@@ -484,7 +484,7 @@ public sealed class TrackingStation334Tests
         Assert.Null(s.RemoveVessel(0, VesselRemoval.Terminate));
         Assert.Equal(0, s.VesselCount);
 
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-334-save-" + System.Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-334-save-" + System.Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new Periapsis.Sim.Save.GameFolder(root);

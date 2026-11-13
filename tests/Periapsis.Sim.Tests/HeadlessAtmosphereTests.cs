@@ -38,7 +38,7 @@ public class HeadlessAtmosphereTests
     }
 
     private static string NewTempSettingsPath() =>
-        Path.Combine(Path.GetTempPath(), "periapsis-aero-probe-" + Guid.NewGuid().ToString("N") + ".json");
+        Path.Combine(TestTemp.Root, "periapsis-aero-probe-" + Guid.NewGuid().ToString("N") + ".json");
 
     /// <summary>
     /// The reference install root (containing <c>GameData</c>/<c>Physics.cfg</c>/<c>PartDatabase.cfg</c>

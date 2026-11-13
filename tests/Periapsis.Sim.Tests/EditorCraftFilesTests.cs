@@ -47,7 +47,7 @@ PART
         var podId = draft.PlaceRoot("podA");
         draft.Attach(podId, pod.GetAttachmentNodes().First(n => n.Key == "node_stack_bottom"), "tankA", tank.GetAttachmentNodes().First(n => n.Key == "node_stack_top"));
 
-        var directory = Path.Combine(Path.GetTempPath(), "periapsis-274-" + Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(TestTemp.Root, "periapsis-274-" + Guid.NewGuid().ToString("N"));
         try
         {
             var path = EditorCraftFiles.Save(draft, catalogue, "Round Trip", directory);
@@ -77,7 +77,7 @@ PART
         var catalogue = PartCatalogue.FromText(Parts);
         var draft = new EditorAssemblyDraft();
         draft.PlaceRoot("podA");
-        var directory = Path.Combine(Path.GetTempPath(), "periapsis-777-" + Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(TestTemp.Root, "periapsis-777-" + Guid.NewGuid().ToString("N"));
         try
         {
             var named = EditorCraftFiles.WriteLaunch(draft, catalogue, directory, "station2");
@@ -97,7 +97,7 @@ PART
     public void A_missing_or_broken_file_says_why()
     {
         var catalogue = PartCatalogue.FromText(Parts);
-        var directory = Path.Combine(Path.GetTempPath(), "periapsis-274-" + Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(TestTemp.Root, "periapsis-274-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {

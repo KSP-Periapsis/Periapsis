@@ -36,6 +36,7 @@
     <Compile Include="..\Periapsis.Data.Tests\KspCorpus.cs" LinkBase="Corpus" />
     <Compile Include="..\Periapsis.Data.Tests\InstallCache.cs" LinkBase="Corpus" />
     <Compile Include="..\Periapsis.Data.Tests\InstallTier.cs" LinkBase="Corpus" />
+    <Compile Include="..\Periapsis.Data.Tests\TestTemp.cs" LinkBase="Corpus" />
   </ItemGroup>
 
   <!-- Plan 1522 (ADR-019): the mod support projects, found by ModPlugins. -->

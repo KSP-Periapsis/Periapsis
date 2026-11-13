@@ -131,7 +131,7 @@ public sealed class Messages364Tests
     [Fact]
     public void A_game_folder_keeps_the_log_in_the_game_and_a_missing_game_has_none()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-364-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-364-" + Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new GameFolder(root);
@@ -208,7 +208,7 @@ public sealed class Messages364Tests
     {
         var catalogue = PartCatalogue.FromText(GimbalEndToEndTests.GimballedPartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-364-s-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-364-s-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "gimbal-test.craft");
         File.WriteAllText(craftPath, GimbalEndToEndTests.GimballedCraftText);
@@ -433,7 +433,7 @@ public sealed class Messages364Tests
     public void A_craft_left_floating_in_the_sea_after_the_crew_goes_outside_is_kept()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-364-sea-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-364-sea-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {

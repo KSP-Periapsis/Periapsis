@@ -163,7 +163,7 @@ public class Contracts756Tests
         s.Step(1.0);
         Assert.Equal(ContractState.Completed, c.State);
 
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-756-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-756-" + Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new GameFolder(root);

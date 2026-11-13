@@ -69,7 +69,7 @@ public class InventoryPerf460Tests
         var bodiesText = InstallCache.StockBodiesText(dataDir);
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
-        var rig = new Rig { Dir = Path.Combine(Path.GetTempPath(), "periapsis-460-" + Guid.NewGuid().ToString("N")) };
+        var rig = new Rig { Dir = Path.Combine(TestTemp.Root, "periapsis-460-" + Guid.NewGuid().ToString("N")) };
         Directory.CreateDirectory(rig.Dir);
         if (craftPath is null)
         {

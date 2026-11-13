@@ -202,7 +202,7 @@ public sealed class RestRule095Tests
     {
         var catalogue = PartCatalogue.FromText(ToyParts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-rest095-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-rest095-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "toy.craft");
         File.WriteAllText(craftPath, ToyCraft);

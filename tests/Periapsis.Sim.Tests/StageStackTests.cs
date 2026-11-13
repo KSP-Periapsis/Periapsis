@@ -95,7 +95,7 @@ public class StageStackTests
         var (catalogue, _) = InstallCache.PartCatalogueFrom(Path.Combine(gameData, "Squad", "Parts"));
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
 
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-stagestack-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-stagestack-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "recovery.craft");
         File.WriteAllText(craftPath, RecoveryCraftText);

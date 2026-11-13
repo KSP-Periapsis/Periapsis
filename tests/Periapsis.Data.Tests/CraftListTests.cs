@@ -11,7 +11,7 @@ namespace Periapsis.Data.Tests;
 /// <summary>Plan 273: which craft the picker lists and in what order, with every expectation written out by hand.</summary>
 public sealed class CraftListTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "PeriapsisTests", "CraftList_" + Guid.NewGuid());
+    private readonly string _root = Path.Combine(TestTemp.Root, "PeriapsisTests", "CraftList_" + Guid.NewGuid());
 
     [Fact]
     public void ThumbnailPath_FollowsTheInstallsLayout_ShipsThumbsBuildingName()

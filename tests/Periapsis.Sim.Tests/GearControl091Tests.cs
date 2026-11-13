@@ -147,7 +147,7 @@ public class GearControl091Tests
     {
         var catalogue = PartCatalogue.FromText(partsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(StockResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-091g-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-091g-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "plane.craft");
         File.WriteAllText(path, PlaneCraft());
@@ -208,7 +208,7 @@ public class GearControl091Tests
         }
         var catalogue = PartCatalogue.FromText(PartsTemplate);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(StockResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-221-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-221-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "plane.craft");
         File.WriteAllText(path, PlaneCraft());

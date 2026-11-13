@@ -63,7 +63,7 @@ public class ScanSatModdedTests
 
     private static DemoFreePlaySession Fly(string root, double altitude, double inclination, out string folder)
     {
-        folder = Path.Combine(Path.GetTempPath(), "periapsis-1402-" + Guid.NewGuid().ToString("N"));
+        folder = Path.Combine(TestTemp.Root, "periapsis-1402-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var craft = Path.Combine(folder, "scansat.craft");
         File.WriteAllText(craft,

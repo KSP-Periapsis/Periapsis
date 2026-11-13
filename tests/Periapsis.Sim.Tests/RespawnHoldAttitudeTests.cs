@@ -21,7 +21,7 @@ public class RespawnHoldAttitudeTests
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText);
         var densities = CraftResourceBuilder.DensityMap(
             Periapsis.Sim.Config.ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "periapsis-respawnhold-" + System.Guid.NewGuid().ToString("N"));
+        var dir = System.IO.Path.Combine(TestTemp.Root, "periapsis-respawnhold-" + System.Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "test-craft.craft");
         System.IO.File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);

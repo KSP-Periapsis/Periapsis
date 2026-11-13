@@ -15,7 +15,7 @@ public class GameFolderTests : IDisposable
 
     public GameFolderTests()
     {
-        _tempRoot = Path.Combine(Path.GetTempPath(), "periapsis-test-" + Guid.NewGuid().ToString("N"));
+        _tempRoot = Path.Combine(TestTemp.Root, "periapsis-test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempRoot);
         _folder = new GameFolder(_tempRoot);
     }

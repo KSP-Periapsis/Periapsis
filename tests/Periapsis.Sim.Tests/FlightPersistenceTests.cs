@@ -204,7 +204,7 @@ public class FlightPersistenceTests
         var physics = PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg"));
         var dragCubes = DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg"));
 
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-persist-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-persist-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "engine.craft");
         File.WriteAllText(craftPath, EngineCraftText);
@@ -300,7 +300,7 @@ public class FlightPersistenceTests
         var physics = PhysicsConfig.ParseFile(Path.Combine(root, "Physics.cfg"));
         var dragCubes = DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg"));
 
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-persist-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-persist-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "engine.craft");
         File.WriteAllText(craftPath, EngineCraftText);

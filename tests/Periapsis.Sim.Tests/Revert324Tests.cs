@@ -16,7 +16,7 @@ namespace Periapsis.Sim.Tests;
 /// <summary>Plan 324: the revert record, its save round trip, the revert rule's labels and clock, and the craft text helpers. Expected values are hand-written.</summary>
 public class Revert324Tests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-324-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-324-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {

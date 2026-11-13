@@ -123,7 +123,7 @@ public class ResumeNeverDebris626Tests
     {
         var catalogue = PartCatalogue.FromText(Parts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-626-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-626-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "stack.craft");
         File.WriteAllText(craftPath, Craft);

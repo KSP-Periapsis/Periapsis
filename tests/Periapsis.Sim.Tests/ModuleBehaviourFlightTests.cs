@@ -165,7 +165,7 @@ public class ModuleBehaviourFlightTests
         var draft = new EditorAssemblyDraft();
         var parent = draft.InsertRoot(pod.Name, Pose.Identity, massTonnes: pod.MassTonnes);
         draft.Attach(parent, Node(pod, "node_stack_bottom"), cap.Name, Node(cap, "node_stack_top"), cap.MassTonnes);
-        var folder = Path.Combine(Path.GetTempPath(), "periapsis-1395-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(TestTemp.Root, "periapsis-1395-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var craft = Path.Combine(folder, "capacitor-test.craft");
         File.WriteAllText(craft, EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "capacitor-test").ToConfigString());

@@ -71,7 +71,7 @@ public sealed class MovableWindows363Tests
     [Fact]
     public void A_game_keeps_its_own_layout_file()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-363-" + Path.GetRandomFileName());
+        var root = Path.Combine(TestTemp.Root, "periapsis-363-" + Path.GetRandomFileName());
         try
         {
             var folder = new GameFolder(root);

@@ -64,7 +64,7 @@ public class RescueTracking750Tests
     {
         var (s, rescue) = AcceptedRescue();
         var person = rescue.Parameters[0].PersonName!;
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-750-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-750-" + Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new Periapsis.Sim.Save.GameFolder(root);

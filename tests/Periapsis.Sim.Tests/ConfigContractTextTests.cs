@@ -57,7 +57,7 @@ public class ConfigContractTextTests
 
     private static ConfigContractSet Load(string text)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "p1579-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "p1579-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "probe.cfg"), text);
         return ConfigContractLoader.Load(ConfigDatabase.Build(dir));

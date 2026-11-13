@@ -252,7 +252,7 @@ public class ElectricChargePartTwo394Tests
     {
         var catalogue = PartCatalogue.FromText(PartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(ResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-394-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-394-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "ec394.craft");
         File.WriteAllText(craftPath, Craft(extraPart));

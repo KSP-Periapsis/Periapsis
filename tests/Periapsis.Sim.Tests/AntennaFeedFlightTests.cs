@@ -94,7 +94,7 @@ public class AntennaFeedFlightTests
         var root0 = draft.InsertRoot(pod.Name, Pose.Identity, massTonnes: pod.MassTonnes);
         draft.AttachAt(root0, Node(pod, "node_stack_bottom"), reflector.Name, Node(reflector, "node_stack_top"), reflectorPose, reflector.MassTonnes);
         draft.AttachAt(root0, Node(pod, "node_stack_top"), feeder.Name, Node(feeder, "node_stack_bottom"), new Pose(feederPosition, Quat.Identity), feeder.MassTonnes);
-        var folder = Path.Combine(Path.GetTempPath(), "periapsis-1445-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(TestTemp.Root, "periapsis-1445-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var craft = Path.Combine(folder, "feed-test.craft");
         File.WriteAllText(craft, EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "feed-test").ToConfigString());
@@ -153,7 +153,7 @@ public class AntennaFeedFlightTests
         var draft = new EditorAssemblyDraft();
         var parent = draft.InsertRoot(pod.Name, Pose.Identity, massTonnes: pod.MassTonnes);
         draft.Attach(parent, Node(pod, "node_stack_bottom"), cap.Name, Node(cap, "node_stack_top"), cap.MassTonnes);
-        var folder = Path.Combine(Path.GetTempPath(), "periapsis-1445-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(TestTemp.Root, "periapsis-1445-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var craft = Path.Combine(folder, "slider-test.craft");
         File.WriteAllText(craft, EditorAssemblyDraftCraftWriter.Write(draft, catalogue, "slider-test").ToConfigString());

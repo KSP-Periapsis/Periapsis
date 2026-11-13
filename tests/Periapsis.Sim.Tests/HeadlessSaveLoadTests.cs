@@ -43,7 +43,7 @@ public class HeadlessSaveLoadTests
     [Fact]
     public void Save_writes_flightstate_with_vessel()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-save-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-save-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "demo-flight.cfg");
 
@@ -88,7 +88,7 @@ public class HeadlessSaveLoadTests
     [Fact]
     public void Save_two_vessels()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-save2-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-save2-" + Guid.NewGuid().ToString("N"));
         var path = Path.Combine(dir, "two.cfg");
         try
         {
@@ -114,7 +114,7 @@ public class HeadlessSaveLoadTests
     [Fact]
     public void Save_load_round_trip_sma_and_count()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-rt-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-rt-" + Guid.NewGuid().ToString("N"));
         var path = Path.Combine(dir, "rt.cfg");
         try
         {
@@ -156,13 +156,13 @@ public class HeadlessSaveLoadTests
     public void Load_missing_file_throws()
     {
         Assert.Throws<FileNotFoundException>(() =>
-            HeadlessSession.Create(loadPath: Path.Combine(Path.GetTempPath(), "no-such-periapsis-save.cfg")));
+            HeadlessSession.Create(loadPath: Path.Combine(TestTemp.Root, "no-such-periapsis-save.cfg")));
     }
 
     [Fact]
     public void Load_plus_physics_throws()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-lp-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-lp-" + Guid.NewGuid().ToString("N"));
         var path = Path.Combine(dir, "x.cfg");
         try
         {
@@ -186,7 +186,7 @@ public class HeadlessSaveLoadTests
     [Fact]
     public void Load_plus_craft_throws()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-lc-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-lc-" + Guid.NewGuid().ToString("N"));
         var path = Path.Combine(dir, "x.cfg");
         try
         {
@@ -208,7 +208,7 @@ public class HeadlessSaveLoadTests
     [Fact]
     public void Save_after_dock_writes_one_vessel()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-docksave-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-docksave-" + Guid.NewGuid().ToString("N"));
         var path = Path.Combine(dir, "docked.cfg");
         try
         {

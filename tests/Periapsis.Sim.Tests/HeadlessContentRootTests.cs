@@ -36,7 +36,7 @@ public class HeadlessContentRootTests
     [Fact]
     public void Print_content_roots_demo_only_shows_demo_and_no_install()
     {
-        var settings = Path.Combine(Path.GetTempPath(), "periapsis-hcr-" + Guid.NewGuid().ToString("N") + ".json");
+        var settings = Path.Combine(TestTemp.Root, "periapsis-hcr-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
             var (code, err) = RunMain(
@@ -60,9 +60,9 @@ public class HeadlessContentRootTests
     [Fact]
     public void Install_temp_with_GameData_validates_ok()
     {
-        var settings = Path.Combine(Path.GetTempPath(), "periapsis-hcr-" + Guid.NewGuid().ToString("N") + ".json");
+        var settings = Path.Combine(TestTemp.Root, "periapsis-hcr-" + Guid.NewGuid().ToString("N") + ".json");
         var install = Directory.CreateDirectory(
-            Path.Combine(Path.GetTempPath(), "periapsis-fake-install-" + Guid.NewGuid().ToString("N")));
+            Path.Combine(TestTemp.Root, "periapsis-fake-install-" + Guid.NewGuid().ToString("N")));
         try
         {
             Directory.CreateDirectory(Path.Combine(install.FullName, "GameData"));
@@ -94,9 +94,9 @@ public class HeadlessContentRootTests
     [Fact]
     public void Invalid_install_fails_fast_nonzero()
     {
-        var settings = Path.Combine(Path.GetTempPath(), "periapsis-hcr-" + Guid.NewGuid().ToString("N") + ".json");
+        var settings = Path.Combine(TestTemp.Root, "periapsis-hcr-" + Guid.NewGuid().ToString("N") + ".json");
         var empty = Directory.CreateDirectory(
-            Path.Combine(Path.GetTempPath(), "periapsis-bad-install-" + Guid.NewGuid().ToString("N")));
+            Path.Combine(TestTemp.Root, "periapsis-bad-install-" + Guid.NewGuid().ToString("N")));
         try
         {
             var (code, err) = RunMain(
@@ -120,7 +120,7 @@ public class HeadlessContentRootTests
     [Fact]
     public void Existing_demo_run_without_new_flags_still_works()
     {
-        var settings = Path.Combine(Path.GetTempPath(), "periapsis-hcr-" + Guid.NewGuid().ToString("N") + ".json");
+        var settings = Path.Combine(TestTemp.Root, "periapsis-hcr-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
             // Empty settings path → demo-only load; no install flags.

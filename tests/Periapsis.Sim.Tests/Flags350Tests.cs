@@ -54,7 +54,7 @@ public class Flags350Tests
     [Fact]
     public void GameFolder_WritesAndReadsTheFlag()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-flag-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-flag-" + Guid.NewGuid().ToString("N"));
         try
         {
             var folder = new GameFolder(root);
@@ -75,9 +75,9 @@ public class Flags350Tests
     [Fact]
     public void UserFlagsFolder_IsBesideTheSavesRoot()
     {
-        var root = Path.Combine(Path.GetTempPath(), "somewhere", "Saves");
-        Assert.Equal(Path.Combine(Path.GetTempPath(), "somewhere", "Flags"), SavesLocation.UserFlagsFolder(root));
-        Assert.Equal(Path.Combine(Path.GetTempPath(), "somewhere", "Flags"), SavesLocation.UserFlagsFolder(root + Path.DirectorySeparatorChar));
+        var root = Path.Combine(TestTemp.Root, "somewhere", "Saves");
+        Assert.Equal(Path.Combine(TestTemp.Root, "somewhere", "Flags"), SavesLocation.UserFlagsFolder(root));
+        Assert.Equal(Path.Combine(TestTemp.Root, "somewhere", "Flags"), SavesLocation.UserFlagsFolder(root + Path.DirectorySeparatorChar));
     }
 
     [Fact]

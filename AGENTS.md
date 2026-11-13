@@ -101,6 +101,8 @@ first for layout, build, and test commands; this file is rules and workflow, not
 
 ## Build & test
 
+Tests make temporary files only under `TestTemp.Root` (`tests/Periapsis.Data.Tests/TestTemp.cs`, plan 1632): a per-process `run-<pid>-<id>` folder under `C:\tmp\periapsis-tests` on Windows, `<system temp>/periapsis-tests` elsewhere, or `PERIAPSIS_TEST_TEMP`, deleted at process exit (a killed run's folder by the next run); never call `Path.GetTempPath()` in a test.
+
 ```
 dotnet test Periapsis.sln --filter "Tier!=Install&Tier!=Slow"   # quick tier, about 1 minute: what an agent runs
 dotnet test Periapsis.sln                                         # full suite: the orchestrator, about once per 3 merges

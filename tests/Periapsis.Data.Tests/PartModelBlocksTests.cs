@@ -11,7 +11,7 @@ public sealed class PartModelBlocksTests
 
     private static string GameDataWith(params string[] models)
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-blocks-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-blocks-" + Guid.NewGuid().ToString("N"));
         foreach (var model in models)
         {
             var file = Path.Combine(root, model.Replace('/', Path.DirectorySeparatorChar) + ".mu");

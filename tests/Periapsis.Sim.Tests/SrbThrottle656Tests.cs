@@ -67,7 +67,7 @@ public class SrbThrottle656Tests
     public void A_lit_booster_beside_a_liquid_engine_keeps_full_thrust_at_any_throttle()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-srb656-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-srb656-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {

@@ -48,7 +48,7 @@ public class SwitchBack122Tests
         var catalogue = PartCatalogue.FromText(GimbalEndToEndTests.GimballedPartsText);
         var densities = CraftResourceBuilder.DensityMap(
             ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-122b-" + System.Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-122b-" + System.Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "gimbal-test.craft");
         File.WriteAllText(craftPath, GimbalEndToEndTests.GimballedCraftText);

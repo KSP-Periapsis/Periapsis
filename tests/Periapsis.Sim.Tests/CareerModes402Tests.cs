@@ -21,7 +21,7 @@ namespace Periapsis.Sim.Tests;
 /// <summary>Plan 402 (career step 01): the mode table, the difficulty presets and options, game.json and career.json, and the rules that read a difficulty today.</summary>
 public class CareerModes402Tests
 {
-    private static string TempRoot() => Path.Combine(Path.GetTempPath(), "periapsis-402-" + System.Guid.NewGuid().ToString("N"));
+    private static string TempRoot() => Path.Combine(TestTemp.Root, "periapsis-402-" + System.Guid.NewGuid().ToString("N"));
 
     private static void Cleanup(string root)
     {

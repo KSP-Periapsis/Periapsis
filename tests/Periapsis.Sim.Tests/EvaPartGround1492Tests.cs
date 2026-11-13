@@ -82,7 +82,7 @@ public class EvaPartGround1492Tests
     {
         var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + RoverPart);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-eva1492-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-eva1492-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "rover.craft");
         File.WriteAllText(craftPath, Craft(extraParts));

@@ -30,11 +30,11 @@ public class CacheManagerTests
     public CacheManagerTests()
     {
         _testCacheRoot = Path.Combine(
-            Path.GetTempPath(),
+            TestTemp.Root,
             "PeriapsisTests",
             $"CacheManager_{Guid.NewGuid()}");
         _testSourceDir = Path.Combine(
-            Path.GetTempPath(),
+            TestTemp.Root,
             "PeriapsisTests",
             $"SourceDir_{Guid.NewGuid()}");
         Directory.CreateDirectory(_testCacheRoot);

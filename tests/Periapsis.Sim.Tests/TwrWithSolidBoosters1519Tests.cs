@@ -117,7 +117,7 @@ public class TwrWithSolidBoosters1519Tests
     {
         var catalogue = PartCatalogue.FromText(Parts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(Resources));
-        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "periapsis-twr1519-" + System.Guid.NewGuid().ToString("N"));
+        var dir = System.IO.Path.Combine(TestTemp.Root, "periapsis-twr1519-" + System.Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var path = System.IO.Path.Combine(dir, "t.craft");
         System.IO.File.WriteAllText(path, CraftText);

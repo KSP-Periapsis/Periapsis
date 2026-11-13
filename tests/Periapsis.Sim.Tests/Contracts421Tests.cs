@@ -973,7 +973,7 @@ public class Contracts421Tests
         f.Engine.Decline(offers[2].Id, f.Ut);
         f.Engine.Cancel(offers[1].Id, f.Ut);
         f.Engine.Observe(f.Ut, new[] { Obs("v", "Home", ContractSituation.Orbiting, ap: 1, pe: 1, inclination: 0) });
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-book-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-book-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         CareerStore.Save(dir, f.State);
         var back = CareerStore.Load(dir);

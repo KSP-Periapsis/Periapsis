@@ -261,7 +261,7 @@ public class DMagicScienceTests
     {
         if (ModRoot() is not { } root)
             return null;
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-dm-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-dm-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craft = Path.Combine(dir, "dm.craft");
         File.WriteAllText(craft, CraftText(child, above));

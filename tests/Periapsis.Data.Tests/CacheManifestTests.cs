@@ -35,11 +35,11 @@ public class CacheManifestTests
     public CacheManifestTests()
     {
         _testCacheRoot = Path.Combine(
-            Path.GetTempPath(),
+            TestTemp.Root,
             "PeriapsisTests",
             $"CacheManifest_{Guid.NewGuid()}");
         _testSourceDir = Path.Combine(
-            Path.GetTempPath(),
+            TestTemp.Root,
             "PeriapsisTests",
             $"CacheManifestSource_{Guid.NewGuid()}");
         Directory.CreateDirectory(_testCacheRoot);
@@ -428,7 +428,7 @@ public class CacheManifestTests
     public void DecodedTextureCache_TruncatedFile_ReadAssMiss()
     {
         // Arrange: simulate a partial write by creating a truncated file
-        var tempDir = Path.Combine(Path.GetTempPath(), $"DecodedCacheTest_{Guid.NewGuid()}");
+        var tempDir = Path.Combine(TestTemp.Root, $"DecodedCacheTest_{Guid.NewGuid()}");
         Directory.CreateDirectory(tempDir);
 
         try
@@ -453,7 +453,7 @@ public class CacheManifestTests
     public void DecodedTextureCache_SubsequentSaveReplacesPartial()
     {
         // Arrange: simulate a partial write, then save a good blob
-        var tempDir = Path.Combine(Path.GetTempPath(), $"DecodedCacheReplace_{Guid.NewGuid()}");
+        var tempDir = Path.Combine(TestTemp.Root, $"DecodedCacheReplace_{Guid.NewGuid()}");
         Directory.CreateDirectory(tempDir);
 
         try

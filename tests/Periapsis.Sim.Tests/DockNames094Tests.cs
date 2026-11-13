@@ -286,7 +286,7 @@ public class DockNames094Tests
     {
         var catalogue = PartCatalogue.FromText(SessionParts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-094-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-094-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "undock.craft");
         File.WriteAllText(craftPath, SessionCraft);
@@ -345,7 +345,7 @@ public class DockNames094Tests
     {
         var catalogue = PartCatalogue.FromText(SessionParts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-094p-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-094p-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         craftPath = Path.Combine(dir, "dock.craft");
         File.WriteAllText(craftPath, craftText ?? SessionCraft);
@@ -415,7 +415,7 @@ public class DockNames094Tests
         // (nose up). The orbital spawn must not inherit that hold, or the craft swings away from the target.
         var catalogue = PartCatalogue.FromText(SessionParts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-094h-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-094h-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "dock.craft");
         File.WriteAllText(craftPath, SessionCraft);
@@ -525,7 +525,7 @@ public class DockNames094Tests
     {
         var catalogue = PartCatalogue.FromText(MassParts);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-094m-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-094m-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "dock.craft");
         File.WriteAllText(craftPath, MassCraft);

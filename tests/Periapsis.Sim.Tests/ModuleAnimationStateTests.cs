@@ -337,7 +337,7 @@ public class ModuleAnimationStateTests
     {
         var catalogue = PartCatalogue.FromText(DeployEnginePartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-1403-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-1403-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "deploy-engine.craft");
         File.WriteAllText(craftPath, GimbalEndToEndTests.GimballedCraftText);

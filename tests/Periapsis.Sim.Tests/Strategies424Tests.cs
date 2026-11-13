@@ -572,7 +572,7 @@ STRATEGY
     [Fact]
     public void The_strategies_in_force_survive_a_save_and_a_load()
     {
-        var folder = Path.Combine(Path.GetTempPath(), "periapsis-424-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(TestTemp.Root, "periapsis-424-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         _folders.Add(folder);
         var rig = Make(reputation: 200);
@@ -600,7 +600,7 @@ STRATEGY
     [Fact]
     public void A_game_saved_before_strategies_loads_with_none_in_force()
     {
-        var folder = Path.Combine(Path.GetTempPath(), "periapsis-424-" + Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(TestTemp.Root, "periapsis-424-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         _folders.Add(folder);
         File.WriteAllText(CareerStore.PathIn(folder), "{ \"version\": 1, \"funds\": 5, \"activeStrategies\": [\"old\"] }");

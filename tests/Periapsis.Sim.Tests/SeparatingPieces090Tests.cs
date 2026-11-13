@@ -141,7 +141,7 @@ public class SeparatingPieces090Tests
             ["Oxidizer"] = 5.0,
             ["ElectricCharge"] = 0.0,
         };
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-090-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-090-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "boosters.craft");
         File.WriteAllText(craftPath, Craft);

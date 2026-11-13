@@ -96,7 +96,7 @@ public class ElectricalEndToEndTests
             ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
 
         var dir = System.IO.Path.Combine(
-            System.IO.Path.GetTempPath(), "periapsis-ec-e2e-" + System.Guid.NewGuid().ToString("N"));
+            TestTemp.Root, "periapsis-ec-e2e-" + System.Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "ec-test.craft");
         System.IO.File.WriteAllText(craftPath, EcCraftText);
@@ -147,7 +147,7 @@ public class ElectricalEndToEndTests
             ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
 
         var dir = System.IO.Path.Combine(
-            System.IO.Path.GetTempPath(), "periapsis-ec-noec-" + System.Guid.NewGuid().ToString("N"));
+            TestTemp.Root, "periapsis-ec-noec-" + System.Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "ec-noec.craft");
         System.IO.File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);

@@ -17,7 +17,7 @@ public class PartConfigIndexTests
 
     public PartConfigIndexTests()
     {
-        _testDir = Path.Combine(Path.GetTempPath(), $"PartConfigIndexTests_{Guid.NewGuid():N}");
+        _testDir = Path.Combine(TestTemp.Root, $"PartConfigIndexTests_{Guid.NewGuid():N}");
         _gameDataDir = Path.Combine(_testDir, "GameData");
         Directory.CreateDirectory(_gameDataDir);
     }

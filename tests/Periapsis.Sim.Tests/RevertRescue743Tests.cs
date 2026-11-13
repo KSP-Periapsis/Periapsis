@@ -48,7 +48,7 @@ public class RevertRescue743Tests
 
     private static void Launch(DemoFreePlaySession s, out RevertRecord record)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-743-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-743-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "launch.craft");
         File.WriteAllText(craftPath, TestCraftHelper.TestCraftText);

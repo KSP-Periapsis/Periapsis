@@ -15,7 +15,7 @@ public class DecodedTextureCacheTests
 
     public DecodedTextureCacheTests()
     {
-        _tempDir = Path.Combine(Path.GetTempPath(), $"DecodedTextureCache_Test_{Guid.NewGuid()}");
+        _tempDir = Path.Combine(TestTemp.Root, $"DecodedTextureCache_Test_{Guid.NewGuid()}");
         Directory.CreateDirectory(_tempDir);
     }
 
@@ -119,7 +119,7 @@ public class DecodedTextureCacheTests
         var mipCount = 5;
 
         var texture = new DecodedTexture(originalData, 16, 16, DecodedFormat.RGBA32, 0, mipCount);
-        var cachePath = Path.Combine(Path.GetTempPath(), $"test_mips_{Guid.NewGuid()}.blob");
+        var cachePath = Path.Combine(TestTemp.Root, $"test_mips_{Guid.NewGuid()}.blob");
 
         // Act
         var saved = DecodedTextureCache.SaveTexture(cachePath, texture);
@@ -139,7 +139,7 @@ public class DecodedTextureCacheTests
     public void PayloadSizeMismatch_RGBA32_TreatsAsMiss()
     {
         // Arrange: write a blob with RGBA32 format and one mip count, but wrong payload size
-        var cachePath = Path.Combine(Path.GetTempPath(), $"test_mismatch_{Guid.NewGuid()}.blob");
+        var cachePath = Path.Combine(TestTemp.Root, $"test_mismatch_{Guid.NewGuid()}.blob");
         var width = 16;
         var height = 16;
         var correctMipCount = 5;
@@ -174,7 +174,7 @@ public class DecodedTextureCacheTests
     public void PayloadSizeMatch_RGBA32_Succeeds()
     {
         // Arrange: write a blob with RGBA32 format and correct payload size for mip count
-        var cachePath = Path.Combine(Path.GetTempPath(), $"test_correct_size_{Guid.NewGuid()}.blob");
+        var cachePath = Path.Combine(TestTemp.Root, $"test_correct_size_{Guid.NewGuid()}.blob");
         var width = 16;
         var height = 16;
         var mipCount = 5;

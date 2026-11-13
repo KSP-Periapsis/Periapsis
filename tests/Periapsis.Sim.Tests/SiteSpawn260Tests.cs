@@ -15,7 +15,7 @@ namespace Periapsis.Sim.Tests;
 /// </summary>
 public sealed class SiteSpawn260Tests : IDisposable
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "periapsis-site-" + Guid.NewGuid().ToString("N"));
+    private readonly string _dir = Path.Combine(TestTemp.Root, "periapsis-site-" + Guid.NewGuid().ToString("N"));
     private readonly string _craft;
     private readonly PartCatalogue _catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText);
     private readonly IReadOnlyDictionary<string, double> _densities =

@@ -174,7 +174,7 @@ PART
         c.Draft.MissionFlag = "Squad/Flags/test";
         var id = target == "engine" ? c.Engine : c.FinLeft;
         Assert.True(c.Draft.ReRoot(id));
-        var directory = Path.Combine(Path.GetTempPath(), "periapsis-393-" + Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(TestTemp.Root, "periapsis-393-" + Guid.NewGuid().ToString("N"));
         try
         {
             var path = EditorCraftFiles.Save(c.Draft, Catalogue, "Rerooted", directory);
@@ -435,7 +435,7 @@ PART
         c.Draft.MissionFlag = "Squad/Flags/test";
         c.Draft.AddStage();
         c.Draft.AssignStage(c.Tank, 1);
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-393-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-393-" + Guid.NewGuid().ToString("N"));
         try
         {
             var ships = Path.Combine(root, "Ships", "VAB");
@@ -479,7 +479,7 @@ PART
     public void A_craft_launched_without_a_name_or_file_reopens_unnamed()
     {
         var c = Build();
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-393-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-393-" + Guid.NewGuid().ToString("N"));
         try
         {
             var launch = EditorCraftFiles.WriteLaunch(c.Draft, Catalogue, root);

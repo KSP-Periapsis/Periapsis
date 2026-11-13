@@ -8,7 +8,7 @@ namespace Periapsis.Sim.Tests;
 /// <summary>Plan 328: a new game has no save point until the hub writes one; the rule the hub entry and the game list use.</summary>
 public class NewGameSave328Tests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "periapsis-328-" + Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(TestTemp.Root, "periapsis-328-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {

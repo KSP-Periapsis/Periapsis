@@ -31,7 +31,7 @@ public sealed class SurfaceSpawnFrame286Tests : IDisposable
         """;
 
     private const double StartUt = 11700.7;
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "periapsis-286-" + Guid.NewGuid().ToString("N"));
+    private readonly string _dir = Path.Combine(TestTemp.Root, "periapsis-286-" + Guid.NewGuid().ToString("N"));
     private readonly string _craft;
     private readonly PartCatalogue _catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText);
     private readonly IReadOnlyDictionary<string, double> _densities =

@@ -141,7 +141,7 @@ public class GimbalLiveThrust163Tests
         var catalogue = PartCatalogue.FromText(Parts); 
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(Resources));
         var dir = System.IO.Path.Combine(
-            System.IO.Path.GetTempPath(), "periapsis-gimbal163-" + System.Guid.NewGuid().ToString("N"));
+            TestTemp.Root, "periapsis-gimbal163-" + System.Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var path = System.IO.Path.Combine(dir, "g.craft");
         System.IO.File.WriteAllText(path, Craft(withDryMotor)); 

@@ -200,7 +200,7 @@ PART
     [InstallFact]
     public void Legacy_mesh_key_with_a_config_directory_becomes_an_absolute_model_path()
     {
-        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rcsparts148-" + System.Guid.NewGuid().ToString("N"));
+        var dir = System.IO.Path.Combine(TestTemp.Root, "rcsparts148-" + System.Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         PartDefinition part;
         try

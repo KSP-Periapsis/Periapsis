@@ -148,7 +148,7 @@ public class ReentryHeatingFit578Tests
     private static DemoFreePlaySession MakeSession()
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRoot!;
-        var craftPath = Path.Combine(Path.GetTempPath(), "capsule578.craft");
+        var craftPath = Path.Combine(TestTemp.Root, "capsule578.craft");
         File.WriteAllText(craftPath, CraftText);
         var partDatabase = Path.Combine(root, "PartDatabase.cfg");
         var physicsCfg = Path.Combine(root, "Physics.cfg");

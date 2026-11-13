@@ -32,7 +32,7 @@ public class KvCradleReleaseTests
     private static (DemoFreePlaySession Session, PartDefinition Pod) Create(string pod)
     {
         var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
-        var craftPath = Path.Combine(Path.GetTempPath(), "cradle1070-" + pod + ".craft");
+        var craftPath = Path.Combine(TestTemp.Root, "cradle1070-" + pod + ".craft");
         File.WriteAllText(craftPath, CraftText(pod));
         var gameData = Path.Combine(root, "GameData");
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);

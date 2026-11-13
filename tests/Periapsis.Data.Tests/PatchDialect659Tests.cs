@@ -347,7 +347,7 @@ public sealed class PatchDialect659Tests
     [Fact]
     public void Census_counts_synthetic_database()
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-659-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-659-" + Guid.NewGuid().ToString("N"));
         try
         {
             var gameData = Path.Combine(root, "GameData");

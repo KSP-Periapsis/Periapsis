@@ -273,7 +273,7 @@ public class RotorFlight458Tests
     {
         var catalogue = PartCatalogue.FromText(Parts(charge, fuel, intakeAir));
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(Resources));
-        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "periapsis-453-" + Guid.NewGuid().ToString("N"));
+        var dir = System.IO.Path.Combine(TestTemp.Root, "periapsis-453-" + Guid.NewGuid().ToString("N"));
         System.IO.Directory.CreateDirectory(dir);
         var craftPath = System.IO.Path.Combine(dir, "spinner.craft");
         System.IO.File.WriteAllText(craftPath, CraftText(rotorPart, blades, rotor));

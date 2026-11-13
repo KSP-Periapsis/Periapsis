@@ -20,7 +20,7 @@ public class BootRouting272Tests
     [InstallFact]
     public void Empty_folder_and_folder_without_GameData_are_rejected_and_route_to_the_picker()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-272-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-272-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
@@ -40,7 +40,7 @@ public class BootRouting272Tests
     [InstallFact]
     public void Folder_with_GameData_routes_by_the_request()
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-272-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-272-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path.Combine(dir, "GameData"));
         try
         {

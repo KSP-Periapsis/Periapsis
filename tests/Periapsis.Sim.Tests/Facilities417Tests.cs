@@ -64,7 +64,7 @@ public class Facilities417Tests : IDisposable
         [FacilityBuildings.AstronautComplex] = new[] { 20000.0, 75000.0, 282000.0 },
     });
 
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "periapsis-fac417-" + Guid.NewGuid().ToString("N"));
+    private readonly string _dir = Path.Combine(TestTemp.Root, "periapsis-fac417-" + Guid.NewGuid().ToString("N"));
 
     public Facilities417Tests() => Directory.CreateDirectory(_dir);
 

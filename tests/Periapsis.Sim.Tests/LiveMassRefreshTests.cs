@@ -187,7 +187,7 @@ public class LiveMassRefreshTests
         var catalogue = PartCatalogue.FromText(FlightParts);
         var densities = CraftResourceBuilder.DensityMap(
             ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-livemass-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-livemass-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "live-mass.craft");
         File.WriteAllText(craftPath, FlightCraft);

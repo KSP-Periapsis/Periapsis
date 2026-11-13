@@ -12,7 +12,7 @@ public sealed class ModConfigTolerance
 {
     private static string Temp(params (string Path, string Text)[] files)
     {
-        var root = Path.Combine(Path.GetTempPath(), "periapsis-1388-" + Guid.NewGuid().ToString("N"));
+        var root = Path.Combine(TestTemp.Root, "periapsis-1388-" + Guid.NewGuid().ToString("N"));
         foreach (var (path, text) in files)
         {
             var full = Path.Combine(root, path);

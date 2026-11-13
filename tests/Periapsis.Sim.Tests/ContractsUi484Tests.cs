@@ -117,7 +117,7 @@ public class ContractsUi484Tests
         Assert.Null(f.Engine.Accept(offers[0].Id, f.Ut, Array.Empty<VesselObservation>()));
         var numbers = f.Engine.Book.Contracts.ToDictionary(c => c.Id, c => c.Number);
         var next = f.Engine.Book.NextNumber;
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-numbers-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-numbers-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         CareerStore.Save(dir, f.State);
         var back = CareerStore.Load(dir)!.Contracts!;

@@ -228,7 +228,7 @@ public class PartVariants209Tests
 
     private static DemoFreePlaySession Session(string craftText)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-209-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-209-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "variants209.craft");
         File.WriteAllText(craftPath, craftText);

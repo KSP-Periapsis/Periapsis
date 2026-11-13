@@ -63,7 +63,7 @@ public class EvaChuteTests
         var bodiesText = InstallCache.StockBodiesText(dataDir);
         var (catalogue, _) = InstallCache.PartCatalogueFrom(gameData);
         var densities = Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnitFromDirectory(gameData);
-        var rig = new Rig { Dir = Path.Combine(Path.GetTempPath(), "periapsis-evachute-" + Guid.NewGuid().ToString("N")) };
+        var rig = new Rig { Dir = Path.Combine(TestTemp.Root, "periapsis-evachute-" + Guid.NewGuid().ToString("N")) };
         Directory.CreateDirectory(rig.Dir);
         var craftPath = Path.Combine(rig.Dir, "pod.craft");
         File.WriteAllText(craftPath, PodCraft);

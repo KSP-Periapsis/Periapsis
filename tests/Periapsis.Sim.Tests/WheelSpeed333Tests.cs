@@ -225,7 +225,7 @@ public class WheelSpeed333Tests
             craftText = RoverCraft.Replace("test.roverCore_1", "roverBody_v2_1").Replace("test.wheel_", "roverWheel1_10");
             bodyId = StockBodyConfigGenerator.GetBodyId("Kerbin");
         }
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-m1-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-m1-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {

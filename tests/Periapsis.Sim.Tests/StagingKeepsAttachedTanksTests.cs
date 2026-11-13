@@ -142,7 +142,7 @@ public class StagingKeepsAttachedTanksTests
             ["Oxidizer"] = 5.0,
             ["ElectricCharge"] = 0.0,
         };
-        var dir = Path.Combine(Path.GetTempPath(), "periapsis-083-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-083-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var craftPath = Path.Combine(dir, "staging.craft");
         File.WriteAllText(craftPath, craftText);

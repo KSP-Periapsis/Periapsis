@@ -9,7 +9,7 @@ public class ContentRootTests
     [Fact]
     public void Temp_dir_without_GameData_validation_fails_clearly()
     {
-        var temp = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "periapsis-cr-" + Guid.NewGuid().ToString("N")));
+        var temp = Directory.CreateDirectory(Path.Combine(TestTemp.Root, "periapsis-cr-" + Guid.NewGuid().ToString("N")));
         try
         {
             var result = InstallValidator.Validate(temp.FullName);
@@ -27,7 +27,7 @@ public class ContentRootTests
     [Fact]
     public void Temp_dir_with_empty_GameData_validation_succeeds()
     {
-        var temp = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "periapsis-cr-" + Guid.NewGuid().ToString("N")));
+        var temp = Directory.CreateDirectory(Path.Combine(TestTemp.Root, "periapsis-cr-" + Guid.NewGuid().ToString("N")));
         try
         {
             var gameData = Directory.CreateDirectory(Path.Combine(temp.FullName, "GameData"));
@@ -64,12 +64,12 @@ public class ContentRootTests
     [Fact]
     public void Path_not_found_and_not_directory_have_clear_codes()
     {
-        var missing = Path.Combine(Path.GetTempPath(), "periapsis-no-such-" + Guid.NewGuid().ToString("N"));
+        var missing = Path.Combine(TestTemp.Root, "periapsis-no-such-" + Guid.NewGuid().ToString("N"));
         var missingResult = InstallValidator.Validate(missing);
         Assert.Equal(InstallValidationCode.PathNotFound, missingResult.Code);
         Assert.Contains(missing, missingResult.Message, StringComparison.OrdinalIgnoreCase);
 
-        var file = Path.Combine(Path.GetTempPath(), "periapsis-file-" + Guid.NewGuid().ToString("N") + ".txt");
+        var file = Path.Combine(TestTemp.Root, "periapsis-file-" + Guid.NewGuid().ToString("N") + ".txt");
         File.WriteAllText(file, "x");
         try
         {
@@ -85,14 +85,14 @@ public class ContentRootTests
     [Fact]
     public void Settings_save_reload_round_trip_to_temp_path()
     {
-        var path = Path.Combine(Path.GetTempPath(), "periapsis-settings-" + Guid.NewGuid().ToString("N") + ".json");
+        var path = Path.Combine(TestTemp.Root, "periapsis-settings-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
             var missing = ContentRootSettingsStore.Load(path);
             Assert.Equal(ContentRootMode.DemoOnly, missing.Mode);
             Assert.Null(missing.InstallPath);
 
-            var installDir = Path.Combine(Path.GetTempPath(), "fake-install");
+            var installDir = Path.Combine(TestTemp.Root, "fake-install");
             var saved = ContentRootSettings.WithInstall(installDir);
             ContentRootSettingsStore.Save(saved, path);
             Assert.True(File.Exists(path));
@@ -116,7 +116,7 @@ public class ContentRootTests
     [Fact]
     public void Resolve_with_valid_install_sets_install_mode()
     {
-        var temp = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "periapsis-cr-" + Guid.NewGuid().ToString("N")));
+        var temp = Directory.CreateDirectory(Path.Combine(TestTemp.Root, "periapsis-cr-" + Guid.NewGuid().ToString("N")));
         try
         {
             Directory.CreateDirectory(Path.Combine(temp.FullName, "GameData"));
@@ -137,7 +137,7 @@ public class ContentRootTests
     [Fact]
     public void ResolveSettingsPath_prefers_explicit_over_default()
     {
-        var explicitPath = Path.Combine(Path.GetTempPath(), "explicit-settings.json");
+        var explicitPath = Path.Combine(TestTemp.Root, "explicit-settings.json");
         var resolved = ContentRootSettingsStore.ResolveSettingsPath(explicitPath);
         Assert.Equal(Path.GetFullPath(explicitPath), resolved);
         Assert.Contains("Periapsis", ContentRootSettingsStore.DefaultSettingsPath, StringComparison.OrdinalIgnoreCase);
