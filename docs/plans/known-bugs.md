@@ -17,10 +17,6 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
-### The macOS edition of the original game is not accepted as an install - [verified]
-
-The reference install's macOS edition has a different folder structure from the Windows edition: its data folders sit inside the app bundle. Periapsis's install finder expects the Windows layout, so pointing it at a macOS-edition install fails. The owner's workaround for Mac players for now: download the Windows edition of the original game (for example through the store's platform option) and point Periapsis at that. `README.md` and the release notes say so.
-
 ### `-harness deploy-debug` fails on main - [verified]
 
 Plan 1623 ran it on `origin/main` b28f7a65 (low quality, 1280x720). It fails before its placement steps: "a press on empty space must close an unpinned window (open: 1)" and the two related window checks fail. Then "the craft must rest on the surface" fails after the home landing (the science line says flying low). The craft crashes, and every later placement is refused, so the moon, other-planet, sea-planet (plan 1623) and camera-up checks measure nothing.

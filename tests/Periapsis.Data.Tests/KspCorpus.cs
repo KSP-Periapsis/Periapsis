@@ -83,12 +83,12 @@ public static class KspCorpus
             if (data == null)
                 return null;
 
-            var name = new DirectoryInfo(data).Name;
-            return string.Equals(name, "KSP_x64_Data", StringComparison.OrdinalIgnoreCase)
-                ? Path.GetDirectoryName(data)
-                : data;
+            return RootOf(data);
         }
     }
+
+    /// <summary>The install root of a located data folder (any edition's layout, plan 1637), or the path itself when it is a root.</summary>
+    private static string RootOf(string data) => Periapsis.Data.Content.InstallLayout.InstallRootOfDataDirectory(data) ?? data;
 
     /// <summary>
     /// The install the machine really has (mods and all), or <c>null</c>. <see cref="InstallRoot"/> is its stock-only view
@@ -101,8 +101,7 @@ public static class KspCorpus
             var data = Note(RealLocated.Value);
             if (data == null)
                 return null;
-            var name = new DirectoryInfo(data).Name;
-            return string.Equals(name, "KSP_x64_Data", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(data) : data;
+            return RootOf(data);
         }
     }
 
@@ -119,16 +118,14 @@ public static class KspCorpus
         var real = LocateReal();
         if (real == null)
             return null;
-        var name = new DirectoryInfo(real).Name;
-        var root = string.Equals(name, "KSP_x64_Data", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(real)! : real;
+        var root = RootOf(real);
         var gameData = Path.Combine(root, "GameData");
         if (!Periapsis.Data.Content.ModFolderReport.HasModFolders(gameData))
             return real;
         try
         {
             var view = StockView.Build(root);
-            var viewData = Path.Combine(view, "KSP_x64_Data");
-            return Directory.Exists(viewData) ? viewData : view;
+            return Periapsis.Data.Content.InstallLayout.ResolveDataDirectory(view) ?? view;
         }
         catch (Exception ex)
         {
@@ -169,8 +166,8 @@ public static class KspCorpus
 
     private static string? Qualify(string installRoot)
     {
-        var data = Path.Combine(installRoot, "KSP_x64_Data");
-        if (File.Exists(Path.Combine(data, "sharedassets9.assets")))
+        var data = Periapsis.Data.Content.InstallLayout.ResolveDataDirectory(installRoot);
+        if (data != null && File.Exists(Path.Combine(data, "sharedassets9.assets")))
             return data;
         if (File.Exists(Path.Combine(installRoot, "sharedassets9.assets")))
             return installRoot;

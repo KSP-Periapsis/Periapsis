@@ -22,6 +22,9 @@ public static class InstallValidator
 {
     public const string GameDataDirectoryName = "GameData";
 
+    /// <summary>The physics settings file at the install root (plan 1637: part of the validity check).</summary>
+    public const string PhysicsConfigFileName = "Physics.cfg";
+
     /// <summary>
     /// Validate an optional install root. Null/empty → <see cref="InstallValidationCode.PathEmpty"/>
     /// (not “ok”; callers treating install as optional should branch on empty separately).
@@ -82,7 +85,24 @@ public static class InstallValidator
                 full);
         }
 
-        return InstallValidationResult.Ok(full, gameData);
+        if (!File.Exists(Path.Combine(full, PhysicsConfigFileName)))
+        {
+            return InstallValidationResult.Fail(
+                InstallValidationCode.MissingPhysicsConfig,
+                $"No '{PhysicsConfigFileName}' file in the reference install: {full}. Select the install root.",
+                full);
+        }
+
+        var data = InstallLayout.ResolveDataDirectory(full);
+        if (data is null)
+        {
+            return InstallValidationResult.Fail(
+                InstallValidationCode.MissingDataFolder,
+                $"No player data folder (KSP_x64_Data, KSP_Data or KSP.app/Contents/Resources/Data) in the reference install: {full}.",
+                full);
+        }
+
+        return InstallValidationResult.Ok(full, gameData, data);
     }
 
     /// <summary>

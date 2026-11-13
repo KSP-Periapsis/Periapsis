@@ -557,7 +557,7 @@ public partial class BootFlow : Node
         GD.Print("[Periapsis.Godot] screen: start menu"); // plan 650: the distributable build's start check reads it
         GD.Print($"[Periapsis.Godot] start menu shown {Time.GetTicksMsec()} ms after the engine started"); // plan 1505: the first transition of the loading table
         // Plan 617: the install's menu ambience bed under the music volume while the start menu is up (it needs the install, which the menu is only shown with).
-        if (!string.IsNullOrEmpty(_installRoot) && System.IO.Directory.Exists(System.IO.Path.Combine(_installRoot, "KSP_x64_Data")))
+        if (!string.IsNullOrEmpty(_installRoot) && System.IO.Directory.Exists(Periapsis.Data.Content.InstallLayout.DataDirectory(_installRoot)))
         {
             if (_menuMusic is null || _menuMusic.InstallRoot != _installRoot)
             {
@@ -568,8 +568,8 @@ public partial class BootFlow : Node
             _menuMusic.PlayAmbience(SoundRules.AmbienceClip(SoundRules.AmbienceContext.Menu));
         }
         // Plan 367: the crew figures are read and their textures decoded from here on, in the background, while the player picks a game: by the time a craft is launched they are done.
-        if (!string.IsNullOrEmpty(_installRoot) && System.IO.Directory.Exists(System.IO.Path.Combine(_installRoot, "KSP_x64_Data")))
-            CrewFigureLibrary.PrefetchEarly(System.IO.Path.Combine(_installRoot, "KSP_x64_Data"), new[] { false, true }, GD.Print);
+        if (!string.IsNullOrEmpty(_installRoot) && System.IO.Directory.Exists(Periapsis.Data.Content.InstallLayout.DataDirectory(_installRoot)))
+            CrewFigureLibrary.PrefetchEarly(Periapsis.Data.Content.InstallLayout.DataDirectory(_installRoot), new[] { false, true }, GD.Print);
         // Plan 420: the install-wide data a load reads (the bodies, parts, physics, drag cubes, definitions) and the height and biome maps of the next load are read on threads of their own from
         // here, while the player picks a game; the load then finds them done. A scripted run, or PERIAPSIS_LOADING=off, reads them in the load as before.
         if (_loadingEnabled && !LoadingMode.Legacy && !string.IsNullOrEmpty(_installRoot) && System.IO.Directory.Exists(System.IO.Path.Combine(_installRoot, "GameData")))
@@ -577,13 +577,13 @@ public partial class BootFlow : Node
             Periapsis.Sim.Presentation.BootstrapData.Log = GD.Print;
             Periapsis.Sim.Presentation.BootstrapData.Preload(_installRoot);
             Periapsis.Sim.Presentation.ElevationPrefetch.Start(_installRoot, GD.Print, GD.PushWarning);
-            SharedBodyTextures.Preload(System.IO.Path.Combine(_installRoot, "KSP_x64_Data"));
+            SharedBodyTextures.Preload(Periapsis.Data.Content.InstallLayout.DataDirectory(_installRoot));
         }
         ClearScreen();
         var folder = new GameFolder(_savesRoot);
         // Plan 412: the home planet seen from space behind the menu. A scripted run has none (its timings and pictures are the menu's own) unless PERIAPSIS_MENU_SCENE=on asks for it.
         var sceneEnv = System.Environment.GetEnvironmentVariable("PERIAPSIS_MENU_SCENE");
-        var scene = sceneEnv == "on" || (sceneEnv != "off" && ReadArg("-harness") is null && !string.IsNullOrEmpty(_installRoot) && Directory.Exists(Path.Combine(_installRoot, "KSP_x64_Data")));
+        var scene = sceneEnv == "on" || (sceneEnv != "off" && ReadArg("-harness") is null && !string.IsNullOrEmpty(_installRoot) && Periapsis.Data.Content.InstallLayout.ResolveDataDirectory(_installRoot) is not null);
         if (scene)
             AddBackdrop();
         var menu = new StartMenu(folder, CareerTextsForInstall()) { TransparentBackdrop = scene, ModInfo = ModInfo() };

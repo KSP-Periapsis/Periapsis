@@ -89,7 +89,7 @@ public sealed class BootstrapData
         IsParallel = parallel;
         var root = installRoot;
         var gameData = Path.Combine(root, "GameData");
-        var dataDirectory = Path.Combine(root, "KSP_x64_Data");
+        var dataDirectory = Periapsis.Data.Content.InstallLayout.DataDirectory(root);
         _bodies = Run("body catalogue", () => ReadBodies(dataDirectory));
         // Plan 625: every .cfg of GameData is parsed once (on parallel workers) and the catalogues below read their nodes from that database; the shared copy
         // (ConfigDatabase.ForInstall) is what the catalogues' own FromInstall calls use later, so nothing parses GameData twice.

@@ -169,7 +169,7 @@ public sealed partial class IvaView : Node
 
     private string GameData => Path.Combine(_installRoot, "GameData");
 
-    private string DataDirectory => Path.Combine(_installRoot, "KSP_x64_Data");
+    private string DataDirectory => Periapsis.Data.Content.InstallLayout.DataDirectory(_installRoot);
 
     /// <summary>The camera key: the next view of <see cref="IvaCycle"/>. Returns a message for the player when there is nothing to see, else null.</summary>
     public string? Cycle()

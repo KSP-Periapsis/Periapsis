@@ -74,7 +74,7 @@ public sealed class FacilitySiteSource
     {
         if (string.IsNullOrEmpty(installRoot))
             return null;
-        var dataDirectory = Path.Combine(installRoot, "KSP_x64_Data");
+        var dataDirectory = Periapsis.Data.Content.InstallLayout.DataDirectory(installRoot);
         var path = Path.Combine(dataDirectory, "sharedassets9.assets");
         if (!File.Exists(path))
             return null;

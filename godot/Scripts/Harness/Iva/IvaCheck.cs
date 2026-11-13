@@ -549,7 +549,7 @@ public sealed partial class IvaCheck
         {
             if (interior.SeatNodes[i] is not { } seatNode)
                 continue;
-            var figure = CrewFigureLibrary.CreatePortrait(Path.Combine(_installRoot, "KSP_x64_Data"), i % 2 == 1, CrewFigureLibrary.SeedFor(spaceName + i), _log, slim: (i + spaceName.Length) % 3 == 0); // plan 1454: a third of the figures wear the slim suit; a rig that cannot be read leaves "no figure could be seated"
+            var figure = CrewFigureLibrary.CreatePortrait(Periapsis.Data.Content.InstallLayout.DataDirectory(_installRoot), i % 2 == 1, CrewFigureLibrary.SeedFor(spaceName + i), _log, slim: (i + spaceName.Length) % 3 == 0); // plan 1454: a third of the figures wear the slim suit; a rig that cannot be read leaves "no figure could be seated"
             if (figure is null)
                 continue;
             seatNode.AddChild(figure);

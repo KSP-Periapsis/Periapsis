@@ -412,7 +412,7 @@ public static class CrewFigureLibrary
         if (string.IsNullOrEmpty(gameDataDirectory))
             return null;
         var root = Path.GetDirectoryName(gameDataDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        return root is null ? null : Path.Combine(root, "KSP_x64_Data");
+        return Periapsis.Data.Content.InstallLayout.DataDirectoryOf(root);
     }
 
     private static Material MaterialOf(CrewFigureModel model, SceneMaterialEntry entry)

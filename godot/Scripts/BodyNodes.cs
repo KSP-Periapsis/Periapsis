@@ -121,7 +121,7 @@ public sealed class BodyNodes
         _relief = new ReliefLibrary(log);
         // PERIAPSIS_RELIEF=off draws the globes with the plain standard material (the plan 372 "before" look and its cost reference).
         _reliefAllowed = System.Environment.GetEnvironmentVariable("PERIAPSIS_RELIEF") != "off";
-        _kspDataDirectory = installRoot is null ? null : Path.Combine(installRoot, "KSP_x64_Data");
+        _kspDataDirectory = Periapsis.Data.Content.InstallLayout.DataDirectoryOf(installRoot);
     }
 
     /// <summary>Plan 431: stops the relief bake thread (it makes Godot images, so it must be gone before the scene is torn down).</summary>

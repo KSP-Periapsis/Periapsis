@@ -482,7 +482,7 @@ public sealed class MirrorParityCheck
 
     private Node3D? BuildInterior()
     {
-        var data = System.IO.Path.Combine(_installRoot, "KSP_x64_Data");
+        var data = Periapsis.Data.Content.InstallLayout.DataDirectory(_installRoot);
         var result = EditorInteriorCatalogue.ExtractInterior(data, EditorFacility.VAB, EditorInterior.Tier);
         var plan = EditorInteriorLayout.Plan(result, EditorFacility.VAB);
         if (result.RootNode is not { } root)

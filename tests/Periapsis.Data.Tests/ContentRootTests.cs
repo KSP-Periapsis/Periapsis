@@ -25,12 +25,13 @@ public class ContentRootTests
     }
 
     [Fact]
-    public void Temp_dir_with_empty_GameData_validation_succeeds()
+    public void Temp_dir_with_empty_GameData_physics_and_data_folder_validation_succeeds()
     {
         var temp = Directory.CreateDirectory(Path.Combine(TestTemp.Root, "periapsis-cr-" + Guid.NewGuid().ToString("N")));
         try
         {
-            var gameData = Directory.CreateDirectory(Path.Combine(temp.FullName, "GameData"));
+            InstallLayoutTests.MakeFakeInstall(temp.FullName, InstallLayout.WindowsDataFolderName);
+            var gameData = new DirectoryInfo(Path.Combine(temp.FullName, "GameData"));
             var result = InstallValidator.Validate(temp.FullName);
             Assert.True(result.IsValid);
             Assert.Equal(InstallValidationCode.Ok, result.Code);
@@ -119,7 +120,7 @@ public class ContentRootTests
         var temp = Directory.CreateDirectory(Path.Combine(TestTemp.Root, "periapsis-cr-" + Guid.NewGuid().ToString("N")));
         try
         {
-            Directory.CreateDirectory(Path.Combine(temp.FullName, "GameData"));
+            InstallLayoutTests.MakeFakeInstall(temp.FullName, InstallLayout.WindowsDataFolderName);
             var settings = ContentRootSettings.WithInstall(temp.FullName);
             var roots = ContentRootResolver.Resolve(settings);
             Assert.Equal(ContentRootMode.InstallAndDemo, roots.Mode);

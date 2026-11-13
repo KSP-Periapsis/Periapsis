@@ -120,7 +120,7 @@ public sealed partial class VesselEditor : Node
         _servos = new Lazy<Periapsis.Sim.Robotics.ServoCatalogue>(BuildServoCatalogue, System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
         System.Threading.Tasks.Task.Run(() => _ = _servos.Value);
         // The install's data folder sits beside GameData (the building interiors are read from it).
-        _dataDirectory = Path.Combine(Path.GetDirectoryName(gameDataDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? gameDataDirectory, "KSP_x64_Data");
+        _dataDirectory = Periapsis.Data.Content.InstallLayout.DataDirectory(Path.GetDirectoryName(gameDataDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? gameDataDirectory);
         _draft = new EditorAssemblyDraft(facility) { MissionFlag = FlagLibrary.Agency, WheelCatalogue = catalogue };
         _models.FlagProvider = () => CraftFlag;
         ProcessMode = ProcessModeEnum.Disabled;

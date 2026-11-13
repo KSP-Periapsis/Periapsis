@@ -41,7 +41,7 @@ public class BootRouting272Tests
     public void Folder_with_GameData_routes_by_the_request()
     {
         var dir = Path.Combine(TestTemp.Root, "periapsis-272-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(Path.Combine(dir, "GameData"));
+        InstallLayoutTests.MakeFakeInstall(dir, InstallLayout.WindowsDataFolderName);
         try
         {
             Assert.True(InstallValidator.Validate(dir).IsValid);

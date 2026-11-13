@@ -66,6 +66,8 @@ public class HeadlessContentRootTests
         try
         {
             Directory.CreateDirectory(Path.Combine(install.FullName, "GameData"));
+            File.WriteAllText(Path.Combine(install.FullName, "Physics.cfg"), ""); // plan 1637: an install also needs Physics.cfg and a data folder
+            Directory.CreateDirectory(Path.Combine(install.FullName, "KSP_x64_Data"));
 
             var (code, err) = RunMain(
                 "--install", install.FullName,

@@ -44,7 +44,7 @@ public sealed class InstallAudioLoader
         Guard.ThrowIfNullOrEmpty(installRoot);
         _gameData = Path.Combine(installRoot, "GameData");
         _installRoot = installRoot;
-        _dataDirectory = Path.Combine(installRoot, "KSP_x64_Data");
+        _dataDirectory = InstallLayout.DataDirectory(installRoot);
         _setups = new Lazy<SetupHeaderTable>(() =>
         {
             var player = Path.Combine(_installRoot, "UnityPlayer.dll");

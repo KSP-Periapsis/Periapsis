@@ -9,12 +9,14 @@ public sealed class InstallValidationResult
         InstallValidationCode code,
         string message,
         string? installRoot = null,
-        string? gameDataPath = null)
+        string? gameDataPath = null,
+        string? dataDirectory = null)
     {
         Code = code;
         Message = message ?? throw new ArgumentNullException(nameof(message));
         InstallRoot = installRoot;
         GameDataPath = gameDataPath;
+        DataDirectory = dataDirectory;
     }
 
     public InstallValidationCode Code { get; }
@@ -30,8 +32,11 @@ public sealed class InstallValidationResult
     /// <summary>Resolved <c>GameData</c> directory when validation succeeded.</summary>
     public string? GameDataPath { get; }
 
-    public static InstallValidationResult Ok(string installRoot, string gameDataPath) =>
-        new(InstallValidationCode.Ok, "ok", installRoot, gameDataPath);
+    /// <summary>Resolved player data folder (<see cref="InstallLayout.ResolveDataDirectory"/>) when validation succeeded.</summary>
+    public string? DataDirectory { get; }
+
+    public static InstallValidationResult Ok(string installRoot, string gameDataPath, string dataDirectory) =>
+        new(InstallValidationCode.Ok, "ok", installRoot, gameDataPath, dataDirectory);
 
     public static InstallValidationResult Fail(
         InstallValidationCode code,

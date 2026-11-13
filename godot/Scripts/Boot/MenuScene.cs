@@ -104,7 +104,7 @@ public sealed partial class MenuScene : Node3D
         try
         {
             var started = System.Diagnostics.Stopwatch.StartNew();
-            var data = Path.Combine(installRoot, "KSP_x64_Data");
+            var data = Periapsis.Data.Content.InstallLayout.DataDirectory(installRoot);
             var stock = Periapsis.Data.Scene.BodyCatalogue.BuildFromInstall(data);
             var text = StockBodyConfigGenerator.Generate(stock, data);
             var home = BodyCatalogueConfig.Parse(text).ToList().FirstOrDefault(b => b.Id == FlightSessionBootstrap.HomeBodyId);

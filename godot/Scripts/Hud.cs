@@ -336,7 +336,7 @@ public partial class Hud : CanvasLayer
         root.AddChild(WarpBar);
         Resources = new ResourcesPanel();
         root.AddChild(Resources);
-        Crew = new CrewPanel(_session, () => GoOutsideKeyName(), System.IO.Path.Combine(_installRoot, "KSP_x64_Data"), _log, () => _crewMood);
+        Crew = new CrewPanel(_session, () => GoOutsideKeyName(), Periapsis.Data.Content.InstallLayout.DataDirectory(_installRoot), _log, () => _crewMood);
         root.AddChild(Crew);
         Overlays = new OverlaysPanel();
         root.AddChild(Overlays);

@@ -339,7 +339,7 @@ public partial class Boot
                 break;
             case HubClickKind.OpenAstronautComplex:
                 // Plan 408: the roster with levels; a career game also hires and dismisses.
-                _hub!.View.OpenAstronautComplex(_session!, null, Path.Combine(_installRoot, "KSP_x64_Data"));
+                _hub!.View.OpenAstronautComplex(_session!, null, Periapsis.Data.Content.InstallLayout.DataDirectory(_installRoot));
                 break;
             case HubClickKind.OpenMissionControl:
                 // Plan 422: the contracts screen; a game without contracts says so (and the clock is run first so offers exist before any flight).

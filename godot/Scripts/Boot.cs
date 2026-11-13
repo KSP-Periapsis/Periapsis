@@ -831,7 +831,7 @@ public partial class Boot : Node3D
             // Plan 367: both sexes, whoever is aboard now: a hub has no crew yet, and the craft launched from it brings people of either (asking again for what the menu already asked reads nothing twice).
             sexes.Add(false);
             sexes.Add(true);
-            CrewFigureLibrary.PrefetchEarly(Path.Combine(roots.InstallRoot, "KSP_x64_Data"), sexes, Log);
+            CrewFigureLibrary.PrefetchEarly(Periapsis.Data.Content.InstallLayout.DataDirectory(roots.InstallRoot), sexes, Log);
         }
         // Plan 315: the engine, air and staging sound; a harness run reads the settings file only when the flow opened one (never the player's own).
         _sound = new FlightSound(roots.InstallRoot, Settings, Log);
@@ -855,7 +855,7 @@ public partial class Boot : Node3D
             PlantAgeOf = index => _session?.FlagPlantAgeSeconds(index),
             Site = _boot.PartCatalogue is { } flagCatalogue ? Periapsis.Data.Parts.FlagSiteData.Read(flagCatalogue) : null,
         };
-        FlagFigures.Prefetch(Path.Combine(roots.InstallRoot, "KSP_x64_Data"), Log);
+        FlagFigures.Prefetch(Periapsis.Data.Content.InstallLayout.DataDirectory(roots.InstallRoot), Log);
         _asteroids = new AsteroidNodes(this, () => _bodies?.SharedCatalog, Log); // plan 688
         _comets = new CometNodes(this); // plan 799
         _vessel.HeldRockBuilder = _asteroids.BuildHeld; // plan 697: a held asteroid is a part with no model file
@@ -976,7 +976,7 @@ public partial class Boot : Node3D
         if (_session is not null && System.Environment.GetEnvironmentVariable("PERIAPSIS_CREW_WARMUP") != "off")
         {
             CrewFigureLibrary.NonBlocking = true;
-            _crewWarmup = new CrewWarmup(Path.Combine(roots.InstallRoot, "KSP_x64_Data"), new[] { false, true }, () => _hubActive ? null : _hud?.Crew, Log);
+            _crewWarmup = new CrewWarmup(Periapsis.Data.Content.InstallLayout.DataDirectory(roots.InstallRoot), new[] { false, true }, () => _hubActive ? null : _hud?.Crew, Log);
             AddChild(_crewWarmup);
         }
         // Plan 268: a click on a part opens its window; the hover glows. The picker sits after the HUD so a UI control under the cursor wins.

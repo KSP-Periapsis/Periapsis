@@ -84,7 +84,7 @@ public static class FlightSessionBootstrap
 
         // Stock body catalogue (required).
         var bodyId = request.BodyId;
-        var kspDataDir = Path.Combine(root, "KSP_x64_Data");
+        var kspDataDir = Periapsis.Data.Content.InstallLayout.DataDirectory(root);
         Periapsis.Data.Scene.BodyCatalogue stockBodies;
         string stockConfigText;
         {

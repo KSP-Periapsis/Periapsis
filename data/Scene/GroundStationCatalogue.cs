@@ -54,7 +54,7 @@ public static class GroundStationCatalogue
     {
         if (string.IsNullOrEmpty(installRoot))
             return null;
-        var path = Path.Combine(installRoot, "KSP_x64_Data", "sharedassets9.assets");
+        var path = Path.Combine(Periapsis.Data.Content.InstallLayout.DataDirectory(installRoot), "sharedassets9.assets");
         if (!File.Exists(path))
             return null;
         return Cache.GetOrAdd(Path.GetFullPath(path), full =>

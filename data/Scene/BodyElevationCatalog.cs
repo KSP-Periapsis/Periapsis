@@ -310,7 +310,7 @@ public sealed class BodyElevationCatalog
         if (string.IsNullOrEmpty(installRoot))
             return null;
 
-        var assetsPath = Path.Combine(installRoot, "KSP_x64_Data", "sharedassets9.assets");
+        var assetsPath = Path.Combine(Periapsis.Data.Content.InstallLayout.DataDirectory(installRoot), "sharedassets9.assets");
         if (!File.Exists(assetsPath))
         {
             warn?.Invoke($"[Periapsis] sharedassets9.assets not found at: {assetsPath}");
