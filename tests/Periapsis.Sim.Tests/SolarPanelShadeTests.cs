@@ -73,7 +73,7 @@ public class SolarPanelShadeTests
     }
 
     private static IReadOnlyDictionary<string, string> Shade(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyList<EcVariableGenerator> gens, Vec3 sun) =>
-        SolarPanelShade.Compute(parts, gens, sun, Extents);
+        SolarPanelShade.Compute(parts, gens, sun, Extents).Blocked;
 
     [Fact]
     public void A_panel_with_a_part_between_it_and_the_sun_is_shaded_and_names_that_part()
@@ -107,7 +107,7 @@ public class SolarPanelShadeTests
 
         var apart = new List<CraftAssemblyPart> { Part("panel", "solarPanel", Vec3.Zero), Part("tankA", "tank", new Vec3(0, 2, 0)) };
         var clamps = new HashSet<string>(StringComparer.Ordinal) { "tank" };
-        Assert.Empty(SolarPanelShade.Compute(apart, snapshot.VariableGenerators, Body(0, 1, 0), Extents, clamps));
+        Assert.Empty(SolarPanelShade.Compute(apart, snapshot.VariableGenerators, Body(0, 1, 0), Extents, clamps).Blocked);
     }
 
     [Fact]
@@ -153,7 +153,7 @@ public class SolarPanelShadeTests
 
         // The sun is straight over the tank: the ray from the panel meets it, whatever way the panel turns.
         var behind = Body(0, 1, 0);
-        var shade = cache.Update(parts, snapshot.VariableGenerators, behind, 1.0, Extents, null);
+        var shade = cache.Update(parts, snapshot.VariableGenerators, behind, 1.0, Extents, null).Blocked;
         Assert.True(shade.ContainsKey("panel"));
         var step1 = ElectricalSystem.StepPool(snapshot, inventory, behind, tracking, 100.0, world, Vec3.Zero, sunBodyId: 0, shadedPanels: shade);
         Assert.Equal(0.0, step1.TotalGeneration, 9);
@@ -166,7 +166,7 @@ public class SolarPanelShadeTests
         if (cross.Magnitude < 1e-6)
             cross = Vec3.Cross(axis, Body(1, 0, 0));
         var clear = cross.Normalized;
-        shade = cache.Update(parts, snapshot.VariableGenerators, clear, SolarPanelShadeCache.IntervalSeconds + 0.01, Extents, null);
+        shade = cache.Update(parts, snapshot.VariableGenerators, clear, SolarPanelShadeCache.IntervalSeconds + 0.01, Extents, null).Blocked;
         Assert.False(shade.ContainsKey("panel"));
         var step2 = ElectricalSystem.StepPool(snapshot, inventory, clear, tracking, 100.0, world, Vec3.Zero, sunBodyId: 0, shadedPanels: shade);
         Assert.True(step2.TotalGeneration > 0.0, $"clear of the shade it makes power: {step2.TotalGeneration} (angle in shade {angleInShade}, now {tracking.Get("panel")!.Value.CurrentAngleRadians})");
@@ -194,7 +194,7 @@ public class SolarPanelShadeTests
 
         // A part leaves (a stage press): answered at once.
         var fewer = new List<CraftAssemblyPart> { parts[0] };
-        var shadeAfter = cache.Update(fewer, snapshot.VariableGenerators, Body(0, 1, 0), 0.001, Extents, null);
+        var shadeAfter = cache.Update(fewer, snapshot.VariableGenerators, Body(0, 1, 0), 0.001, Extents, null).Blocked;
         Assert.Equal(3, cache.Measurements);
         Assert.Empty(shadeAfter);
     }
@@ -222,23 +222,91 @@ public class SolarPanelShadeTests
         Assert.Equal(40, snapshot.VariableGenerators.Count);
         var sun = Body(1, 0.4, 0.2);
 
-        var boxes = SolarPanelShade.BuildBoxes(parts, Extents, null, out var origins);
-        IReadOnlyDictionary<string, string> last = SolarPanelShade.None;
-        for (var i = 0; i < 20; i++) // warm-up (JIT)
-            last = SolarPanelShade.Compute(parts, snapshot.VariableGenerators, sun, boxes, origins);
-        for (var i = 0; i < 40; i++) // warm-up (JIT) of the box build too: its first 30 calls run as unoptimised tier-0 code (plan 1672)
-            SolarPanelShade.BuildBoxes(parts, Extents, null, out _);
-        const int runs = 200;
-        var watch = Stopwatch.StartNew();
-        for (var i = 0; i < runs; i++)
-            last = SolarPanelShade.Compute(parts, snapshot.VariableGenerators, sun, boxes, origins);
-        var rays = watch.Elapsed.TotalMilliseconds / runs;
-        watch.Restart();
-        for (var i = 0; i < runs; i++)
-            SolarPanelShade.BuildBoxes(parts, Extents, null, out _);
-        var build = watch.Elapsed.TotalMilliseconds / runs;
-        _out.WriteLine($"600 parts, 40 panels: rays {rays:0.000} ms, boxes {build:0.000} ms, {last.Count} panels shaded");
-        Assert.True(rays < 2.0, $"rays {rays} ms");
-        Assert.True(build < 2.0, $"boxes {build} ms");
+        // Plan 1677: the parts as mesh hulls (a 24-sided tank skin, a flat panel), the shape the flight uses when the install's models read.
+        var hulls = new Dictionary<string, Vec3d[]>(StringComparer.Ordinal) { ["tank"] = Cylinder(0.5, 1.0, 24), ["solarPanel"] = Slab(1.0, 0.1, 1.0) };
+        foreach (var (label, h) in new[] { ("boxes", (Dictionary<string, Vec3d[]>?)null), ("hulls", hulls) })
+        {
+            var shapes = SolarPanelShade.BuildShapes(parts, Extents, null, h);
+            var last = SolarPanelShade.Clear;
+            for (var i = 0; i < 40; i++) // warm-up (JIT): the first 30 calls run as unoptimised tier-0 code (plan 1672)
+            {
+                last = SolarPanelShade.Compute(parts, snapshot.VariableGenerators, sun, shapes);
+                SolarPanelShade.BuildShapes(parts, Extents, null, h);
+            }
+            const int runs = 200;
+            var watch = Stopwatch.StartNew();
+            for (var i = 0; i < runs; i++)
+                last = SolarPanelShade.Compute(parts, snapshot.VariableGenerators, sun, shapes);
+            var rays = watch.Elapsed.TotalMilliseconds / runs;
+            watch.Restart();
+            for (var i = 0; i < runs; i++)
+                SolarPanelShade.BuildShapes(parts, Extents, null, h);
+            var build = watch.Elapsed.TotalMilliseconds / runs;
+            _out.WriteLine($"600 parts, 40 panels, {label}: rays {rays:0.000} ms, shapes {build:0.000} ms, {last.Blocked.Count} panels blocked, {last.LitShare.Count} partly lit");
+            Assert.True(rays < 2.0, $"{label}: rays {rays} ms");
+            // Plan 1677: the shapes are built once per part list (not per cast); the box-only build of origin/main measured 1.4 to 3.3 ms on this shared machine, so 2 ms was a flaky bound.
+            Assert.True(build < 4.0, $"{label}: shapes {build} ms");
+        }
+    }
+
+    private static Vec3d[] Cylinder(double radius, double height, int sides)
+    {
+        var list = new List<Vec3d>();
+        for (var i = 0; i < sides; i++)
+        {
+            var a = 2 * System.Math.PI * i / sides;
+            list.Add(new Vec3d(radius * System.Math.Cos(a), -height / 2, radius * System.Math.Sin(a)));
+            list.Add(new Vec3d(radius * System.Math.Cos(a), height / 2, radius * System.Math.Sin(a)));
+        }
+        return list.ToArray();
+    }
+
+    private static Vec3d[] Slab(double x, double y, double z)
+    {
+        var list = new List<Vec3d>();
+        for (var sx = -1; sx <= 1; sx += 2)
+            for (var sy = -1; sy <= 1; sy += 2)
+                for (var sz = -1; sz <= 1; sz += 2)
+                    list.Add(new Vec3d(sx * x / 2, sy * y / 2, sz * z / 2));
+        return list.ToArray();
+    }
+
+    /// <summary>Plan 1677: a part covering one edge of a panel takes only that share of its output; the round tank's hull lets a ray pass that its square box stopped.</summary>
+    [Fact]
+    public void A_part_over_one_edge_of_the_panel_takes_a_share_and_a_round_hull_lets_a_grazing_ray_pass()
+    {
+        var hulls = new Dictionary<string, Vec3d[]>(StringComparer.Ordinal) { ["tank"] = Cylinder(0.5, 1.0, 24), ["solarPanel"] = Slab(1.0, 0.1, 1.0) };
+        // A tank 2 m over the panel, moved 0.6 m along X: it covers the panel's +X edge only (one column of three of the 3 x 3 rays).
+        var parts = new List<CraftAssemblyPart> { Part("panel", "solarPanel", Vec3.Zero), Part("tankA", "tank", new Vec3(0.6, 2, 0)) };
+        var snapshot = Snapshot(parts, tracking: false, Inventory());
+        var shade = SolarPanelShade.Compute(parts, snapshot.VariableGenerators, Body(0, 1, 0), Extents, null, hulls);
+        Assert.Empty(shade.Blocked);
+        var share = shade.ShareOf("panel");
+        _out.WriteLine($"lit share {share:0.000}");
+        Assert.Equal(6.0 / 9.0, share, 9);
+
+        // The same panel output through the pool: that share of the open panel's.
+        var inventory = Inventory();
+        var gen = snapshot.VariableGenerators[0];
+        var sunAtPanel = gen.NormalBodyFrame.Normalized;
+        var world = World().Value;
+        var open = ElectricalSystem.StepPool(snapshot, inventory, sunAtPanel, new PanelTrackingState(), 1.0, world, Vec3.Zero, sunBodyId: 0);
+        var partly = ElectricalSystem.StepPool(snapshot, inventory, sunAtPanel, new PanelTrackingState(), 1.0, world, Vec3.Zero, sunBodyId: 0,
+            shadedPanels: shade.Blocked, panelLitShare: shade.LitShare);
+        Assert.Equal(open.TotalGeneration * share, partly.TotalGeneration, 6);
+
+        // A round tank straight over the panel and wider than it blocks every ray: blocked and named, with hulls as with boxes. One no wider than the panel leaves its corners lit.
+        var over = new List<CraftAssemblyPart> { Part("panel", "solarPanel", Vec3.Zero), Part("tankA", "tank", new Vec3(0, 2, 0)) };
+        var wide = new Dictionary<string, Vec3d[]>(StringComparer.Ordinal) { ["tank"] = Cylinder(0.75, 1.0, 24), ["solarPanel"] = Slab(1.0, 0.1, 1.0) };
+        Assert.Equal("tankA", SolarPanelShade.Compute(over, snapshot.VariableGenerators, Body(0, 1, 0), Extents, null, wide).Blocked["panel"]);
+        Assert.Equal(4.0 / 9.0, SolarPanelShade.Compute(over, snapshot.VariableGenerators, Body(0, 1, 0), Extents, null, hulls).ShareOf("panel"), 9);
+
+        // A ray past the round tank's 45-degree side: a 0.5 m skin is 0.354 m out along each axis there, the drag box (1 m, shrunk to 0.85) 0.425 m.
+        var small = new Dictionary<string, Vec3d[]>(StringComparer.Ordinal) { ["tank"] = Cylinder(0.5, 1.0, 24), ["solarPanel"] = Slab(0.02, 0.02, 0.02) };
+        var corner = new List<CraftAssemblyPart> { Part("panel", "solarPanel", new Vec3(0.39, 0, 0.39)), Part("tankA", "tank", new Vec3(0, 2, 0)) };
+        var cornerSnap = Snapshot(corner, tracking: false, Inventory());
+        var tankAsBox = new Dictionary<string, Vec3d[]>(StringComparer.Ordinal) { ["solarPanel"] = Slab(0.02, 0.02, 0.02) };
+        Assert.True(SolarPanelShade.Compute(corner, cornerSnap.VariableGenerators, Body(0, 1, 0), Extents, null, tankAsBox).Blocked.ContainsKey("panel"), "the box stops it");
+        Assert.Equal(1.0, SolarPanelShade.Compute(corner, cornerSnap.VariableGenerators, Body(0, 1, 0), Extents, null, small).ShareOf("panel"), 9);
     }
 }

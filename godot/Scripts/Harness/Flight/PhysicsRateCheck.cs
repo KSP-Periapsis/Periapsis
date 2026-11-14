@@ -360,7 +360,9 @@ public sealed class PhysicsRateCheck
             solarPanels = _session.EcSnapshot?.VariableGenerators.Count ?? 0,
             shadedPanels = _session.ShadedPanels.Count,
             shadedPanelBlockers = _session.ShadedPanels.Select(p => p.Key + " <- " + p.Value).ToArray(),
-            panelsBlockedFacingSun = PanelExposures().Count(e => e.BlockedBy is not null),
+            // Plan 1677: the panels a part covers only in part, with the share of their face that sees the sun.
+            partlyShadedPanels = _session.PartlyShadedPanels.Select(p => p.Key + " " + p.Value.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).ToArray(),
+            panelsBlockedFacingSun =PanelExposures().Count(e => e.BlockedBy is not null),
             panelsMakingPower = PanelExposures().Count(e => e.Fraction > 0.0),
             panelShadeMeasurements = _session.PanelShadeMeasurements,
             panelOutputEcPerSecond = Math.Round(_session.LastEcGenerationRate, 3),

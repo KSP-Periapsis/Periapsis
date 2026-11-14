@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Periapsis.Data.Geometry;
+using Periapsis.Data.Parts;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Resources;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Periapsis.Sim.Tests;
+
+/// <summary>
+/// Plan 1677: the owner's scene with the install's own parts. A small monopropellant engine on the end of a tank, 1x6 panels on the tank's side, the sun along the tank's
+/// axis beyond the engine: the engine is narrow and does not cover the panels, so they make (nearly) full power; a tank set in front of a panel still blocks it.
+/// </summary>
+[Trait("Tier", "Install")]
+public class SolarPanelShadeInstallTests
+{
+    private readonly ITestOutputHelper _out;
+    public SolarPanelShadeInstallTests(ITestOutputHelper output) { _out = output; }
+
+    private const string Tank = "fuelTank";
+    private const string Engine = "omsEngine";
+    private const string Panel = "solarPanels4";
+
+    private static (IReadOnlyDictionary<string, DragCube> Extents, IReadOnlyDictionary<string, Vec3d[]> Hulls) Shapes(string root)
+    {
+        var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        var defs = new[] { cat.ByName[Tank], cat.ByName[Engine], cat.ByName[Panel] };
+        var cubes = Periapsis.Sim.Aero.VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
+        var extents = new Dictionary<string, DragCube>(StringComparer.Ordinal);
+        foreach (var d in defs)
+            if (cubes.TryGetValue(d.JoinKey, out var set) && set.Cubes.Count > 0)
+                extents[d.JoinKey] = set.Cubes[0];
+        return (extents, PartHullPoints.Build(defs, root));
+    }
+
+    private static (double Min, double Max) Range(Vec3d[] pts, Func<Vec3d, double> f) => (pts.Min(f), pts.Max(f));
+
+    /// <summary>The owner's craft: the tank upright at the origin, the engine standing on its top end, one panel on each of four sides turned <paramref name="turnDegrees"/> about its mount normal.</summary>
+    private static List<CraftAssemblyPart> Craft(IReadOnlyDictionary<string, Vec3d[]> hulls, double turnDegrees, bool blockerInFront, bool sideEngine = false)
+    {
+        var tank = hulls[Tank];
+        var (_, tankTop) = Range(tank, p => p.Y);
+        var tankRadius = Range(tank, p => p.X).Max;
+        var engine = hulls[Engine];
+        var parts = new List<CraftAssemblyPart>
+        {
+            new("tank", Tank, new Pose(Vec3.Zero, Quat.Identity), MassKg: 1000.0),
+        };
+        // The engine's own lowest point on the tank's top end, nozzle up toward the sun, on the axis.
+        var engineLow = Range(engine, p => p.Y).Min;
+        parts.Add(new("engine", Engine, new Pose(new Vec3(0, tankTop - engineLow, 0), Quat.Identity), MassKg: 50.0));
+
+        // The panel's mesh lies on its mount's outer side: it is turned so its hull's middle is outward (+X before the turn about Y), its origin on the skin.
+        var panel = hulls[Panel];
+        var (pMin, pMax) = Range(panel, p => p.X);
+        var face = pMin + pMax >= 0 ? Quat.Identity : Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI);
+        var turn = Quat.FromAxisAngle(Vec3.UnitX, turnDegrees * System.Math.PI / 180.0);
+        for (var k = 0; k < 4; k++)
+        {
+            var round = Quat.FromAxisAngle(Vec3.UnitY, k * System.Math.PI / 2);
+            var at = round.Rotate(new Vec3(tankRadius, 0, 0));
+            parts.Add(new("panel" + k, Panel, new Pose(at, round * face * turn), MassKg: 10.0));
+        }
+        if (sideEngine)
+        {
+            // The engine mounted on the tank's side near its sunward end, in panel 0's column: its mesh stands out of the skin along its own +Z.
+            var (ezMin, ezMax) = Range(engine, p => p.Z);
+            Assert.True(ezMin + ezMax > 0, "the engine's mesh stands out along its +Z");
+            var outward = Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2);
+            Assert.True(outward.Rotate(Vec3.UnitZ).X > 0.99, "the turn takes +Z outward");
+            parts[1] = new("engine", Engine, new Pose(new Vec3(tankRadius, tankTop - 0.3, 0), outward), MassKg: 50.0);
+        }
+        if (blockerInFront) // a second tank standing over panel 0, a metre beyond the engine's height
+            parts.Add(new("cover", Tank, new Pose(new Vec3(tankRadius + 0.3, tankTop + 2.0, 0), Quat.Identity), MassKg: 1000.0));
+        return parts;
+    }
+
+    private static EcPoolSnapshot Snapshot(List<CraftAssemblyPart> parts)
+    {
+        var solar = new Dictionary<string, SolarPanelEntry> { [Panel] = new SolarPanelEntry(GenerationRate: 1.0, IsDeployable: false, IsTracking: false, IsRetractable: false) };
+        var inv = new ResourceInventory(1.0, new[] { ResourceTank.Create(ResourceDefinition.ElectricCharge, 0, 1000, stage: 0, ecFlowMode: EcFlowMode.PoolOnly) });
+        return ElectricalSystem.BuildSnapshot(parts, inv, solar, new Dictionary<string, GeneratorEntry>(), new Dictionary<string, CommandModuleEntry>(),
+            new Dictionary<string, ReactionWheelEcEntry>());
+    }
+
+    [InstallFact]
+    public void Panels_on_a_tank_side_with_a_small_engine_on_the_sunward_end_get_full_power_and_a_part_in_front_still_blocks()
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
+        var (extents, hulls) = Shapes(root);
+        Assert.True(hulls.ContainsKey(Tank) && hulls.ContainsKey(Engine) && hulls.ContainsKey(Panel), "the three models read");
+        foreach (var key in new[] { Tank, Engine, Panel })
+        {
+            var h = hulls[key];
+            var c = extents.TryGetValue(key, out var cube) ? $"box centre ({cube.Centre.X:0.00},{cube.Centre.Y:0.00},{cube.Centre.Z:0.00}) size ({cube.Extent.X:0.00},{cube.Extent.Y:0.00},{cube.Extent.Z:0.00})" : "no box";
+            _out.WriteLine($"{key}: hull x {Range(h, p => p.X)}, y {Range(h, p => p.Y)}, z {Range(h, p => p.Z)}; {c}");
+        }
+        var sun = CraftAssembly.AssemblyToBodyPosition(Vec3.UnitY);
+        foreach (var turn in new[] { 0.0, 90.0 })
+        {
+            var parts = Craft(hulls, turn, blockerInFront: false);
+            var snap = Snapshot(parts);
+            Assert.Equal(4, snap.VariableGenerators.Count);
+            var before = SolarPanelShade.Compute(parts, snap.VariableGenerators, sun, extents, null, hulls: null);
+            var after = SolarPanelShade.Compute(parts, snap.VariableGenerators, sun, extents, null, hulls);
+            var shares = Enumerable.Range(0, 4).Select(k => after.ShareOf("panel" + k)).ToArray();
+            _out.WriteLine($"turn {turn}: drag boxes blocked {before.Blocked.Count}/4 (partly {before.LitShare.Count}); hulls shares {string.Join(", ", shares.Select(s => s.ToString("0.00")))}");
+            Assert.All(shares, s => Assert.True(s >= 0.85, $"turn {turn}: share {s}"));
+
+            // The engine on the tank's side above panel 0: its narrow body covers a strip of the panel at most, never the whole of it.
+            var side = Craft(hulls, turn, blockerInFront: false, sideEngine: true);
+            var sideSnap = Snapshot(side);
+            var sideBefore = SolarPanelShade.Compute(side, sideSnap.VariableGenerators, sun, extents, null, hulls: null);
+            var sideAfter = SolarPanelShade.Compute(side, sideSnap.VariableGenerators, sun, extents, null, hulls);
+            _out.WriteLine($"turn {turn}, engine on the side over panel 0: drag boxes say {(sideBefore.Blocked.ContainsKey("panel0") ? "blocked" : "share " + sideBefore.ShareOf("panel0").ToString("0.00"))}; hulls share {sideAfter.ShareOf("panel0"):0.00}");
+            Assert.True(sideAfter.ShareOf("panel0") >= 0.5, $"turn {turn}: side engine share {sideAfter.ShareOf("panel0")}");
+            Assert.Equal(1.0, sideAfter.ShareOf("panel2"), 9);
+
+            var covered = Craft(hulls, turn, blockerInFront: true);
+            var coveredSnap = Snapshot(covered);
+            var withCover = SolarPanelShade.Compute(covered, coveredSnap.VariableGenerators, sun, extents, null, hulls);
+            _out.WriteLine($"turn {turn}: with a tank over panel 0: share {withCover.ShareOf("panel0"):0.00}, blocked by {(withCover.Blocked.TryGetValue("panel0", out var b) ? b : "-")}");
+            Assert.True(withCover.ShareOf("panel0") <= 0.35, $"turn {turn}: covered share {withCover.ShareOf("panel0")}");
+            Assert.Equal(1.0, withCover.ShareOf("panel2"), 9);
+        }
+    }
+}

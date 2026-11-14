@@ -467,6 +467,7 @@ public static class ElectricalSystem
     /// <param name="shadedPanels">
     /// Plan 1577: panels whose ray to the sun meets another part (<see cref="SolarPanelShade"/>), by part instance id; they make nothing. Null: none.
     /// </param>
+    /// <param name="panelLitShare">Plan 1677: panels another part covers in part, by instance id, with the share of their face that sees the sun (0 to 1); their output is scaled by it. Null: none.</param>
     /// <returns>Step result with new inventory, state, depletion flag, generation/draw totals.</returns>
     public static EcStepResult StepPool(
         EcPoolSnapshot snapshot,
@@ -489,7 +490,8 @@ public static class ElectricalSystem
         double hibernationSavingRate = 0.0,
         double converterDrawRate = 0.0,
         double servoDrawRate = 0.0,
-        IReadOnlyDictionary<string, string>? shadedPanels = null)
+        IReadOnlyDictionary<string, string>? shadedPanels = null,
+        IReadOnlyDictionary<string, double>? panelLitShare = null)
     {
         if (snapshot is null)
             throw new ArgumentNullException(nameof(snapshot));
@@ -577,7 +579,9 @@ public static class ElectricalSystem
             if (cos <= Epsilon)
                 continue;
 
-            variableGen += gen.ChargeRate * cos * distanceScale * shadowFactor;
+            // Plan 1677: a panel a part covers only in part makes the share of its face that sees the sun.
+            var lit = panelLitShare is { Count: > 0 } && panelLitShare.TryGetValue(gen.PartInstanceId, out var share) ? share : 1.0;
+            variableGen += gen.ChargeRate * cos * distanceScale * shadowFactor * lit;
         }
 
         // d. Compute constant draw (command modules).

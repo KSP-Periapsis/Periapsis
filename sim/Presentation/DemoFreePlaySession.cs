@@ -10212,12 +10212,15 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// <summary>How many times the primary vessel's panel rays were cast (plan 1577; harness cost readout).</summary>
     public int PanelShadeMeasurements => _panelShade.Measurements;
 
-    private IReadOnlyDictionary<string, string> UpdatePanelShade(Periapsis.Sim.World.WorldVessel entry, Vec3 sunDir, double deltaTime)
+    /// <summary>Plan 1677: the primary vessel's panels a part covers only in part, with the share of their face that sees the sun.</summary>
+    public IReadOnlyDictionary<string, double> PartlyShadedPanels => _panelShade.Result.LitShare;
+
+    private SolarPanelShade.ShadeResult UpdatePanelShade(Periapsis.Sim.World.WorldVessel entry, Vec3 sunDir, double deltaTime)
     {
         using var scope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ec.panel-shade");
         return entry.AssemblyParts is { } parts && _ecSnapshot is { } snapshot
-            ? _panelShade.Update(parts, snapshot.VariableGenerators, sunDir, deltaTime, _partExtentsByPartName, _launchClampPartNames)
-            : SolarPanelShade.None;
+            ? _panelShade.Update(parts, snapshot.VariableGenerators, sunDir, deltaTime, _partExtentsByPartName, _launchClampPartNames, _partHullPoints)
+            : SolarPanelShade.Clear;
     }
 
     private ResourceInventory StepElectrical(ResourceInventory inventory, double deltaTime)
@@ -10274,7 +10277,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var result = ElectricalSystem.StepPool(
             _ecSnapshot, inv, sunDir, tracking, deltaTime,
             World, vesselPosition, sunBodyId, entry.DeployStates, WheelDemandFraction(),
-            shadedPanels: shaded,
+            shadedPanels: shaded.Blocked,
+            panelLitShare: shaded.LitShare,
             engineThrustFractions: EngineThrustFractions(entry),
             driveDemandFraction: DriveDemandFraction(),
             drawSuspended: IsClampHeld,
@@ -10384,10 +10388,12 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             }
             var converters = StepConverters(entry, inv, subDt, recordReadout: k == chunks - 1, IsLandedForHarvest(PrimaryVesselIndex, entry), PrimaryVesselIndex);
             inv = converters.Inventory;
+            var stepShade = UpdatePanelShade(entry, stepSunDir, subDt);
             result = ElectricalSystem.StepPool(
                 _ecSnapshot, inv, stepSunDir, tracking, subDt,
                 World, stepPosition, sunBodyId, entry.DeployStates, WheelDemandFraction(),
-                shadedPanels: UpdatePanelShade(entry, stepSunDir, subDt),
+                shadedPanels: stepShade.Blocked,
+                panelLitShare: stepShade.LitShare,
                 shadowFactorOverride: shareOverride,
                 distanceScaleOverride: scaleOverride,
                 drawSuspended: IsClampHeld,
@@ -10472,6 +10478,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 blockedBy = BlockerTitle(entry, blockerId);
                 fraction = 0.0;
             }
+            // Plan 1677: a part covers the panel in part: it makes the share of its face that sees the sun.
+            else if (!retracted && !occluded && !facingAway && _panelShade.Result.LitShare.TryGetValue(partInstanceId, out var litShare))
+                fraction *= litShare;
             // Plan 245: what the panel makes now, the same product the EC step uses (chargeRate x sun fraction).
             return new SolarPanelExposure(fraction, retracted, LastEcOccluderBodyId, facingAway, gen.ChargeRate * fraction, blockedBy);
         }
@@ -10617,7 +10626,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var remaining = toUt - fromUt;
         var currentUt = fromUt;
         var lastDepleted = false;
-        IReadOnlyDictionary<string, string> catchUpShade = SolarPanelShade.None;
+        var catchUpShade = SolarPanelShade.Clear;
+        SolarPanelShade.Shapes? catchUpShapes = null;
         var catchUpShadeSun = Vec3.Zero;
         var catchUpShadeDone = false;
 
@@ -10639,7 +10649,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             // Plan 1577: part shade, cast again only when the sun has moved on the craft by about 2 degrees.
             if (!catchUpShadeDone || Vec3.Dot(catchUpShadeSun, sunDir) < System.Math.Cos(0.035))
             {
-                catchUpShade = SolarPanelShade.Compute(entry.AssemblyParts, snapshot.VariableGenerators, sunDir, _partExtentsByPartName, _launchClampPartNames);
+                if (snapshot.VariableGenerators.Count > 0 && entry.AssemblyParts.Count > 1 && (_partExtentsByPartName is not null || _partHullPoints is not null))
+                {
+                    catchUpShapes ??= SolarPanelShade.BuildShapes(entry.AssemblyParts, _partExtentsByPartName, _launchClampPartNames, _partHullPoints);
+                    catchUpShade = SolarPanelShade.Compute(entry.AssemblyParts, snapshot.VariableGenerators, sunDir, catchUpShapes);
+                }
                 catchUpShadeSun = sunDir;
                 catchUpShadeDone = true;
             }
@@ -10663,7 +10677,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 hibernationSavingRate: HibernationSavingRate(entry),
                 converterGenerationRate: converters.EcRate,
             converterDrawRate: converters.EcDrawRate,
-                shadedPanels: catchUpShade);
+                shadedPanels: catchUpShade.Blocked,
+                panelLitShare: catchUpShade.LitShare);
 
             currentInventory = result.Inventory;
             lastDepleted = result.Depleted;

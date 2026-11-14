@@ -158,8 +158,12 @@ public sealed class SupportPointCache
         }
     }
 
-    private bool TryHull(CraftAssemblyPart p, out Data.Geometry.Vec3d[] points)
+    private bool TryHull(CraftAssemblyPart p, out Data.Geometry.Vec3d[] points) => TryHullOf(_hulls, p, out points);
+
+    /// <summary>The hull points of a part for its variant and B9 subtypes (the most specific entry <paramref name="hulls"/> has); false when it has none.</summary>
+    public static bool TryHullOf(IReadOnlyDictionary<string, Data.Geometry.Vec3d[]>? hulls, CraftAssemblyPart p, out Data.Geometry.Vec3d[] points)
     {
+        var _hulls = hulls;
         points = Array.Empty<Data.Geometry.Vec3d>();
         if (_hulls is null || p.PartName is not { } name)
             return false;
