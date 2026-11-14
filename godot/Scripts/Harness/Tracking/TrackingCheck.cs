@@ -547,13 +547,21 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         DoThenWait(() => Press(T.OpenConfirm?.ConfirmButton), 5);
         Do(CheckDebrisCleared);
 
-        // O. Back: the hub works again, and the flight resumes from the pad.
+        // O. Back: the hub works again. Plan 1608: a pad click opens the craft list (it no longer resumes the flight); the Resume flight button goes on with the flight (plan 1674).
         DoThenWait(() => Press(T.View.BackButton), 3);
         Do(CheckBackToHub);
         DoThenWait(ClickPad, 4);
-        WaitUntil(() => Flight is { HubActive: false }, 10, "the flight from the pad click");
-        Do(() => _report["flightResumedFromPad"] = !Flight.HubActive && !S.Frozen);
-        Do(() => Check(!Flight.HubActive && !S.Frozen, "a click on the pad must still resume the flight after the station"));
+        WaitUntil(() => Flight.OpenCraftPickerWindow is not null, 10, "the craft list from the pad click");
+        Do(() =>
+        {
+            _report["padClickOpensCraftList"] = Flight.OpenCraftPickerWindow is not null && Flight.HubActive;
+            Check(Flight.OpenCraftPickerWindow is not null && Flight.HubActive, "a click on the pad after the station must open the craft list and stay in the hub");
+            Flight.OpenCraftPickerWindow?.Cancel();
+        });
+        DoThenWait(() => (Flight.Hub!.View.FindChild("ResumeFlight", true, false) as Button)?.EmitSignal(BaseButton.SignalName.Pressed), 4);
+        WaitUntil(() => Flight is { HubActive: false }, 10, "the flight from the Resume flight button");
+        Do(() => _report["flightResumedFromHub"] = !Flight.HubActive && !S.Frozen);
+        Do(() => Check(!Flight.HubActive && !S.Frozen, "the Resume flight button must still resume the flight after the station"));
     }
 
     // ---- plan 1582: clear all debris ---------------------------------------------------------------------------------------------

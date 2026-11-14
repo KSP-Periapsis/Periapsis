@@ -500,7 +500,12 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
     {
         var camera = flight.FlightCamera!;
         var view = flight.GetViewport();
-        var at = view.GetVisibleRect().Size * 0.5f + new Vector2(0, 120);
+        // Plan 1674: the drag starts on open sky above the centre. 120 px below it is where the navball's mode chip sits at the default window size (plan 1515 made the chip clickable,
+        // so it takes the press and the drag read 0). Any HUD control under the start point is a harness fault, reported and failed, not a camera fault.
+        var at = view.GetVisibleRect().Size * 0.5f - new Vector2(0, 120);
+        var blockers = Stoppers(flight.GetTree().Root, at).ToList();
+        _report[where + "DragStartBlockers"] = blockers;
+        Check(blockers.Count == 0, $"{where}: the drag start point must be free of HUD controls, found {string.Join(" | ", blockers)}");
         var yaw0 = camera.YawDegrees;
         var pitch0 = camera.PitchDegrees;
         view.PushInput(new InputEventMouseMotion { Position = at, GlobalPosition = at });
@@ -528,6 +533,16 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
         Check(Math.Abs(dYaw - expectedYaw) < 0.01, $"{where}: a right-drag of {DragX} px must turn the yaw by {expectedYaw:F3} degrees, got {dYaw:F3}");
         Check(Math.Abs(dPitch - expectedPitch) < 0.01, $"{where}: a right-drag of {DragY} px must tilt the pitch by {expectedPitch:F3} degrees, got {dPitch:F3}");
         Check(Math.Abs(yaw2 - yaw1) < 1e-9 && Math.Abs(pitch2 - pitch1) < 1e-9, $"{where}: motion after the release must not move the camera");
+    }
+
+    /// <summary>Every visible control that would take a mouse press at <paramref name="at"/> (its class, its parent's, its rectangle and its labels' text).</summary>
+    private static IEnumerable<string> Stoppers(Node node, Vector2 at)
+    {
+        if (node is Control { } c && c.IsVisibleInTree() && c.MouseFilter != Control.MouseFilterEnum.Ignore && c.GetGlobalRect().HasPoint(at))
+            yield return $"{c.GetParent()?.GetType().Name}/{c.GetType().Name} {c.MouseFilter} {c.GetGlobalRect()} '{string.Join(",", c.FindChildren("*", "Label", true, false).OfType<Label>().Select(l => l.Text))}'";
+        foreach (var child in node.GetChildren())
+            foreach (var s in Stoppers(child, at))
+                yield return s;
     }
 
     private void Launch(Boot flight, string craft, CraftFacility facility, SpawnSite site)
@@ -562,7 +577,10 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
             ["cameraUpVsSiteDegrees"] = Math.Acos(Math.Clamp(camera.Up.Normalized().Dot(flight.SiteUpDirection.Normalized()), -1, 1)) * 180 / Math.PI,
         };
         _report[where + "CameraDistanceMetres"] = offset.Length();
-        Check(!flight.HubActive && session.VesselCount == 1 && session.IsLanded, $"{where}: the craft must stand landed in flight");
+        // Plan 1674: the Kerbal X launched first is still on the pad when the Aeris 4A is launched on the runway (a launch clears only its own site), so the runway has two vessels.
+        var expectedVessels = where == "runway" ? 2 : 1;
+        _report[where + "VesselCount"] = session.VesselCount;
+        Check(!flight.HubActive && session.VesselCount == expectedVessels && session.IsLanded, $"{where}: the craft must stand landed in flight with {expectedVessels} vessel(s), got {session.VesselCount}, landed {session.IsLanded}");
         if (where == "runway")
         {
             // The nose in the Godot world: the control frame's +Z is the pilot's nose (docs/23), and the attitude is inertial like the scene's axes.
