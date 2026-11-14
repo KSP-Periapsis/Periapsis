@@ -47,6 +47,8 @@ public sealed class ManoeuvreEditor
     private PickPath? _retimePatch;
     private double _retimeShift;
     private bool _leftHeld;
+    private readonly System.Collections.Generic.List<LapCandidate> _lapCandidates = new();
+    private readonly System.Collections.Generic.List<(PathHit Hit, int Index)> _lapHits = new();
 
     public ManoeuvreEditor(MapView map, DemoFreePlaySession session, Action<string> log)
     {
@@ -145,7 +147,8 @@ public sealed class ManoeuvreEditor
         var rayOrigin = new Vec3(origin.X, origin.Y, origin.Z);
         var rayDirection = new Vec3(direction.X, direction.Y, direction.Z);
         var limit = UiTheme.Px(UiTheme.MapLinePickPixels);
-        var found = false;
+        _lapCandidates.Clear();
+        _lapHits.Clear();
         foreach (var path in _map.LastSet.PickPaths)
         {
             if (onlyIndex >= 0 && path.Index != onlyIndex)
@@ -159,14 +162,18 @@ public sealed class ManoeuvreEditor
             if (camera.IsPositionBehind(world))
                 continue;
             var distance = camera.UnprojectPosition(world).DistanceTo(screen);
-            if (distance > limit || distance >= pixels)
+            if (distance > limit)
                 continue;
-            pixels = distance;
-            hit = candidate;
-            pathIndex = path.Index;
-            found = true;
+            _lapCandidates.Add(new LapCandidate(candidate.Ut, distance));
+            _lapHits.Add((candidate, path.Index));
         }
-        return found;
+        if (_lapCandidates.Count == 0)
+            return false;
+        // Plan 1655: laps drawn on top of each other are all under the click; a placement means the earliest still ahead (a retime keeps the nearest, on the path it follows).
+        var chosen = onlyIndex < 0 ? OrbitLapRules.ChooseLap(_lapCandidates, _session.UniversalTime) : OrbitLapRules.ChooseLap(_lapCandidates, double.NegativeInfinity, 0.0);
+        pixels = _lapCandidates[chosen].Pixels;
+        (hit, pathIndex) = _lapHits[chosen];
+        return true;
     }
 
     /// <summary>The screen position of a path hit.</summary>

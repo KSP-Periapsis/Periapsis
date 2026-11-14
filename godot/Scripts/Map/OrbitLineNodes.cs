@@ -23,6 +23,7 @@ public sealed class OrbitLineNodes
         public ArrayMesh Mesh = null!;
         public StandardMaterial3D Material = null!;
         public Vector3[] Vertices = Array.Empty<Vector3>();
+        public Color[] Colors = Array.Empty<Color>();
         public double[] Pos = Array.Empty<double>();
         public int Stride = 1;
         public bool Shown;
@@ -157,11 +158,14 @@ public sealed class OrbitLineNodes
         Span<double> now = stackalloc double[SignatureLength];
         now[0] = camPos.X; now[1] = camPos.Y; now[2] = camPos.Z; now[3] = tanHalf; now[4] = viewportHeight; now[5] = scale; now[6] = count; now[7] = WidthOf(line);
         now[8] = a.X; now[9] = a.Y; now[10] = a.Z; now[11] = m.X; now[12] = m.Y; now[13] = m.Z; now[14] = z.X; now[15] = line.Closed ? 1 : 0; now[16] = z.Y; now[17] = z.Z;
+        now[18] = line.FadeStart; now[19] = line.FadeEnd; // plan 1655: the gradient is baked into the vertex colours
         var same = entry.HaveSignature && entry.PointCount > 0;
         // The camera, the size, the width, the point count and closedness must be the same to the bit.
         for (var i = 0; i < 8 && same; i++)
             same = BitConverter.DoubleToInt64Bits(entry.Signature[i]) == BitConverter.DoubleToInt64Bits(now[i]);
         same = same && entry.Signature[15] == now[15];
+        for (var i = 18; i < SignatureLength && same; i++)
+            same = BitConverter.DoubleToInt64Bits(entry.Signature[i]) == BitConverter.DoubleToInt64Bits(now[i]);
         // Plan 1578: the three sample points may have moved by less than a fraction of a pixel (where they are drawn, from this camera). A line seen from a focus that moves
         // (rails warp: 100s of game seconds a frame, so every line shifted by a hair in every frame and every ribbon was rebuilt, 2 ms for a handful of lines) is rebuilt when it
         // has moved a visible amount; the comparison is against the last build, so the error never builds up past the bound.
@@ -181,7 +185,7 @@ public sealed class OrbitLineNodes
     }
 
     /// <summary>Plan 1578: the number of values in a ribbon's signature (see <see cref="Unchanged"/>).</summary>
-    private const int SignatureLength = 18;
+    private const int SignatureLength = 20;
 
     /// <summary>Plan 1578: how far (pixels, as drawn from the camera) a line's sample point may move before its ribbon is built again.</summary>
     public const double StillPixels = 0.2;
@@ -207,6 +211,7 @@ public sealed class OrbitLineNodes
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
             CullMode = BaseMaterial3D.CullModeEnum.Disabled,
             AlbedoColor = ColorOf(line),
+            VertexColorUseAsAlbedo = true, // plan 1655: a long path's brightness gradient, baked per vertex
         };
         var node = new MeshInstance3D
         {
@@ -331,6 +336,17 @@ public sealed class OrbitLineNodes
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = entry.Vertices;
+        // Plan 1655: the brightness along a long path (1 everywhere for a line without a gradient), multiplied with the line's colour by the material.
+        if (entry.Colors.Length != total * 2)
+            entry.Colors = new Color[total * 2];
+        for (var i = 0; i < total; i++)
+        {
+            var f = OrbitLapRules.BrightnessAt(line.FadeStart, line.FadeEnd, closed ? 0 : i, total);
+            var c = new Color(f, f, f, 1f);
+            entry.Colors[2 * i] = c;
+            entry.Colors[2 * i + 1] = c;
+        }
+        arrays[(int)Mesh.ArrayType.Color] = entry.Colors;
         entry.Mesh.ClearSurfaces();
         entry.Mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.TriangleStrip, arrays);
         SubmitUsec += Time.GetTicksUsec() - tMath;

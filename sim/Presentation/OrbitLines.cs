@@ -110,6 +110,11 @@ public sealed class OrbitLine
 
     /// <summary>Plan 426: for a <see cref="OrbitLineKind.Contract"/> line, true while the controlled vessel meets the orbit.</summary>
     public bool Matched { get; internal set; }
+
+    /// <summary>Plan 1655: the brightness (0..1, multiplies the colour) at the first and the last point of a line on a long path; 1 and 1 for no gradient.</summary>
+    public float FadeStart { get; internal set; } = 1f;
+
+    public float FadeEnd { get; internal set; } = 1f;
 }
 
 /// <summary>Which limit of a contract's orbit a ghost orbit's marker stands for (plan 426).</summary>
@@ -1046,6 +1051,7 @@ public sealed class OrbitLines
             if (!query.NoPatchedConics && !query.LegacyNodeMarker && LaterPatch(set, i, node.UniversalTime, attractor) is { } later)
                 centre = later.Centre + query.Origin + NodePosition(later.Points, node.UniversalTime) - segment.Current[0].Relative;
 
+            var firstLine = set.Lines.Count;
             var main = Line(OrbitLineKind.GhostCurrent, i);
             FillPath(main, segment.Current, attractor, centre, query.Origin, ut, segment.Loop);
             if (main.Count >= 2)
@@ -1075,6 +1081,7 @@ public sealed class OrbitLines
                     set.Lines.Add(transfer);
                 set.PickPaths.Add(new PickPath(i + 1, segment.Transfer, transferCentre - query.Origin, false, transferId, later: true));
             }
+            OrbitLapRules.ApplyGradient(set.Lines, firstLine, set.Lines.Count); // plan 1655
 
             // The node: where the planned orbit starts, and the direction of its burn in the frame at its own epoch.
             var position = centre + NodePosition(segment.Current, node.UniversalTime) - query.Origin;
@@ -1177,6 +1184,37 @@ public sealed class OrbitLines
     /// distance reads against that position), or, with that body focused in the map, about the body where it is now (the view then centres on it and the flyby reads there);
     /// a patch back about the body the path started in is drawn about that body itself.
     /// </summary>
+    /// <summary>Plan 1655: metres within which a later lap counts as the same as an earlier one, from the zoom (<see cref="OrbitLapRules.DuplicateLapPixels"/>); 0 never hides a lap.</summary>
+    private double _duplicateMarginMetres;
+
+    /// <summary>Plan 1655: the deviation of a later lap from an earlier one, worked out once per pair of sampled paths (they are replaced, never edited, when the path is sampled again).</summary>
+    private readonly Dictionary<(object Later, object Earlier), double> _lapDeviation = new();
+
+    /// <summary>Plan 1655: true when patch <paramref name="k"/> (about the starting body) stays within the margin of the first segment or of an earlier patch about the same body.</summary>
+    private bool RepeatsEarlierLap(ForwardOrbitPath.Result path, int k, int startAttractorId)
+    {
+        if (_duplicateMarginMetres <= 0.0)
+            return false;
+        var later = path.Patches[k].Points;
+        if (path.Current.Count >= 2 && path.Current[0].AttractorId == startAttractorId && Deviation(later, path.Current, path.Loop) <= _duplicateMarginMetres)
+            return true;
+        for (var j = 1; j < k; j++)
+            if (path.Patches[j].BodyId == startAttractorId && Deviation(later, path.Patches[j].Points, false) <= _duplicateMarginMetres)
+                return true;
+        return false;
+    }
+
+    private double Deviation(IReadOnlyList<ForwardOrbitPath.Point> later, IReadOnlyList<ForwardOrbitPath.Point> earlier, bool loop)
+    {
+        if (_lapDeviation.TryGetValue((later, earlier), out var known))
+            return known;
+        if (_lapDeviation.Count > 256)
+            _lapDeviation.Clear();
+        var deviation = OrbitLapRules.MaxDeviation(later, earlier, loop);
+        _lapDeviation[(later, earlier)] = deviation;
+        return deviation;
+    }
+
     private void AddPatchChain(
         SimWorld world, OrbitLineSet set, Vec3 origin, ForwardOrbitPath.Result path, int startAttractorId, Vec3 startCentre, Vec3 firstAnchor,
         OrbitLineKind laterKind, int owner, int nodeIndex, int pickIndex, double ut, int focusBodyId)
@@ -1196,7 +1234,8 @@ public sealed class OrbitLines
                     : patch.BodyId == focusBodyId ? Centre(world, patch.BodyId) : PatchCentre(anchors[k - 1], patches[k - 1].Points, patch.Points);
                 var line = Line(laterKind, owner * 8 + k);
                 FillPath(line, patch.Points, patch.BodyId, anchors[k], origin, ut, loop: false);
-                if (line.Count >= 2)
+                // Plan 1655: a lap back about the starting body that runs on top of an earlier one (a flyby that barely bends the path) is not drawn twice; its pick path stays.
+                if (line.Count >= 2 && !(patch.BodyId == startAttractorId && RepeatsEarlierLap(path, k, startAttractorId)))
                     set.Lines.Add(line);
                 set.PickPaths.Add(new PickPath(pickIndex, patch.Points, anchors[k] - origin, false, patch.BodyId, later: true));
             }
@@ -1281,6 +1320,7 @@ public sealed class OrbitLines
         line.Count = count;
         line.Closed = closed;
         line.AttractorId = attractorId;
+        line.FadeStart = line.FadeEnd = 1f;
     }
 
     private void FillPath(
@@ -1299,6 +1339,7 @@ public sealed class OrbitLines
         line.Count = n;
         line.Closed = loop;
         line.AttractorId = attractorId;
+        line.FadeStart = line.FadeEnd = 1f;
     }
 
     /// <summary>
@@ -1322,6 +1363,7 @@ public sealed class OrbitLines
         var soiMultiple = query.SoiMultiplier > 0 ? query.SoiMultiplier : DefaultSoiMultiplier;
         var tier = ComputeTier(query.OrbitMetres, query.FocusBodyRadiusMetres, closeMultiple, soiMultiple);
         set.Tier = tier;
+        _duplicateMarginMetres = OrbitLapRules.DuplicateLapPixels * OrbitLapRules.MetresPerPixel(query.OrbitMetres, query.PixelsPerRadian);
 
         var bodySamples = System.Math.Max(MinBodyOrbitSamples, SamplesPerOrbit);
         var seen = new HashSet<int>();
@@ -1508,6 +1550,7 @@ public sealed class OrbitLines
 
         var ut = world.UniversalTime;
         world.BodyPositions.TryGetValue(vessel.DominantBodyId, out var centre);
+        var firstLine = set.Lines.Count;
         var current = Line(OrbitLineKind.Vessel, index);
         FillPath(current, path.Current, vessel.DominantBodyId, centre, query.Origin, ut, path.Loop);
         if (current.Count >= 2)
@@ -1538,6 +1581,7 @@ public sealed class OrbitLines
                 set.Lines.Add(escape);
             set.PickPaths.Add(new PickPath(0, path.Transfer, transferCentre - query.Origin, false, transferId, later: true));
         }
+        OrbitLapRules.ApplyGradient(set.Lines, firstLine, set.Lines.Count); // plan 1655
 
         if (Find(world.Bodies, vessel.DominantBodyId) is BodyRecord attractor && attractor.Mu > 0)
         {
