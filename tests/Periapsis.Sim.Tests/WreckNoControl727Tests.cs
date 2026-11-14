@@ -96,7 +96,7 @@ public class WreckNoControl727Tests
         "part = demo.cockpit_1\npos = 0,0,0\nrot = 0,0,0,1\nlink = demo.tank_2",
         "part = demo.tank_2\npos = 0,-1,0\nrot = 0,0,0,1\nlink = demo.cockpit_1");
 
-    private static readonly string BatteryCraft = Craft(
+    internal static readonly string BatteryCraft = Craft(
         "part = demo.cockpit_1\npos = 0,0,0\nrot = 0,0,0,1\nlink = demo.tank_2\nlink = demo.battery_3",
         "part = demo.tank_2\npos = 0,-1,0\nrot = 0,0,0,1\nlink = demo.cockpit_1",
         "part = demo.battery_3\npos = 0.5,0,0\nrot = 0,0,0,1\nlink = demo.cockpit_1");
@@ -109,7 +109,7 @@ public class WreckNoControl727Tests
         return text;
     }
 
-    private static DemoFreePlaySession Session(string craftText)
+    internal static DemoFreePlaySession Session(string craftText)
     {
         var catalogue = PartCatalogue.FromText(PartsText);
         var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(ResourcesText));

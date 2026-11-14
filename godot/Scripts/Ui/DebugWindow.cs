@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Godot;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -32,7 +33,8 @@ public sealed record DebugActions(
     Func<IReadOnlyList<(string Id, string Title)>>? Experiments = null,
     DebugCareerActions? Career = null,
     Func<IReadOnlyList<string>>? CommNet = null,
-    DebugFacilityActions? Facilities = null);
+    DebugFacilityActions? Facilities = null,
+    Periapsis.Sim.Presentation.CheatOptions? Cheats = null);
 
 /// <summary>Plan 736: the debug window's building levels (any game mode): each building's name and level, and the setter that writes the level and rebuilds the space centre.</summary>
 /// <param name="List">The nine buildings: roster node name, display name, current level (1 to 3).</param>
@@ -143,12 +145,12 @@ public sealed partial class DebugWindow : DraggablePanel
         _categoryList.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
         var column = pages; // the page being filled; NewPage swaps it per category
 
-        VBoxContainer NewPage(string category)
+        VBoxContainer NewPage(string category, string? label = null)
         {
             var page = new VBoxContainer { Name = "Page_" + category, SizeFlagsHorizontal = SizeFlags.ExpandFill };
             page.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
             pages.AddChild(page);
-            var button = UiKit.ActionButton(category);
+            var button = UiKit.ActionButton(label ?? category);
             button.Name = "Category_" + category;
             button.ToggleMode = true;
             button.Pressed += () => ShowCategory(category);
@@ -274,6 +276,20 @@ public sealed partial class DebugWindow : DraggablePanel
             column.AddChild(UiKit.HorizontalDivider());
         }
 
+        if (_actions.Cheats is { } cheats)
+        {
+            // Plan 1679: the original's debug cheats, kept for the running session.
+            column = NewPage("Cheats", Txt.Get("#PERI_cheat_title"));
+            column.AddChild(UiKit.Section(Txt.Get("#PERI_cheat_title")));
+            _cheatElectricity = CheatBox("CheatElectricity", "#PERI_cheat_ec", "#PERI_cheat_ec_tip", cheats.UnlimitedElectricity, on => cheats.UnlimitedElectricity = on);
+            _cheatPropellant = CheatBox("CheatPropellant", "#PERI_cheat_fuel", "#PERI_cheat_fuel_tip", cheats.UnlimitedPropellant, on => cheats.UnlimitedPropellant = on);
+            _cheatHeat = CheatBox("CheatNoHeating", "#PERI_cheat_heat", "#PERI_cheat_heat_tip", cheats.NoHeating, on => cheats.NoHeating = on);
+            column.AddChild(_cheatElectricity);
+            column.AddChild(_cheatPropellant);
+            column.AddChild(_cheatHeat);
+            column.AddChild(UiKit.HorizontalDivider());
+        }
+
         var bodies = _actions.Bodies();
         foreach (var body in bodies)
             _bodyIds.Add(body.Id);
@@ -336,6 +352,21 @@ public sealed partial class DebugWindow : DraggablePanel
         outer.AddChild(_status);
         ShowCategory(_categoryPages.ContainsKey(_lastCategory) ? _lastCategory : "Placement");
         FitToScreen();
+    }
+
+    private CheckBox? _cheatElectricity;
+    private CheckBox? _cheatPropellant;
+    private CheckBox? _cheatHeat;
+
+    /// <summary>Plan 1679: the three cheat checkboxes (electricity, propellant, no heating), or null when the window offers no cheats.</summary>
+    public (CheckBox Electricity, CheckBox Propellant, CheckBox NoHeating)? CheatBoxes =>
+        _cheatElectricity is { } e && _cheatPropellant is { } p && _cheatHeat is { } h ? (e, p, h) : null;
+
+    private static CheckBox CheatBox(string name, string labelKey, string tipKey, bool on, Action<bool> set)
+    {
+        var box = new CheckBox { Name = name, Text = Txt.Get(labelKey), TooltipText = Txt.Get(tipKey), ButtonPressed = on, FocusMode = FocusModeEnum.None };
+        box.Toggled += pressed => set(pressed);
+        return box;
     }
 
     private VBoxContainer _categoryList = null!;

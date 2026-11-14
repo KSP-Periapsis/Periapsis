@@ -64,7 +64,8 @@ public partial class Boot
                 ? new DebugFacilityActions(
                     () => Periapsis.Sim.Career.FacilityBuildings.All.Select(b => (b, HubFacilityRules.DisplayName(b), levels.LevelOf(b))).ToList(),
                     (building, level) => levels.DebugSetLevel(building, level))
-                : null));
+                : null,
+            session.Cheats));
         _debugWindow.CloseRequested += CloseDebug;
         _debugLayer.AddChild(_debugWindow);
         if (_debugWindow.Moved)

@@ -3651,7 +3651,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             _railsFrameDriven = false; // plan 1578: a step taken by hand ends the head's rails-warp gating of upkeep
         RefreshSasAvailability();
         DropUnusableHoldMode();
+        ApplyResourceCheats(); // plan 1679: a step starts and ends with the cheated tanks full
         StepCore(deltaTime, warpRate);
+        ApplyResourceCheats();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("sim.stepcore", ref lapStep);
         // Plan 405: transmissions and labs advance with universal time.
         if (deltaTime > 0)

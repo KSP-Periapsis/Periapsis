@@ -238,6 +238,11 @@ public sealed partial class DemoFreePlaySession
     {
         if (_loopOverheated is not { Count: > 0 } burnt)
             return;
+        if (Cheats.NoHeating)
+        {
+            burnt.Clear(); // plan 1679
+            return;
+        }
         var ids = new List<string>(burnt.Count);
         if (World.Vessels[PrimaryVesselIndex].AssemblyParts is { } now)
             foreach (var id in burnt)
@@ -788,7 +793,7 @@ public sealed partial class DemoFreePlaySession
             kelvin = CanopyThermalModel.Step(kelvin, area, module, flow, deltaTime);
             _canopyKelvin[id] = kelvin;
             _canopyExposedArea[id] = area;
-            if (CanopyThermalModel.IsBurnt(kelvin, module))
+            if (!Cheats.NoHeating && CanopyThermalModel.IsBurnt(kelvin, module)) // plan 1679
             {
                 (burntIds ??= new List<string>()).Add(id);
                 (burntTitles ??= new List<string>()).Add(PartTitle(part.PartName));
@@ -869,6 +874,8 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private void ApplyOverheat(IReadOnlyList<string> ids, BodyRecord body)
     {
+        if (Cheats.NoHeating)
+            return; // plan 1679: heat never destroys a part (the temperatures still move)
         var message = FormatOverheatMessage(ids);
         var parts = World.Vessels[PrimaryVesselIndex].AssemblyParts;
         if (parts is null || ids.Count >= parts.Count)
