@@ -33,6 +33,7 @@ public sealed partial class EditorCheck
                 _report[tag] = report;
                 Do(() => System.Environment.SetEnvironmentVariable(VesselEditor.TierVariable, tier.ToString(CultureInfo.InvariantCulture)));
                 OpenAndWait(facility);
+                Do(() => ShiftWheel(tag, facility == CraftFacility.Vab, report));
                 Do(() => CameraExtremes(tag, report));
                 if (tier == 3 || t == tiers[^1])
                 {
@@ -172,6 +173,52 @@ public sealed partial class EditorCheck
         var limit = box.Size.Length() * 0.1;
         report["sweepJumpLimitMetres"] = Math.Round(limit, 1);
         Check(maxJump < limit, $"{tag}: a half-degree orbit step (one 60 Hz frame) moved the camera {maxJump:F2} m, limit {limit:F1}");
+    }
+
+    /// <summary>
+    /// Plan 1651: Shift and the wheel, sent through the camera's input, move the target one step along the craft's axis (up in the assembly building, along the hangar's long axis in the hangar) and do not
+    /// zoom; the plain wheel still zooms and leaves the target where it is.
+    /// </summary>
+    private void ShiftWheel(string tag, bool vab, Dictionary<string, object?> report)
+    {
+        var cam = Editor.Scene.Camera;
+        var axis = cam.CraftAxis;
+        var expected = vab ? Vector3.Up : new Vector3(0, 0, 1);
+        report["craftAxis"] = axis.ToString();
+        Check(Math.Abs(Math.Abs(axis.Dot(expected)) - 1.0) < 1e-4, $"{tag}: the craft axis must be {(vab ? "vertical" : "along the hangar's long axis (Z)")}, was {axis}");
+        if (cam.Hall is { } hall)
+            cam.Target = hall.GetCenter();
+        cam.Distance = (cam.DistanceLimits.Min + cam.DistanceLimits.Max) / 2;
+        void Wheel(bool up, bool shift)
+        {
+            var button = up ? MouseButton.WheelUp : MouseButton.WheelDown;
+            cam._UnhandledInput(new InputEventMouseButton { ButtonIndex = button, Pressed = true, ShiftPressed = shift });
+            cam._UnhandledInput(new InputEventMouseButton { ButtonIndex = button, Pressed = false, ShiftPressed = shift });
+        }
+        var t0 = cam.Target;
+        var d0 = cam.Distance;
+        var bounded = cam.CraftBox?.Invoke() is not null;
+        Wheel(up: true, shift: true);
+        var t1 = cam.Target;
+        var moved = t1 - t0;
+        var along = (double)moved.Dot(axis);
+        var across = (moved - axis * (float)along).Length();
+        report["shiftWheelUpMoveMetres"] = Math.Round(along, 3);
+        report["shiftWheelCraftBounded"] = bounded;
+        Check(Math.Abs(cam.Distance - d0) < 1e-6, $"{tag}: Shift and the wheel must not zoom ({d0:F2} -> {cam.Distance:F2})");
+        Check(across < 1e-3, $"{tag}: Shift and the wheel moved the target off the craft axis by {across:F3} m");
+        if (!bounded)
+            Check(along > 0.1, $"{tag}: Shift and the wheel up must move the target along +axis (moved {along:F3} m)");
+        Wheel(up: false, shift: true);
+        var back = (double)(cam.Target - t1).Dot(axis);
+        report["shiftWheelDownMoveMetres"] = Math.Round(back, 3);
+        if (!bounded)
+            Check(back < -0.1, $"{tag}: Shift and the wheel down must move the target along -axis (moved {back:F3} m)");
+        var t2 = cam.Target;
+        Wheel(up: true, shift: false);
+        report["plainWheelDistance"] = new[] { Math.Round(d0, 3), Math.Round(cam.Distance, 3) };
+        Check(cam.Distance < d0 - 1e-6, $"{tag}: the plain wheel must still zoom in ({d0:F2} -> {cam.Distance:F2})");
+        Check(cam.Target.DistanceTo(t2) < 1e-6, $"{tag}: the plain wheel must not move the target");
     }
 
     private void FrameTightCorner(string tag)

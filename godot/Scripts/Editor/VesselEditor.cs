@@ -545,6 +545,9 @@ public sealed partial class VesselEditor : Node
     {
         _scene = new EditorScene(_facility, _models) { ServosSource = () => Servos };
         AddChild(_scene);
+        // Plan 1651: Shift and the wheel move the camera along the craft's long axis (up in the assembly building, along the floor in the hangar), within the craft's extent.
+        _scene.Camera.CraftAxis = _scene.Frames.DirectionToGodot(new Periapsis.Sim.Math.Vec3(0, 1, 0)).Normalized();
+        _scene.Camera.CraftBox = () => _scene.CraftBounds();
         _placement = new EditorPlacementController(_scene, _models, () => _draft, _bindings);
         _placement.DraftChanged += OnDraftChanged;
         // Plan 1483: the building's part limit, like the pad's mass limit, stops the launch (FacilityLimitRules.Violations), never a placement; the count shows in the danger colour while over.

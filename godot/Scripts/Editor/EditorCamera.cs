@@ -6,7 +6,7 @@ using Godot;
 namespace Periapsis.GodotHead;
 
 /// <summary>
-/// The vessel editor's camera (plan 274): orbits a target point. Right-drag orbits, middle-drag (or Shift and right-drag) pans, the wheel zooms, Page Up and
+/// The vessel editor's camera (plan 274): orbits a target point. Right-drag orbits, middle-drag (or Shift and right-drag) pans, the wheel zooms, Shift and the wheel move along the craft (plan 1651), Page Up and
 /// Page Down raise and lower the target, and <see cref="CentreOn"/> moves the target to a point (a double click on a part). It sees only the editor's own visual
 /// layer (<see cref="EditorPartModels.EditorLayer"/>), so the space centre drawn behind the editor never shows, and carries its own environment.
 /// <see cref="SetFreeView"/> pins it to a position and target for the harness's shots and aimed rays.
@@ -171,6 +171,51 @@ public sealed partial class EditorCamera : Camera3D
 
     /// <summary>The target one height step up (<c>true</c>) or down.</summary>
     public void StepHeight(bool up) => MoveTarget(Vector3.Up * (up ? HeightStepMetres : -HeightStepMetres));
+
+    /// <summary>
+    /// Plan 1651: the craft's long axis in the Godot world (unit): straight up in the assembly building, along the floor in the hangar (the assembly frame's +Y through
+    /// <see cref="EditorFrames.DirectionToGodot"/>). Shift and the wheel move the target along it.
+    /// </summary>
+    public Vector3 CraftAxis { get; set; } = Vector3.Up;
+
+    /// <summary>Plan 1651: the craft's Godot-world box, or null with no parts; the axis step keeps the target within its extent along <see cref="CraftAxis"/>.</summary>
+    public Func<Aabb?>? CraftBox { get; set; }
+
+    /// <summary>Plan 1651: the axis step per wheel notch, as a fraction of the orbit distance, and its floor and ceiling in metres.</summary>
+    public const double AxisStepFraction = 0.1;
+    public const double AxisStepMin = 0.25;
+    public const double AxisStepMax = 5.0;
+
+    /// <summary>The axis step for the current distance, in metres.</summary>
+    public double AxisStep => Math.Clamp(_distance * AxisStepFraction, AxisStepMin, AxisStepMax);
+
+    /// <summary>
+    /// Plan 1651: one wheel notch with Shift held moves the target along the craft's axis (<paramref name="forward"/> = toward +<see cref="CraftAxis"/>, the wheel turned up):
+    /// up and down in the assembly building, fore and aft in the hangar. The step is a tenth of the orbit distance (so it scales with the zoom), and the target stays within the craft's
+    /// extent along the axis (a target already outside it is not pulled back by a step away from it), then inside the hall as every move is.
+    /// </summary>
+    public void StepAlongCraft(bool forward)
+    {
+        var axis = CraftAxis.Normalized();
+        var step = AxisStep * (forward ? 1.0 : -1.0);
+        var at = (double)_target.Dot(axis);
+        if (CraftBox?.Invoke() is { } box)
+        {
+            double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+            for (var i = 0; i < 8; i++)
+            {
+                var d = (double)box.GetEndpoint(i).Dot(axis);
+                lo = Math.Min(lo, d);
+                hi = Math.Max(hi, d);
+            }
+            var wanted = at + step;
+            var clamped = Math.Clamp(wanted, Math.Min(lo, at), Math.Max(hi, at));
+            step = clamped - at;
+        }
+        if (Math.Abs(step) < 1e-9)
+            return;
+        MoveTarget(axis * (float)step);
+    }
 
     private void ClampTarget()
     {
@@ -432,6 +477,10 @@ public sealed partial class EditorCamera : Camera3D
                 break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Middle } middle:
                 _panning = middle.Pressed;
+                break;
+            // Plan 1651: Shift and the wheel move along the craft (before the zoom cases, so it never also zooms).
+            case InputEventMouseButton { Pressed: true, ShiftPressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } shifted:
+                StepAlongCraft(shifted.ButtonIndex == MouseButton.WheelUp);
                 break;
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp }:
                 Distance = _distance * 0.9;
