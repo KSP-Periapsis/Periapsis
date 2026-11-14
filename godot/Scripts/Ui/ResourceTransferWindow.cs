@@ -254,12 +254,14 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
         var send = UiKit.ActionButton(Txt.Get("#PERI_rt_out"), partner.Refusal ?? Txt.Get("#PERI_rt_out_tip", _resource, label));
         send.Name = "Out_" + partner.PartId;
         send.Disabled = partner.Refusal is not null;
+        send.ToggleMode = true; // plan 1668: lit while its transfer runs; pressed again it stops it, as in the original
         send.Pressed += () => Start(_partId, partnerId);
         send.MouseEntered += () => SetHover(_partId, partnerId, true);
         send.MouseExited += () => SetHover(null, null, false);
         var receive = UiKit.ActionButton(Txt.Get("#PERI_rt_in"), partner.Refusal ?? Txt.Get("#PERI_rt_in_tip", _resource, label));
         receive.Name = "In_" + partner.PartId;
         receive.Disabled = partner.Refusal is not null;
+        receive.ToggleMode = true;
         receive.Pressed += () => Start(partnerId, _partId);
         receive.MouseEntered += () => SetHover(partnerId, _partId, true);
         receive.MouseExited += () => SetHover(null, null, false);
@@ -280,6 +282,17 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
     /// <summary>Starts a transfer of the shown resource between two parts at the slider's rate (what Out and In press). A refusal is shown in the status line.</summary>
     public void Start(string fromPartId, string toPartId)
     {
+        // Plan 1668: the button of the transfer already running (lit) stops it instead, as in the original game.
+        foreach (var t in _session.ActiveResourceTransfers)
+        {
+            if (t.Resource == _resource && t.FromPartId == fromPartId && t.ToPartId == toPartId)
+            {
+                _session.StopResourceTransfer(_resource);
+                _status.Text = "";
+                RefreshActive();
+                return;
+            }
+        }
         _status.Text = _session.StartResourceTransfer(VesselIndex, _resource, fromPartId, toPartId, _rate.Value) ?? "";
         RefreshActive();
     }
@@ -328,9 +341,30 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
         MarksChanged?.Invoke(this);
     }
 
+    /// <summary>Plan 1668: lights the Out or In button of the running transfer of the shown resource, and only that one.</summary>
+    private void LightRunning()
+    {
+        foreach (var (partner, row) in _rows)
+        {
+            bool outLit = false, inLit = false;
+            foreach (var t in _session.ActiveResourceTransfers)
+            {
+                if (t.Resource != _resource)
+                    continue;
+                outLit |= t.FromPartId == _partId && t.ToPartId == partner;
+                inLit |= t.FromPartId == partner && t.ToPartId == _partId;
+            }
+            if (row.Out.ButtonPressed != outLit)
+                row.Out.SetPressedNoSignal(outLit);
+            if (row.In.ButtonPressed != inLit)
+                row.In.SetPressedNoSignal(inLit);
+        }
+    }
+
     private void RefreshActive()
     {
         UpdateMarks();
+        LightRunning();
         var running = _session.ActiveResourceTransfers;
         var signature = new StringBuilder();
         foreach (var t in running)
@@ -350,8 +384,7 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
             var label = UiKit.Text(transfer.Resource + ": " + from + " to " + to, UiTheme.FontCaption, UiTheme.TextDim);
             label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             label.ClipText = true;
-            var stop = UiKit.ActionButton(Txt.Get("#PERI_rt_stop"), Txt.Get("#PERI_rt_stop_tip"));
-            stop.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+            var stop = UiKit.CompactActionButton(Txt.Get("#PERI_rt_stop"), Txt.Get("#PERI_rt_stop_tip"));
             var resource = transfer.Resource;
             stop.Pressed += () =>
             {

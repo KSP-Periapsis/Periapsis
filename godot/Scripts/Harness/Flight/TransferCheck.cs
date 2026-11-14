@@ -375,8 +375,24 @@ public sealed class TransferCheck
             ["destination"] = System.Math.Round(bAmount, 2), ["stillRunning"] = _session.ActiveResourceTransfers.Count, ["stopButton"] = window?.StopButton(_resource) is not null,
         });
         Shot("transfer-resources-running.png");
+        // Plan 1668: the Stop button is a real button (it collapsed to about 5 px), and the lit button of the running transfer stops it.
+        var stopButton = window?.StopButton(_resource);
+        var stopWidth = stopButton?.Size.X ?? 0f;
+        var textWidth = stopButton is null ? 0f : stopButton.GetThemeFont("font").GetStringSize(stopButton.Text, HorizontalAlignment.Left, -1, stopButton.GetThemeFontSize("font_size")).X;
+        Step("stop-button-has-a-button-width", stopWidth >= UiTheme.Px(UiTheme.ActionButtonHeight * 2f) && stopWidth >= textWidth, new Dictionary<string, object?>
+        {
+            ["width"] = System.Math.Round(stopWidth, 1), ["textWidth"] = System.Math.Round(textWidth, 1), ["minimum"] = System.Math.Round(UiTheme.Px(UiTheme.ActionButtonHeight * 2f), 1),
+        });
+        var outLit = window?.OutButton(_b)?.ButtonPressed == true && window.InButton(_b)?.ButtonPressed == false;
+        Step("running-transfer-button-is-lit", outLit);
+        Press(window?.OutButton(_b));
+        Step("lit-button-pressed-again-stops-the-transfer", _session.ActiveResourceTransfers.Count == 0 && window?.OutButton(_b)?.ButtonPressed == false,
+            new Dictionary<string, object?> { ["stillRunning"] = _session.ActiveResourceTransfers.Count });
+        Press(window?.InButton(_b));
+        var inRunning = _session.ActiveResourceTransfers.Count == 1 && _session.ActiveResourceTransfers[0].FromPartId == _b && window?.InButton(_b)?.ButtonPressed == true;
+        Step("in-starts-the-reverse-transfer-lit", inRunning, new Dictionary<string, object?> { ["running"] = _session.ActiveResourceTransfers.Count });
         Press(window?.StopButton(_resource));
-        Step("resources-stopped", _session.ActiveResourceTransfers.Count == 0);
+        Step("resources-stopped", _session.ActiveResourceTransfers.Count == 0 && window?.InButton(_b)?.ButtonPressed == false);
         Go("res-stopped", t);
     }
 

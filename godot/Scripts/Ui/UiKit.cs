@@ -743,6 +743,27 @@ public static class UiKit
         MouseFilter = Control.MouseFilterEnum.Ignore,
     };
 
+    /// <summary>
+    /// Plan 1668: an action button as wide as its text (at the end of a row), not filling the row. A plain <see cref="ActionButton"/> clips and
+    /// trims its text, which lets Godot take its minimum width to zero: given <c>ShrinkEnd</c> it collapsed to a few pixels (the transfer
+    /// window's Stop, plan 1597's Subassembly).
+    /// </summary>
+    public static Button CompactActionButton(string text, string tooltip = "")
+    {
+        var button = ActionButton(text, tooltip);
+        FitToText(button);
+        return button;
+    }
+
+    /// <summary>Plan 1668: makes an action button as wide as its text and puts it at the end of its row (see <see cref="CompactActionButton"/>).</summary>
+    public static void FitToText(Button button)
+    {
+        button.ClipText = false;
+        button.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
+        button.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
+        button.CustomMinimumSize = new Vector2(Mathf.Max(button.CustomMinimumSize.X, UiTheme.Px(UiTheme.ActionButtonHeight * 2f)), button.CustomMinimumSize.Y);
+    }
+
     /// <summary>A full-width action button: a text, a tooltip, the kit's button look.</summary>
     public static Button ActionButton(string text, string tooltip = "")
     {
