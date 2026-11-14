@@ -6,6 +6,10 @@
     <PropertyGroup>
       <_PeriapsisEnvInstall>$(PERIAPSIS_KSP_INSTALL)</_PeriapsisEnvInstall>
       <_PeriapsisSibling>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'Kerbal Space Program'))</_PeriapsisSibling>
+      <!-- Plan 1672: a linked worktree looks beside its main checkout (.git is a file "gitdir: <main>/.git/worktrees/<name>"), as KspCorpus does. -->
+      <_PeriapsisGitFile>$(MSBuildThisFileDirectory)../.git</_PeriapsisGitFile>
+      <_PeriapsisGitDir Condition="Exists('$(_PeriapsisGitFile)') And !$([System.IO.Directory]::Exists('$(_PeriapsisGitFile)'))">$([System.IO.File]::ReadAllText('$(_PeriapsisGitFile)').Trim().Substring(7).Trim())</_PeriapsisGitDir>
+      <_PeriapsisSibling Condition="'$(_PeriapsisGitDir)' != ''">$([MSBuild]::NormalizeDirectory('$(_PeriapsisGitDir)', '..', '..', '..', '..', 'Kerbal Space Program'))</_PeriapsisSibling>
       <_PeriapsisHaveInstall Condition="'$(_PeriapsisEnvInstall)' != '' And (Exists('$(_PeriapsisEnvInstall)/KSP_x64_Data/sharedassets9.assets') Or Exists('$(_PeriapsisEnvInstall)/sharedassets9.assets'))">true</_PeriapsisHaveInstall>
       <_PeriapsisHaveInstall Condition="'$(_PeriapsisHaveInstall)' == '' And '$(_PeriapsisEnvInstall)' != '' And (Exists('$(_PeriapsisEnvInstall)/KSP_Data/sharedassets9.assets') Or Exists('$(_PeriapsisEnvInstall)/KSP.app/Contents/Resources/Data/sharedassets9.assets'))">true</_PeriapsisHaveInstall>
       <_PeriapsisHaveInstall Condition="'$(_PeriapsisHaveInstall)' == '' And Exists('$(_PeriapsisSibling)KSP_x64_Data/sharedassets9.assets')">true</_PeriapsisHaveInstall>

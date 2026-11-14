@@ -226,6 +226,8 @@ public class SolarPanelShadeTests
         IReadOnlyDictionary<string, string> last = SolarPanelShade.None;
         for (var i = 0; i < 20; i++) // warm-up (JIT)
             last = SolarPanelShade.Compute(parts, snapshot.VariableGenerators, sun, boxes, origins);
+        for (var i = 0; i < 40; i++) // warm-up (JIT) of the box build too: its first 30 calls run as unoptimised tier-0 code (plan 1672)
+            SolarPanelShade.BuildBoxes(parts, Extents, null, out _);
         const int runs = 200;
         var watch = Stopwatch.StartNew();
         for (var i = 0; i < runs; i++)

@@ -144,7 +144,44 @@ public static class KspCorpus
                 return candidate;
         }
 
-        var dir = AppContext.BaseDirectory;
+        // Plan 1672: a linked git worktree (C:\tmp\wNNNN) looks for the install from its main checkout, not from where it sits.
+        // Walking up from the worktree scanned the siblings of C:\tmp and took another agent's modded install copy (no
+        // PartDatabase.cfg), so ChuteWobble329Tests failed 6 of 6 in every C:\tmp worktree.
+        return Walk(MainCheckoutOf(AppContext.BaseDirectory) ?? AppContext.BaseDirectory);
+    }
+
+    /// <summary>The main checkout of the linked git worktree holding <paramref name="start"/> (its <c>.git</c> is a file naming <c>&lt;main&gt;/.git/worktrees/&lt;name&gt;</c>), or null.</summary>
+    internal static string? MainCheckoutOf(string start)
+    {
+        var dir = start;
+        while (!string.IsNullOrEmpty(dir))
+        {
+            var dotGit = Path.Combine(dir, ".git");
+            if (Directory.Exists(dotGit))
+                return null;
+            if (File.Exists(dotGit))
+            {
+                string text;
+                try { text = File.ReadAllText(dotGit).Trim(); }
+                catch (IOException) { return null; }
+                if (!text.StartsWith("gitdir:", StringComparison.Ordinal))
+                    return null;
+                var gitDir = Path.GetFullPath(text.Substring("gitdir:".Length).Trim());
+                // <main>/.git/worktrees/<name> -> <main>
+                var worktrees = Path.GetDirectoryName(gitDir);
+                var commonGit = worktrees == null ? null : Path.GetDirectoryName(worktrees);
+                if (commonGit == null || !string.Equals(Path.GetFileName(worktrees), "worktrees", StringComparison.OrdinalIgnoreCase))
+                    return null;
+                return Path.GetDirectoryName(commonGit);
+            }
+            dir = Path.GetDirectoryName(dir);
+        }
+        return null;
+    }
+
+    private static string? Walk(string start)
+    {
+        var dir = start;
         while (!string.IsNullOrEmpty(dir))
         {
             var direct = Qualify(dir);
