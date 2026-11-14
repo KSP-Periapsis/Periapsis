@@ -2168,6 +2168,7 @@ public sealed partial class DemoFreePlaySession
         totalDeltaV = System.Math.Abs(plan.Node1.DeltaVPrograde);
         PlannedTransferDepartureUt = plan.Node1.UniversalTime;
         LastHohmannPlan = plan;
+        LastPlanWasCorrection = false;
         return true;
     }
 

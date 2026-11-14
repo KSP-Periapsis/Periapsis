@@ -80,6 +80,14 @@ public sealed partial class TransferPanel : DraggablePanel
         AsapCheck = new CheckBox { Text = TransferToolModel.AsapOptionLabel, ButtonPressed = session.TransferAsap, Name = "AsapWindow", FocusMode = FocusModeEnum.None, TooltipText = TransferToolModel.AsapOptionHint, Visible = false };
         AsapCheck.Toggled += AsapToggled;
         column.AddChild(AsapCheck);
+        // Plan 1658: shown only while the coasting path already nears the body before any window; on (the default) plans a correction burn, off the fresh transfer above.
+        CorrectCheck = new CheckBox { Text = TransferToolModel.CorrectionOptionLabel, ButtonPressed = session.TransferPrefersCorrection, Name = "CorrectPath", FocusMode = FocusModeEnum.None, TooltipText = TransferToolModel.CorrectionOptionHint, Visible = false };
+        CorrectCheck.Toggled += CorrectToggled;
+        column.AddChild(CorrectCheck);
+        _offerNote = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
+        _offerNote.Name = "CorrectionOffer";
+        _offerNote.Visible = false;
+        column.AddChild(_offerNote);
         PlanButton = UiKit.ActionButton(Txt.Get("#PERI_tp_plan"), Txt.Get("#PERI_tp_plan_tip"));
         PlanButton.Name = "PlanTransferBtn";
         PlanButton.Pressed += Plan;
@@ -143,6 +151,18 @@ public sealed partial class TransferPanel : DraggablePanel
             AsapCheck.Visible = showAsap;
         if (InPlaneCheck.Visible != showInPlane)
             InPlaneCheck.Visible = showInPlane;
+        // Plan 1658: the near-miss check is the session's, kept for half a second per body, so asking every frame costs nothing.
+        var offer = _session.TransferCorrectionOfferFor(planBody);
+        var showCorrect = offer is not null;
+        if (CorrectCheck.Visible != showCorrect)
+        {
+            CorrectCheck.Visible = showCorrect;
+            _offerNote.Visible = showCorrect;
+            CallDeferred(Control.MethodName.ResetSize);
+        }
+        var offerText = offer is { } o ? TransferToolModel.CorrectionOfferLine(o.DistanceMetres, o.ApproachUt - _session.UniversalTime) : "";
+        if (_offerNote.Text != offerText)
+            _offerNote.Text = offerText;
         var targets = _session.GetEligibleHohmannTargets();
         var emptyText = targets.Count > 0 ? "" : TransferToolModel.NoTargets;
         if (_empty.Text != emptyText)
@@ -178,6 +198,21 @@ public sealed partial class TransferPanel : DraggablePanel
 
     /// <summary>The "ASAP" option for planet targets (plan 1581).</summary>
     public CheckBox AsapCheck { get; }
+
+    /// <summary>The "correct the current path" option (plan 1658), visible while the path nears the body.</summary>
+    public CheckBox CorrectCheck { get; }
+
+    /// <summary>The near-miss line under it as drawn.</summary>
+    public string CorrectionOfferText => _offerNote.Text;
+
+    private readonly Label _offerNote;
+
+    private void CorrectToggled(bool on)
+    {
+        _session.TransferPrefersCorrection = on;
+        if (_session.PlannedTransferDepartureUt is not null && _session.ClearPlannedTransfer())
+            Plan();
+    }
 
     private void AsapToggled(bool on)
     {
@@ -227,10 +262,11 @@ public sealed partial class TransferPanel : DraggablePanel
         double wait, deltaV;
         var planned = _useTarget
             ? _session.TryPlanToTarget(out reason, out wait, out deltaV)
-            : _session.TryPlanHohmannTo(_selected, out reason, out wait, out deltaV);
+            : _session.TryPlanTransferOrCorrection(_selected, out reason, out wait, out deltaV);
         if (planned)
         {
-            var text = TransferToolModel.Result(_useTarget ? _session.TargetName ?? "target" : NameOf(_selected), wait, deltaV);
+            var name = _useTarget ? _session.TargetName ?? "target" : NameOf(_selected);
+            var text = _session.LastPlanWasCorrection ? TransferToolModel.CorrectionResult(name, wait, deltaV) : TransferToolModel.Result(name, wait, deltaV);
             if (_session.LastHohmannPlan is { } plan)
             {
                 var closest = plan.TargetBodyId < 0 ? "" : TransferToolModel.ClosestApproachLine(plan.PredictedClosestApproachMetres, RadiusOf(plan.TargetBodyId));

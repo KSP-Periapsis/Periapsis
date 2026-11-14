@@ -248,8 +248,13 @@ public static class InterplanetaryAim
     /// The smallest distance between a craft on <paramref name="craft"/> and a body on <paramref name="body"/> (both about a body of <paramref name="mu"/>) from <paramref name="fromUt"/> over a little more
     /// than the craft's half period (or, on an open path, as long as it takes to cross the body's orbit): a scan, then the bracket of the smallest sample narrowed.
     /// </summary>
-    public static double ClosestApproach(double mu, OrbitalElements craft, OrbitalElements body, double fromUt)
+    public static double ClosestApproach(double mu, OrbitalElements craft, OrbitalElements body, double fromUt) =>
+        ClosestApproach(mu, craft, body, fromUt, out _);
+
+    /// <summary>As <see cref="ClosestApproach(double, OrbitalElements, OrbitalElements, double)"/>, and <paramref name="atUt"/> is when it happens (plan 1658).</summary>
+    public static double ClosestApproach(double mu, OrbitalElements craft, OrbitalElements body, double fromUt, out double atUt)
     {
+        atUt = fromUt;
         double span;
         if (craft.SemiMajorAxis > 0.0 && craft.Eccentricity < 1.0)
             span = 0.6 * TwoBody.Period(mu, craft.SemiMajorAxis);
@@ -296,6 +301,9 @@ public static class InterplanetaryAim
                 fb = Distance(mu, craft, body, b);
             }
         }
+        atUt = fromUt + bestIndex * dt;
+        if (fa < best || fb < best)
+            atUt = fa < fb ? a : b;
         return System.Math.Min(best, System.Math.Min(fa, fb));
     }
 

@@ -135,7 +135,7 @@ public sealed partial class DemoFreePlaySession
             return false;
         }
         if (status.Kind == TargetKind.Body && TargetBodyId is int bodyId)
-            return TryPlanHohmannTo(bodyId, out failureReason, out waitTime, out totalDeltaV);
+            return TryPlanTransferOrCorrection(bodyId, out failureReason, out waitTime, out totalDeltaV); // plan 1658: a near miss is corrected
         var vessel = World.Vessels[PrimaryVesselIndex].Vessel;
         var target = World.Vessels[TargetVesselIndex!.Value].Vessel;
         if (!HohmannPlanner.TryPlanToOrbit(vessel, World.Bodies, target.Elements, out var result, out failureReason))

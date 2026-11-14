@@ -248,6 +248,15 @@ public sealed partial class MapCheck
             case >= 310 and < 320:
                 MoonsDrive(t);
                 break;
+            case 0 when CorrectionOnly && t >= 1.0 - 1e-9:
+                // Plan 1658: the Transfer tool's course correction alone.
+                _step = 320;
+                break;
+            case 0 when CorrectionOnly:
+                break;
+            case >= 320 and < 330:
+                CorrectionDrive(t);
+                break;
             case 0 when ContractsOnly && t >= 1.0 - 1e-9:
                 // Plan 426: the contract orbit target alone.
                 _step = 120;

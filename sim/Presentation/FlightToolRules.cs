@@ -141,6 +141,21 @@ public static class TransferToolModel
     /// <summary>The ASAP option's tooltip.</summary>
     public static string AsapOptionHint => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_asap_hint");
 
+    /// <summary>Plan 1658: the option shown while the path already nears the body: on plans a correction burn, off a fresh transfer.</summary>
+    public static string CorrectionOptionLabel => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_correct_label");
+
+    /// <summary>The correction option's tooltip.</summary>
+    public static string CorrectionOptionHint => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_correct_hint");
+
+    /// <summary>Plan 1658: the line under the option: how close the coasting path comes, and in how long.</summary>
+    public static string CorrectionOfferLine(double distanceMetres, double secondsAhead) =>
+        Periapsis.Data.Localization.OwnText.Get("#PERI_sim_correct_offer", HudText.FormatDistance(distanceMetres), FlightToolText.WaitTime(secondsAhead));
+
+    /// <summary>Plan 1658: the planned correction's text.</summary>
+    public static string CorrectionResult(string targetName, double waitSeconds, double deltaVMetresPerSecond) =>
+        Periapsis.Data.Localization.OwnText.Get("#PERI_sim_correct_result", targetName) + "\nwait: " + FlightToolText.WaitTime(waitSeconds) + "  Dv: "
+        + deltaVMetresPerSecond.ToString("F1", Inv) + " m/s";
+
     /// <summary>The Transfer tool's option label (plan 1191): off plans the first window, on waits for the window where no plane change is needed.</summary>
     public static string InPlaneOptionLabel => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_in_plane_label");
 
