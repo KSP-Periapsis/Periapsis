@@ -166,6 +166,12 @@ public sealed class OrbitLineSet
 
     /// <summary>Plan 426: the markers of the contract ghost orbits drawn (two for each: periapsis, apoapsis).</summary>
     public List<ContractOrbitMarker> ContractMarkers { get; } = new();
+
+    /// <summary>
+    /// Plan 1654: each moon's far-zoom fade this frame (<see cref="OrbitLines.MoonScreenFade"/>, 1 for a kept moon), keyed by body id; a body not in it (a planet, the star, or a
+    /// moon outside the map view) is not faded by it. The head fades the moon's marker and name with it.
+    /// </summary>
+    public Dictionary<int, float> MoonFade { get; } = new();
 }
 
 /// <summary>
@@ -295,6 +301,11 @@ public struct OrbitLineQuery
 
     /// <summary>Plan 426: the orbits the contracts ask for, drawn as ghost orbits about their bodies with a marker at periapsis and apoapsis; null for none.</summary>
     public IReadOnlyList<ContractOrbitTarget>? ContractOrbits;
+
+    /// <summary>
+    /// Plan 1654: the moons never hidden by the far-zoom rule (<see cref="OrbitLines.MoonScreenFade"/>): the focus, the target, the body the craft is in, a body its path enters. Null: none kept.
+    /// </summary>
+    public IReadOnlyCollection<int>? KeepMoonIds;
 
     public static OrbitLineQuery Default => new()
     {
@@ -465,6 +476,22 @@ public sealed class OrbitLines
 
     /// <summary>Plan 382: the pixel radius from which a moon is a separate pick target and marker (below it the parent stands for it).</summary>
     public const double MoonPickPixels = 20.0;
+
+    /// <summary>Plan 1654: in the map, a moon whose orbit is at most this many pixels of radius on screen is hidden (line, marker, name), its own family's moons too, unless kept.</summary>
+    public const double MoonHidePixels = 6.0;
+
+    /// <summary>Plan 1654: from this many pixels of orbit radius a moon is shown in full again (smooth between <see cref="MoonHidePixels"/> and this).</summary>
+    public const double MoonShowPixels = 12.0;
+
+    /// <summary>
+    /// Plan 1654: how much of a moon the far-zoom rule leaves, 0 to 1, from its orbit's apparent radius in pixels: 0 at or under <see cref="MoonHidePixels"/>, 1 from
+    /// <see cref="MoonShowPixels"/>, smooth between. With the planets in view a moon's orbit is a speck on its planet and its name and marker sit over the planet's.
+    /// </summary>
+    public static float MoonScreenFade(double apparentPixels)
+    {
+        var t = System.Math.Clamp((apparentPixels - MoonHidePixels) / (MoonShowPixels - MoonHidePixels), 0.0, 1.0);
+        return (float)(t * t * (3.0 - (2.0 * t)));
+    }
 
     /// <summary>How big an orbit of <paramref name="orbitRadiusMetres"/> about a centre <paramref name="centreDistanceMetres"/> from the focus looks, in pixels of radius (the camera is <paramref name="cameraMetres"/> from the focus).</summary>
     public static double ApparentOrbitPixels(double orbitRadiusMetres, double centreDistanceMetres, double cameraMetres, double pixelsPerRadian)
@@ -1289,6 +1316,7 @@ public sealed class OrbitLines
         set.NodeMarkers.Clear();
         set.PickPaths.Clear();
         set.ContractMarkers.Clear();
+        set.MoonFade.Clear();
         set.Origin = query.Origin;
         var closeMultiple = query.CloseMultiplier > 0 ? query.CloseMultiplier : DefaultCloseMultiplier;
         var soiMultiple = query.SoiMultiplier > 0 ? query.SoiMultiplier : DefaultSoiMultiplier;
@@ -1312,6 +1340,13 @@ public sealed class OrbitLines
             var pixels = parentId == StarBodyId ? 0.0
                 : ApparentOrbitPixels(System.Math.Abs(eph.Elements.SemiMajorAxis), (centre - query.Origin).Magnitude, query.OrbitMetres, query.PixelsPerRadian);
             var alpha = BodyOrbitAlpha(tier, query.MapView, body.Id, parentId, query.FocusBodyId, FamilyBodyId(query.FocusBodyId, query.FocusParentId), query.HasCraftFocus, pixels, out var dimmed, systemFade);
+            // Plan 1654: zoomed out until the moons' orbits are specks on their planets, the moons go (one screen-size test each, no sampling), but for the kept ones.
+            if (query.MapView && parentId != StarBodyId && query.PixelsPerRadian > 0.0) // no projection: nothing is hidden on a guess
+            {
+                var moonFade = query.KeepMoonIds is { } keep && keep.Contains(body.Id) ? 1f : MoonScreenFade(pixels);
+                set.MoonFade[body.Id] = moonFade;
+                alpha *= moonFade;
+            }
             if (alpha <= 0.003f)
                 continue;
             var cache = GetBodyOrbit(body.Id, parent.Mu, eph.Elements, parentId, bodySamples);

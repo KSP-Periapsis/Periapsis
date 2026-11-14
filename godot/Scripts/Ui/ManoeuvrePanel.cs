@@ -214,7 +214,7 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
     /// <summary>The handle of an axis (0 prograde, 1 normal, 2 radial) in a direction (-1 or +1); the harness presses it.</summary>
     public new DeltaVHandle Handle(int component, int sign) => _handles[component][sign > 0 ? 1 : 0];
 
-    /// <summary>The title now ("delta-v   node 2/3", or "MANOEUVRE" with no node).</summary>
+    /// <summary>The title now ("Node 2/3", or "Nodes" with no node).</summary>
     public string TitleText => _title.Text;
 
     /// <summary>The value text of an axis now.</summary>

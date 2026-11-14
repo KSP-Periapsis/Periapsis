@@ -334,6 +334,36 @@ public class OrbitLines269Tests
         Assert.True(notches < 60);
     }
 
+    /// <summary>Plan 1654: zoomed out until a moon's orbit is a speck, the moon goes (its family's too), unless it is kept; zoomed in it is drawn in full.</summary>
+    [Fact]
+    public void A_moon_hides_at_far_zoom_unless_kept()
+    {
+        Assert.Equal(0f, OrbitLines.MoonScreenFade(OrbitLines.MoonHidePixels), 1e-6f);
+        Assert.Equal(0.5f, OrbitLines.MoonScreenFade(0.5 * (OrbitLines.MoonHidePixels + OrbitLines.MoonShowPixels)), 1e-6f);
+        Assert.Equal(1f, OrbitLines.MoonScreenFade(OrbitLines.MoonShowPixels), 1e-6f);
+
+        var world = HomeWorld(new RailsVessel(HomeId, Elements(HomeRadius + 100_000.0, 0.0), 0.0));
+        var lines = new OrbitLines();
+        var far = Query(HomeCentre);
+        far.PixelsPerRadian = 900.0;
+        far.OrbitMetres = 1.0e10; // the moon's 12,000 km orbit is about one pixel
+        var set = lines.Sample(world, far);
+        Assert.Equal(0f, set.MoonFade[MoonId], 1e-6f);
+        Assert.DoesNotContain(set.Lines, l => l.Kind == OrbitLineKind.Body && l.OwnerId == MoonId);
+
+        far.KeepMoonIds = new HashSet<int> { MoonId }; // the target, the focus or a body the path enters
+        set = lines.Sample(world, far);
+        Assert.Equal(1f, set.MoonFade[MoonId], 1e-6f);
+        Assert.Contains(set.Lines, l => l.Kind == OrbitLineKind.Body && l.OwnerId == MoonId);
+
+        var near = Query(HomeCentre);
+        near.PixelsPerRadian = 900.0;
+        near.OrbitMetres = 2.0e7;
+        set = lines.Sample(world, near);
+        Assert.Equal(1f, set.MoonFade[MoonId], 1e-6f);
+        Assert.Equal(1f, Assert.Single(set.Lines, l => l.Kind == OrbitLineKind.Body && l.OwnerId == MoonId).Alpha, 1e-6f);
+    }
+
     [Fact]
     public void Lines_outside_the_focused_system_fade_with_the_camera_distance_508()
     {

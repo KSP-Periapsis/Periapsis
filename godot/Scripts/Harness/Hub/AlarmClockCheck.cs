@@ -531,6 +531,39 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
         DoThenWait(() => ClickOn(FlightHud.AlarmClock!.DismissButtonFor(_alarmId), "Dismiss in flight"), 4);
         Do(() => Check(Session.Alarms.Find(_alarmId) is { Actioned: true }, "Dismiss in flight"));
 
+        // ---- plan 1654: an alarm on the flown craft, warped to at the space centre, then Switch: the flight of that craft --------------
+        Do(() =>
+        {
+            var made = Session.AddManualAlarm("Hub switch", 40.0, DemoFreePlaySession.PrimaryVesselIndex);
+            _alarmId = made.Id;
+            _alarmUt = made.Ut;
+            _report["hubSwitchVesselId"] = made.VesselId;
+            _firedBeforeHub = Flight.AlarmsFired;
+        });
+        DoThenWait(() => Flight.RequestSpaceCentre(), 4);
+        WaitUntil(() => Flight.HubActive, 60, "the space centre");
+        DoThenWait(() => Flight.Hub!.View.ToggleAlarms(true), 4);
+        DoThenWait(() => ClickOn(Flight.Hub!.View.AlarmClock!.WarpButtonFor(_alarmId), "the hub's Warp to (the craft's alarm)"), 2);
+        WaitUntil(() => Flight.AlarmsFired > _firedBeforeHub, 60, "the craft's alarm to fire at the space centre");
+        DoThenWait(() => { }, 4);
+        Do(() =>
+        {
+            var sw = Flight.Hub!.View.AlarmClock!.SwitchButtonFor(_alarmId);
+            _report["hubSwitchButtonDisabled"] = sw?.Disabled;
+            _report["hubSwitchButtonTip"] = sw?.TooltipText;
+            Check(sw is { Disabled: false }, $"at the space centre the last flown craft's alarm must offer Switch: {sw?.TooltipText}");
+            Shot("alarm-clock-hub-switch.png");
+        });
+        DoThenWait(() => ClickOn(Flight.Hub!.View.AlarmClock!.SwitchButtonFor(_alarmId), "the hub's Switch button"), 4);
+        WaitUntil(() => !Flight.HubActive && Flight.FlightHud is not null, 60, "the flight of the alarm's craft");
+        Do(() =>
+        {
+            var flown = Session.AlarmVesselId(DemoFreePlaySession.PrimaryVesselIndex);
+            _report["hubSwitchFlownVesselId"] = flown;
+            Check(!Flight.HubActive && !Session.Frozen, "Switch at the space centre must leave it for the flight");
+            Check(flown == (string?)_report["hubSwitchVesselId"], $"the flight is the alarm's craft: {flown}");
+        });
+
         // ---- the file and the reload -------------------------------------------------------------------------------------------------
         Do(() =>
         {

@@ -154,4 +154,48 @@ public class OwnTextTests
         Assert.Empty(wanted.Except(have));
         Assert.Empty(have.Except(wanted)); // a key nobody asks for is dead text
     }
+
+    /// <summary>Plan 1654: no language file names a key twice. The later line silently won: the empty manoeuvre panel's title read the counter's raw "&lt;&lt;1&gt;&gt;/&lt;&lt;2&gt;&gt;".</summary>
+    [Fact]
+    public void No_language_file_names_a_key_twice()
+    {
+        var root = RepoRoot();
+        if (root is null)
+            return;
+        var files = Directory.GetFiles(Path.Combine(root, "data", "Strings"), "*.cfg");
+        Assert.NotEmpty(files);
+        foreach (var file in files)
+        {
+            var twice = File.ReadLines(file)
+                .Select(line => Regex.Match(line, @"^\s*(#PERI_[A-Za-z0-9_]+)\s*="))
+                .Where(m => m.Success)
+                .GroupBy(m => m.Groups[1].Value)
+                .Where(g => g.Count() > 1)
+                .Select(g => Path.GetFileName(file) + " " + g.Key)
+                .ToList();
+            Assert.Empty(twice);
+        }
+    }
+
+    /// <summary>Plan 1654: a key the code asks for with no values must not hold a &lt;&lt;n&gt;&gt; marker (it would show raw on screen).</summary>
+    [Fact]
+    public void A_key_asked_for_with_no_values_holds_no_marker()
+    {
+        var root = RepoRoot();
+        if (root is null)
+            return;
+        var bare = new HashSet<string>();
+        foreach (var dir in new[] { "godot/Scripts", "sim", "data" })
+        {
+            var path = Path.Combine(root, dir);
+            if (!Directory.Exists(path))
+                continue;
+            foreach (var file in Directory.EnumerateFiles(path, "*.cs", SearchOption.AllDirectories))
+                foreach (Match m in Regex.Matches(File.ReadAllText(file), @"(?:Txt|OwnText)\.Get\(""(#PERI_[A-Za-z0-9_]+)""\)"))
+                    bare.Add(m.Groups[1].Value);
+        }
+        Assert.NotEmpty(bare);
+        var marked = bare.Where(k => OwnText.Dictionary.Lookup("en-us", k) is { } v && Regex.IsMatch(v, @"<<\d+>>")).ToList();
+        Assert.Empty(marked);
+    }
 }

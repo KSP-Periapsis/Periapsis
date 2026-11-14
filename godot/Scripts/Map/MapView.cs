@@ -55,10 +55,38 @@ public sealed partial class MapView : Node3D
     /// </summary>
     public float BodyLinesFade(Periapsis.Sim.Bodies.BodyRecord body)
     {
+        // Plan 1654: a moon zoomed out to a speck on its planet goes with its orbit line (the set holds each moon's far-zoom fade; a kept moon has 1).
+        var moon = _set.MoonFade.TryGetValue(body.Id, out var moonFade) ? moonFade : 1f;
         if (_nameSystemFade >= 1f || body.Id == FocusBodyId || body.Id == _nameFamily)
-            return 1f;
+            return moon;
         var outside = body.ParentId is not int parent || parent == OrbitLines.StarBodyId || parent != _nameFamily;
-        return outside ? _nameSystemFade : 1f;
+        return outside ? _nameSystemFade * moon : moon;
+    }
+
+    /// <summary>Plan 1654: the moons the far-zoom rule keeps this frame (reused, filled by <see cref="FillKeptMoons"/>).</summary>
+    private readonly HashSet<int> _keptMoons = new();
+
+    /// <summary>
+    /// Plan 1654: the moons never hidden at far zoom: the focus, the body the view is about (the craft's), the target, the contract bodies, and each body the craft's path
+    /// (or a planned one) enters, read off last frame's lines (the set is rebuilt after this), so nothing is sampled for it.
+    /// </summary>
+    private void FillKeptMoons(Periapsis.Sim.World.World world)
+    {
+        _keptMoons.Clear();
+        _keptMoons.Add(FocusBodyId);
+        _keptMoons.Add(LodBodyId(world));
+        var primary = DemoFreePlaySession.PrimaryVesselIndex;
+        if (!StationMode && primary >= 0 && primary < world.Vessels.Count)
+            _keptMoons.Add(world.Vessels[primary].Vessel.DominantBodyId);
+        if (_session.TargetBodyId is int target)
+            _keptMoons.Add(target);
+        foreach (var contractBody in _contractTargets.BodyIds)
+            _keptMoons.Add(contractBody);
+        foreach (var line in _set.Lines)
+        {
+            if (line.Kind is OrbitLineKind.Patch or OrbitLineKind.GhostPatch)
+                _keptMoons.Add(line.AttractorId);
+        }
     }
     private MapCamera _camera = null!;
     private OrbitLineNodes _lineNodes = null!;
@@ -740,6 +768,8 @@ public sealed partial class MapView : Node3D
         _lineNodes.TargetVessel = _session.TargetVesselIndex ?? -1;
         _lineNodes.TargetBody = _session.TargetBodyId ?? -1;
         PrepareContractQuery(ref query); // Plan 426
+        FillKeptMoons(world);
+        query.KeepMoonIds = _keptMoons; // plan 1654
         if (StationMode)
             PrepareStationQuery(ref query, world);
         var t1 = Time.GetTicksUsec();
@@ -808,7 +838,9 @@ public sealed partial class MapView : Node3D
             if (entry.Root.Visible != iconVisible)
                 entry.Root.Visible = iconVisible;
             // Plan 382: a moon whose orbit is too small on screen sits on its parent: the parent stands for both, so it is no pick target of its own.
-            if (!_camera.IsPositionBehind(mapPosition) && IsBodyPickable(world, body, family))
+            // Plan 1654: a moon hidden at far zoom is no pick target either.
+            var moonHidden = _set.MoonFade.TryGetValue(body.Id, out var moonFade) && moonFade <= 0.003f;
+            if (!moonHidden && !_camera.IsPositionBehind(mapPosition) && IsBodyPickable(world, body, family))
             {
                 _bodyScreen[body.Id] = _camera.UnprojectPosition(mapPosition);
                 var distanceUnits = (mapPosition - camPos).Length();

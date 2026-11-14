@@ -534,7 +534,7 @@ public sealed partial class HubView : CanvasLayer
     {
         if (_alarms is not null)
             return;
-        _alarms = new AlarmClockWindow(session, switchTo, warpTo);
+        _alarms = new AlarmClockWindow(session, switchTo, warpTo, outsideFlight: true); // plan 1654: Switch at the space centre goes to the craft's flight
         _alarms.Resized += Place;
         _alarms.VisibilityChanged += () => UiKit.SetButtonLook(_alarmsButton, _alarms.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
         _root.AddChild(_alarms);

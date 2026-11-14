@@ -107,11 +107,11 @@ public sealed partial class TrackingStationView : CanvasLayer
     public Button? AlarmsButton => _alarmsButton;
 
     /// <summary>Plan 1391: adds the alarm clock to the station (the station has no tool rail: a button in the top bar opens the window). Call once, after the view is in the tree.</summary>
-    public void BindAlarms(Periapsis.Sim.Presentation.DemoFreePlaySession session)
+    public void BindAlarms(Periapsis.Sim.Presentation.DemoFreePlaySession session, Func<int, string?> switchTo)
     {
         if (AlarmClock is not null)
             return;
-        AlarmClock = new AlarmClockWindow(session, index => session.SwitchControlTo(index));
+        AlarmClock = new AlarmClockWindow(session, switchTo, outsideFlight: true); // plan 1654
         _root.AddChild(AlarmClock);
         AlarmClock.Resized += Place;
         _alarmsButton = UiKit.ActionButton(Txt.Get("#PERI_tool_alarms"), Txt.Get("#PERI_tool_alarms_tip"));

@@ -239,6 +239,15 @@ public sealed partial class MapCheck
             case >= 300 and < 310:
                 LockNoticeDrive(t);
                 break;
+            case 0 when MoonsOnly && t >= 1.0 - 1e-9:
+                // Plan 1654: the moons at far zoom alone.
+                _step = 310;
+                break;
+            case 0 when MoonsOnly:
+                break;
+            case >= 310 and < 320:
+                MoonsDrive(t);
+                break;
             case 0 when ContractsOnly && t >= 1.0 - 1e-9:
                 // Plan 426: the contract orbit target alone.
                 _step = 120;

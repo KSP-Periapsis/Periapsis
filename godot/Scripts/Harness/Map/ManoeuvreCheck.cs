@@ -221,6 +221,7 @@ public sealed class ManoeuvreCheck
                 break;
             case 1 when t >= _nextAt - 1e-9:
                 CheckEndKey();
+                ReadEmptyTitle();
                 // Plan 435: PERIAPSIS_DV_DRAG_DIRECT=1 places the node through the session (no pointer) and measures the Δv-handle drag alone.
                 if (System.Environment.GetEnvironmentVariable("PERIAPSIS_DV_DRAG_DIRECT") == "1")
                 {
@@ -872,11 +873,11 @@ public sealed class ManoeuvreCheck
                 _nextAt = t + 0.1;
                 break;
             case 22:
-                ReadNav("next", expected: "delta-v   node 1/2");
+                ReadNav("next", expected: "Node 1/2");
                 _step = 23;
                 break;
             case 24:
-                ReadNav("previous", expected: "delta-v   node 2/2");
+                ReadNav("previous", expected: "Node 2/2");
                 _step = 25;
                 break;
             case 26:
@@ -1106,6 +1107,16 @@ public sealed class ManoeuvreCheck
             if (Math.Abs(ut - _utC) > 20.0) Fail($"second node at {ut:F1}, expected {_utC:F1} (20 s)");
         }
         _report["secondNode"] = section;
+    }
+
+    /// <summary>Plan 1654: with no node the panel's title is "Nodes", never the counter's raw markers.</summary>
+    private void ReadEmptyTitle()
+    {
+        var shown = _hud.Manoeuvre?.TitleText;
+        var expected = Periapsis.Sim.Presentation.ManoeuvreEditing.TitleText(-1, 0);
+        _report["emptyTitle"] = new Dictionary<string, object?> { ["nodeCount"] = Plan.Count, ["shown"] = shown, ["expected"] = expected };
+        if (expected != "Nodes") Fail($"the empty title reads '{expected}', expected 'Nodes'");
+        if (Plan.Count == 0 && shown is not null && shown != expected) Fail($"the empty panel's title is '{shown}', expected '{expected}'");
     }
 
     private void ReadNav(string which, string expected)

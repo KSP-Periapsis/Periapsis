@@ -68,6 +68,9 @@ public sealed partial class TrackingStationController : Node
     /// <summary>Raised after control moved to the vessel Fly asked for, or stayed with the controlled one: the host leaves for the flight.</summary>
     public event Action? FlyRequested;
 
+    /// <summary>Plan 1654: what an alarm's Switch does in the station (the host takes control and leaves for that craft's flight); null: control moves only.</summary>
+    public Func<int, string?>? AlarmSwitch { get; set; }
+
     /// <summary>Raised with the rate a click on the warp bar asks for.</summary>
     public event Action<double>? WarpRequested;
 
@@ -107,7 +110,7 @@ public sealed partial class TrackingStationController : Node
     public override void _Ready()
     {
         AddChild(_view);
-        _view.BindAlarms(_session); // plan 1391
+        _view.BindAlarms(_session, index => AlarmSwitch is { } host ? host(index) : _session.SwitchControlTo(index)); // plan 1391; plan 1654: the host goes to the flight
         _view.BindScanMap(_session); // plan 1404
         _view.Visible = false;
         _view.BackRequested += () => BackRequested?.Invoke();

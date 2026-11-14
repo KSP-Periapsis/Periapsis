@@ -37,6 +37,7 @@ public sealed partial class AlarmClockWindow : DraggablePanel
 
     private readonly DemoFreePlaySession _session;
     private readonly Func<int, string?> _switchTo;
+    private readonly bool _outsideFlight;
     private readonly Func<Alarm, string?>? _warpTo;
     private readonly Dictionary<long, Button> _warpButtons = new();
     private readonly Label _header;
@@ -70,10 +71,12 @@ public sealed partial class AlarmClockWindow : DraggablePanel
     /// <param name="session">The session whose clock, vessels and manoeuvre plan the window shows.</param>
     /// <param name="switchTo">What the Switch button does with a vessel index: take control of it (flight) or select it (the station); returns why not, or null.</param>
     /// <param name="warpTo">Plan 1566: when given (the space centre), each alarm that has not fired gets a Warp to button that calls it with the alarm; returns why not, or null.</param>
-    public AlarmClockWindow(DemoFreePlaySession session, Func<int, string?> switchTo, Func<Alarm, string?>? warpTo = null)
+    /// <param name="outsideFlight">Plan 1654: the window is at the space centre or the tracking station, where no craft is flown: Switch to the last flown craft goes to its flight.</param>
+    public AlarmClockWindow(DemoFreePlaySession session, Func<int, string?> switchTo, Func<Alarm, string?>? warpTo = null, bool outsideFlight = false)
     {
         _session = session;
         _switchTo = switchTo;
+        _outsideFlight = outsideFlight;
         _warpTo = warpTo;
         FormTypes = warpTo is null ? FlightFormTypes : HubFormTypes;
         MouseFilter = MouseFilterEnum.Stop;
@@ -509,7 +512,7 @@ public sealed partial class AlarmClockWindow : DraggablePanel
         Button? switchButton = null;
         if (alarm.VesselId is not null)
         {
-            var refusal = _session.AlarmSwitchRefusal(alarm);
+            var refusal = _session.AlarmSwitchRefusal(alarm, _outsideFlight);
             switchButton = UiKit.ActionButton(Txt.Get("#PERI_al_switch"), refusal is null ? Txt.Get("#PERI_al_take_control_of_this_alarm_s_vessel") : Txt.Get("#PERI_al_cannot_switch_x", refusal));
             switchButton.Name = "SwitchBtn";
             switchButton.Disabled = refusal is not null;

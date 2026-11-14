@@ -248,6 +248,8 @@ public class AlarmClockTests
         Assert.Equal(pid, alarm.VesselId);
         Assert.Equal(DemoFreePlaySession.PrimaryVesselIndex, session.AlarmVesselIndex(alarm));
         Assert.Equal("already controlled", session.AlarmSwitchRefusal(alarm));
+        // Plan 1654: at the space centre or the station no craft is flown; Switch to the last flown craft is allowed (it enters its flight).
+        Assert.Null(session.AlarmSwitchRefusal(alarm, outsideFlight: true));
         alarm.VesselId = "gone";
         Assert.Equal(-1, session.AlarmVesselIndex(alarm));
         Assert.Equal("the vessel is gone", session.AlarmSwitchRefusal(alarm));

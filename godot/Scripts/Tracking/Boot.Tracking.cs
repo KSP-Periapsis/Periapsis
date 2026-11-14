@@ -39,6 +39,7 @@ public partial class Boot
         AddChild(_tracking);
         _tracking.BackRequested += LeaveTrackingStation;
         _tracking.FlyRequested += FlyFromTrackingStation;
+        _tracking.AlarmSwitch = SwitchFromAlarmOutsideFlight; // plan 1654
         _tracking.WarpRequested += RequestHubWarp;
         // Plan 484: a waypoint's panel opens its contract in Mission Control; Mission Control's "View in tracking station" opens the station on the contract.
         _tracking.OpenContractRequested += OpenMissionControlOnContract;
@@ -108,6 +109,29 @@ public partial class Boot
         if (!_trackingActive || _session is null || _session.VesselCount == 0)
             return;
         LeaveTrackingStation();
+        EnterFlightOfPrimary();
+    }
+
+    /// <summary>Plan 1654: an alarm's Switch at the space centre or the tracking station: control moves to the alarm's vessel (unless it is the primary already) and the flight of it starts.</summary>
+    public string? SwitchFromAlarmOutsideFlight(int index)
+    {
+        if (_session is null)
+            return null;
+        if (!_hubActive && !_trackingActive)
+            return _session.SwitchControlTo(index);
+        if (index != Periapsis.Sim.Presentation.DemoFreePlaySession.PrimaryVesselIndex && _session.SwitchControlTo(index) is { } failed)
+            return failed;
+        if (_trackingActive)
+            LeaveTrackingStation();
+        EnterFlightOfPrimary();
+        return null;
+    }
+
+    /// <summary>Leaves the hub for the flight of the primary vessel, the flight scene drawn anew for it (the station's Fly and an alarm's Switch).</summary>
+    private void EnterFlightOfPrimary()
+    {
+        if (_session is null)
+            return;
         CloseCraftPicker();
         // The primary may be another vessel than the scene was drawn for: its parts, the input memory and the effects of the old one start over.
         _vessel!.Invalidate();

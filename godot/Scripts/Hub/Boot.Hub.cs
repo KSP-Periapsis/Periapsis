@@ -143,7 +143,7 @@ public partial class Boot
         _hub.View.FlagRequested += OpenFlagPicker;
         _hub.View.SetFlag(_session!.AgencyFlag);
         _hub.View.BindMessages(_session.Messages);
-        _hub.View.BindAlarms(_session, index => _session.SwitchControlTo(index), WarpHubToAlarm);
+        _hub.View.BindAlarms(_session, SwitchFromAlarmOutsideFlight, WarpHubToAlarm); // plan 1654: Switch goes to the craft's flight
         _hub.View.WarpRequested += RequestHubWarp;
         _hub.View.WarpToDayRequested += WarpHubToMorning;
         _hud!.SpaceCentreRequested += ReturnToHub;

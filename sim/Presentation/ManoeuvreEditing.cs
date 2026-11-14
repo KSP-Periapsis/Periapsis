@@ -158,9 +158,11 @@ public static class ManoeuvreEditing
         return ((start + direction) % count + count) % count;
     }
 
-    /// <summary>The panel's title: "delta-v   node 2/3".</summary>
+    /// <summary>The panel's title: "Node 2/3", or "Nodes" with no node selected (plan 1654: the empty panel showed the counter's raw placeholders, two strings sharing one key).</summary>
     public static string TitleText(int selectedIndex, int count) =>
-        Periapsis.Data.Localization.OwnText.Get("#PERI_man_title", (selectedIndex + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        selectedIndex < 0 || count <= 0
+            ? Periapsis.Data.Localization.OwnText.Get("#PERI_man_title")
+            : Periapsis.Data.Localization.OwnText.Get("#PERI_man_title_node", (selectedIndex + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), count.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>One axis readout value with its sign: "+12.50", "-3.00", "0.00" (two decimals since plan 413, so a fine step shows).</summary>
     public static string ValueText(double metresPerSecond) =>

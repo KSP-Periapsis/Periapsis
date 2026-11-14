@@ -418,4 +418,15 @@ public class ManoeuvreEditing270Tests
         Assert.Equal(0.0, OrbitLines.NodePosition(points, 0.0).X, 9);
         Assert.Equal(200.0, OrbitLines.NodePosition(points, 99.0).Y, 9);
     }
+
+    /// <summary>Plan 1654: the panel's title counts the nodes ("Node 1/2") and reads "Nodes" with none; never the raw markers or the words "delta-v".</summary>
+    [Fact]
+    public void The_title_counts_the_nodes_and_reads_Nodes_with_none()
+    {
+        Assert.Equal("Node 1/2", ManoeuvreEditing.TitleText(0, 2));
+        Assert.Equal("Node 2/2", ManoeuvreEditing.TitleText(1, 2));
+        Assert.Equal("Nodes", ManoeuvreEditing.TitleText(-1, 0));
+        Assert.Equal("Nodes", ManoeuvreEditing.TitleText(-1, 2));
+        Assert.DoesNotContain("<<", ManoeuvreEditing.TitleText(-1, 0));
+    }
 }

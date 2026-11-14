@@ -106,12 +106,19 @@ public sealed partial class DemoFreePlaySession
     public string? VesselNameOfAlarm(Alarm alarm) => AlarmVesselIndex(alarm) is var i and >= 0 ? World.Vessels[i].Vessel.Name : null;
 
     /// <summary>Why the head cannot take control of the vessel an alarm is about (null when it can; the alarm has no vessel or it is gone: a reason too).</summary>
-    public string? AlarmSwitchRefusal(Alarm alarm)
+    /// <param name="alarm">The alarm.</param>
+    /// <param name="outsideFlight">
+    /// Plan 1654: the window is at the space centre or the tracking station. No craft is flown there, and Switch is how the player goes to that craft's flight: the last flown
+    /// vessel is still the primary, so it is not "already controlled". (The session's <see cref="Frozen"/> cannot tell: the hub's clock unfreezes it for the step an alarm fires in.)
+    /// </param>
+    public string? AlarmSwitchRefusal(Alarm alarm, bool outsideFlight = false)
     {
         var index = AlarmVesselIndex(alarm);
         if (index < 0)
-            return Txt.Get(string.IsNullOrEmpty(alarm.VesselId) ? "#PERI_al_no_vessel" : "#PERI_al_vessel_gone");
-        return index == PrimaryVesselIndex ? Txt.Get("#PERI_al_controlled") : SwitchRefusal(index);
+            return Txt.Get(string.IsNullOrEmpty(alarm.VesselId) ? "#PERI_al_no_vessel_reason" : "#PERI_al_vessel_gone");
+        if (index == PrimaryVesselIndex)
+            return outsideFlight ? null : Txt.Get("#PERI_al_controlled");
+        return SwitchRefusal(index);
     }
 
     /// <summary>Plan 1566: why the clock cannot be warped to <paramref name="alarm"/> now (null when it can): it already fired, it is due, or the craft kept in the session bars rails warp.</summary>
