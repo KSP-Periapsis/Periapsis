@@ -561,7 +561,54 @@ public sealed class PartWindowCheck
             _saveShot(System.IO.Path.Combine(_outDir, "partwindow-chute.png"));
             return 1;
         }));
+        AddModulesSteps();
         AddEvaSteps();
+    }
+
+    private PartWindow? _modulesWindow;
+
+    /// <summary>
+    /// Plan 1678: the module list (a mod's plugin module readouts and the modules this build leaves inert) is its own group, folded by default. No stock part has either, so the
+    /// pod's model gets two fixture module rows and is shown in a window of the harness's own; the group must be there and folded, and a click on its header unfolds it.
+    /// </summary>
+    private void AddModulesSteps()
+    {
+        _script.Add(("modules: fixture window", () =>
+        {
+            _hud.Windows!.CloseAll();
+            var model = PartWindowModel.Build(_session, _session.GetPartInfo(0, _podId)!.Value);
+            model.Info.Add(new PartWindowInfoRow("Unsupported", Periapsis.Data.Localization.OwnText.Get("#PERI_l4_pw_inert", "FixtureModuleA, FixtureModuleB"), PartWindowModel.ModulesSection));
+            model.Info.Add(new PartWindowInfoRow("Fixture status", "Fixture status: idle", PartWindowModel.ModulesSection));
+            _modulesWindow = new PartWindow(0, "fixture-1678");
+            _hud.AddChild(_modulesWindow);
+            _modulesWindow.SetModel(model);
+            _modulesWindow.Position = new Vector2(UiTheme.Px(300f), UiTheme.Px(UiTheme.WindowTopInset));
+            return 6;
+        }));
+        _script.Add(("modules: folded", () =>
+        {
+            var header = _modulesWindow?.SectionHeader(PartWindowModel.ModulesSection);
+            Check("modules: the module list has its own group", header is not null, string.Join(",", _modulesWindow?.SectionIds ?? Array.Empty<string>()));
+            var body = header?.GetParent()?.GetNodeOrNull<Control>("Rows");
+            Check("modules: the group is folded by default", body is { Visible: false }, header?.Text ?? "");
+            _saveShot(System.IO.Path.Combine(_outDir, "partwindow-modules-folded.png"));
+            header?.EmitSignal(BaseButton.SignalName.Pressed);
+            return 4;
+        }));
+        _script.Add(("modules: unfolded", () =>
+        {
+            var header = _modulesWindow?.SectionHeader(PartWindowModel.ModulesSection);
+            var body = header?.GetParent()?.GetNodeOrNull<Control>("Rows");
+            Check("modules: a click on the header unfolds it", body is { Visible: true }, header?.Text ?? "");
+            _saveShot(System.IO.Path.Combine(_outDir, "partwindow-modules-unfolded.png"));
+            return 1;
+        }));
+        _script.Add(("modules: close", () =>
+        {
+            _modulesWindow?.QueueFree();
+            _modulesWindow = null;
+            return 1;
+        }));
     }
 
     private readonly FlightInput _input;

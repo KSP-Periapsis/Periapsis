@@ -47,9 +47,10 @@ public class HudTextTests
         Assert.Equal("0.0s", HudText.FormatDuration(-3));
         Assert.Equal("12.3s", HudText.FormatDuration(12.34));
         Assert.Equal("59.9s", HudText.FormatDuration(59.9));
-        Assert.Equal("1:00.0", HudText.FormatDuration(60));
-        Assert.Equal("2:05.5", HudText.FormatDuration(125.5));
-        Assert.Equal("10:03.0", HudText.FormatDuration(603));
+        Assert.Equal("1m 00s", HudText.FormatDuration(60));
+        Assert.Equal("2m 05s", HudText.FormatDuration(125.5));
+        Assert.Equal("10m 03s", HudText.FormatDuration(603));
+        Assert.Equal("21d 3h", HudText.FormatDuration(7775 * 60)); // plan 1678: was "7775:00.0"
     }
 
     [Fact]

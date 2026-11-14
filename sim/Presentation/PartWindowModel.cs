@@ -95,6 +95,9 @@ public sealed partial class PartWindowModel
     /// <summary>Plan 477: the section of the info rows that describe the people aboard (key is the person's name), and of the experiment, data and lab rows. The head folds each into a collapsible group.</summary>
     public const string CrewSection = "Crew", ScienceSection = "Science";
 
+    /// <summary>Plan 1678: the section of the module list (the modules this build leaves inert); the head draws it in its own group, folded by default.</summary>
+    public const string ModulesSection = "Modules";
+
     /// <summary>How often an open window's values are refreshed, in Hz.</summary>
     public const double RefreshHz = 5.0;
 
@@ -410,7 +413,7 @@ public sealed partial class PartWindowModel
             m.Info.Add(new PartWindowInfoRow("Air thrust", JetText(jet)));
         // Plan 663: a module this build does not implement stays inert; the window says so.
         if (session?.UnsupportedModulesOf(info.PartName) is { Count: > 0 } unsupportedModules)
-            m.Info.Add(new PartWindowInfoRow("Unsupported", Txt.Get("#PERI_l4_pw_inert", string.Join(", ", unsupportedModules))));
+            m.Info.Add(new PartWindowInfoRow("Unsupported", Txt.Get("#PERI_l4_pw_inert", string.Join(", ", unsupportedModules)), ModulesSection));
 
         if (session is null) return m;
         var vi = info.VesselIndex;
@@ -481,7 +484,7 @@ public sealed partial class PartWindowModel
         // Plan 1397: the readouts of every registered plugin module of the part (the actions come with GetAvailableActions below).
         foreach (var (_, fields, _) in session.GetModuleStatuses(vi, pid))
             foreach (var field in fields)
-                m.Info.Add(new PartWindowInfoRow(field.Label, field.Label + ": " + field.Value));
+                m.Info.Add(new PartWindowInfoRow(field.Label, field.Label + ": " + field.Value, ModulesSection)); // plan 1678: in the folded Modules group
 
         // Plan 432: a servo's joint, its target and what it draws.
         if (session.GetServoInfo(vi, pid) is { } servoInfo)

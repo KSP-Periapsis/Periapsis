@@ -29,14 +29,14 @@ public sealed class FlightToolRules286Tests
         Assert.Equal("40 m", FlightToolText.Distance(39.6));
         Assert.Equal("12.4 km", FlightToolText.Distance(12_400.0));
         Assert.Equal("T-42s", FlightToolText.Countdown(42.0));
-        Assert.Equal("T-3m", FlightToolText.Countdown(200.0));
-        Assert.Equal("T-2h", FlightToolText.Countdown(7500.0));
-        Assert.Equal("T-4d", FlightToolText.Countdown(4.2 * 86400));
+        Assert.Equal("T-3m 20s", FlightToolText.Countdown(200.0));
+        Assert.Equal("T-2h 05m", FlightToolText.Countdown(7500.0));
+        Assert.Equal("T-4d 1h", FlightToolText.Countdown(4.2 * 21600));
         Assert.Equal("T-0s", FlightToolText.Countdown(-5.0));
         Assert.Equal("42s", FlightToolText.WaitTime(42.0));
-        Assert.Equal("3m 5s", FlightToolText.WaitTime(185.0));
+        Assert.Equal("3m 05s", FlightToolText.WaitTime(185.0));
         Assert.Equal("2h 10m", FlightToolText.WaitTime(7800.0));
-        Assert.Equal("4d 3h", FlightToolText.WaitTime(4 * 86400 + 3 * 3600 + 120.0));
+        Assert.Equal("4d 3h", FlightToolText.WaitTime(4 * 21600 + 3 * 3600 + 120.0));
     }
 
     private static VesselListEntry Row(int index, string name, VesselKind kind, bool controlled = false, double? distance = null, bool target = false, string? biome = null,
@@ -80,7 +80,7 @@ public sealed class FlightToolRules286Tests
     {
         Assert.Equal("transfer to Moon\nwait: 2h 10m  Dv: 826.9 m/s\n" + TransferToolModel.ApproximationNote, TransferToolModel.Result("Moon", 7800.0, 826.94));
         Assert.Equal("", TransferToolModel.Badge(null, 100.0));
-        Assert.Equal("T-3m", TransferToolModel.Badge(300.0, 100.0));
+        Assert.Equal("T-3m 20s", TransferToolModel.Badge(300.0, 100.0));
     }
 
     [Fact]

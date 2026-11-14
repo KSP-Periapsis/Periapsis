@@ -497,6 +497,7 @@ public sealed partial class PartWindow : DraggablePanel
         // Plan 477: the info lines in the model's order (the harness reads them so), drawn in three groups: the plain status lines, the people (a name over its traits) and the science lines.
         var status = new List<Label>();
         var science = new List<Label>();
+        var modules = new List<Label>();
         var traits = new Dictionary<string, Label>(StringComparer.Ordinal);
         foreach (var info in m.Info)
         {
@@ -513,6 +514,8 @@ public sealed partial class PartWindow : DraggablePanel
             }
             else if (info.Section == PartWindowModel.ScienceSection)
                 science.Add(label);
+            else if (info.Section == PartWindowModel.ModulesSection)
+                modules.Add(label);
             else
                 status.Add(label);
         }
@@ -545,6 +548,15 @@ public sealed partial class PartWindow : DraggablePanel
             Divider();
             var host = BeginSection("Science", Txt.Get("#PERI_part_science"), defaultOpen: false);
             foreach (var label in science)
+                host.AddChild(label);
+        }
+
+        if (modules.Count > 0)
+        {
+            // Plan 1678: the module list in its own group, folded by default (a mod part's list can be long).
+            Divider();
+            var host = BeginSection(PartWindowModel.ModulesSection, Txt.Get("#PERI_part_modules"), defaultOpen: false);
+            foreach (var label in modules)
                 host.AddChild(label);
         }
 

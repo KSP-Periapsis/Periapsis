@@ -57,10 +57,10 @@ public static class TrackingStationModel
     public static string EmptyFilterText => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_ts_empty_filter");
 
     /// <summary>The length of a home day in seconds (the data's home body turns in 6 hours); the date line counts in these.</summary>
-    public const double DaySeconds = 21600.0;
+    public const double DaySeconds = Periapsis.Sim.Time.GameCalendar.DaySeconds;
 
     /// <summary>Days in a home year (426 days of 6 hours, the data's home orbit).</summary>
-    public const int DaysPerYear = 426;
+    public const int DaysPerYear = Periapsis.Sim.Time.GameCalendar.DaysPerYear;
 
     /// <summary>True for the name of a decoupled piece. The same rule as the session's own (<see cref="DemoFreePlaySession.IsDebrisName"/>), so model and session cannot differ.</summary>
     public static bool IsDebris(string? name) => DemoFreePlaySession.IsDebrisName(name);

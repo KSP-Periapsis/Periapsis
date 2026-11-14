@@ -58,6 +58,30 @@ public sealed partial class MapCheck
         return ScanPass.Run(_session.ScanMaps, new ScanBody(body.Name ?? "", radius, body.SphereOfInfluenceRadius - radius), specs, t0, t0 + orbits * period, period / 16.0, Sample);
     }
 
+    private string? _smHoverBiome;
+    private bool _smHovered;
+
+    /// <summary>Plan 1678: puts the cursor over a cell the biome and high-resolution altimetry scans covered, near the middle of the map, and keeps the biome the session finds there.</summary>
+    private void HoverScannedBiome(ScanMapWindow window)
+    {
+        var body = Home().Name ?? "";
+        _smHoverBiome = null;
+        for (var ring = 0; ring < 80 && _smHoverBiome is null; ring++)
+            for (var k = -ring; k <= ring && _smHoverBiome is null; k++)
+            {
+                var lat = 10.5 + k * 0.5;
+                var lon = 20.5 + ring * (k % 2 == 0 ? 1.0 : -1.0);
+                var elevationLon = ScanMapBase.ElevationLongitudeOf(lon);
+                if (!_session.ScanIsScanned(body, ScanBits.Biome | ScanBits.AltimetryHiRes, lat, elevationLon))
+                    continue;
+                if (_session.ScanMapProbe(body, lat, lon) is not { Biome: { } name, AltitudeMetres: > 0.0 })
+                    continue;
+                _smHoverBiome = name;
+                window.Canvas.HoverAt(window.Canvas.ScreenOf(lat, lon));
+                _sm["hoverAt"] = new[] { lat, lon };
+            }
+    }
+
     private void ScanMapPixelCheck(ScanMapWindow window, string body, ScanMapLayer layer, string name)
     {
         var image = window.Canvas.Texture?.GetImage();
@@ -265,6 +289,10 @@ public sealed partial class MapCheck
                 // One layer at a time through the window's own choosers.
                 var layer = SmLayers[_smLayer];
                 window!.Show(Home().Name ?? "", layer, layer == ScanMapLayer.Resource && window.ResourceChooser.ItemCount > 0 ? window.ResourceChooser.GetItemText(0) : null);
+                if (layer == ScanMapLayer.Biome)
+                    HoverScannedBiome(window);
+                else
+                    window.Canvas.HoverAt(null);
                 _nextAt = t + 1.5;
                 _step = 254;
                 break;
@@ -273,8 +301,32 @@ public sealed partial class MapCheck
             {
                 var layer = SmLayers[_smLayer];
                 var body = Home().Name ?? "";
+                if (layer == ScanMapLayer.Biome && !_smHovered)
+                {
+                    // The legend under the map changes the map's height once it is in: point again after the layout settled.
+                    _smHovered = true;
+                    HoverScannedBiome(window!);
+                    _nextAt = t + 0.5;
+                    break;
+                }
                 ScanMapPixelCheck(window!, body, layer, layer.ToString().ToLowerInvariant());
                 _sm[layer.ToString().ToLowerInvariant() + "Text"] = window!.CoverageText;
+                if (layer == ScanMapLayer.Biome)
+                {
+                    // Plan 1678: the readout under the cursor names the biome the session finds there, and the legend lists the body's biomes.
+                    var lines = window.Canvas.HoverLines;
+                    _sm["hoverLines"] = lines.ToList();
+                    _sm["legend"] = window.LegendNames.ToList();
+                    var expectedBiome = _smHoverBiome;
+                    if (expectedBiome is null || !lines.Any(l => l.Contains(expectedBiome, StringComparison.Ordinal)))
+                        Fail("the hover readout should name the biome " + (expectedBiome ?? "(none found)") + ": " + string.Join(" | ", lines));
+                    if (lines.Count < 3)
+                        Fail("the hover readout should give position, biome and altitude over a high-resolution cell: " + string.Join(" | ", lines));
+                    var legend = _session.ScanMapLegend(body);
+                    if (legend.Count == 0 || !window.LegendNames.SequenceEqual(legend.Select(e => e.Name)))
+                        Fail("the legend should list the body's biomes: " + string.Join(", ", window.LegendNames));
+                    _saveShot(System.IO.Path.Combine(_outDir, "scanmap-biome-hover.png"));
+                }
                 if (++_smLayer < SmLayers.Length)
                 {
                     _step = 253;

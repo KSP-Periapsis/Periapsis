@@ -19,7 +19,7 @@ public static class AlarmTexts
         Periapsis.Data.Localization.OwnText.Get("#PERI_al_dv_desc", prograde.ToString("F1", Inv), normal.ToString("F1", Inv), radial.ToString("F1", Inv));
 
     /// <summary>
-    /// The seconds a typed time stands for: a plain number is seconds; <c>5m</c>, <c>1h 30m</c>, <c>2d</c>, <c>90s</c> and sums of those (d = 86400 s, h = 3600 s, m = 60 s) are read too.
+    /// The seconds a typed time stands for: a plain number is seconds; <c>5m</c>, <c>1h 30m</c>, <c>2d</c>, <c>90s</c> and sums of those (y and d in the game's calendar, <see cref="Periapsis.Sim.Time.GameCalendar"/>: d = 21600 s; h = 3600 s, m = 60 s) are read too.
     /// Null for text that is neither (or negative).
     /// </summary>
     public static double? ParseSpan(string? text)
@@ -45,7 +45,7 @@ public static class AlarmTexts
             if (i == start || i >= trimmed.Length || !double.TryParse(trimmed.AsSpan(start, i - start), NumberStyles.Float, Inv, out var value))
                 return null;
             var unit = char.ToLowerInvariant(trimmed[i++]);
-            var factor = unit switch { 'd' => 86400.0, 'h' => 3600.0, 'm' => 60.0, 's' => 1.0, _ => 0.0 };
+            var factor = Periapsis.Sim.Time.GameCalendar.UnitSeconds(unit);
             if (factor == 0.0)
                 return null;
             total += value * factor;
@@ -60,11 +60,16 @@ public static class AlarmTexts
         if (seconds < 0.0)
             seconds = 0.0;
         var total = (long)System.Math.Round(seconds);
-        var d = total / 86400;
-        var h = total % 86400 / 3600;
+        var yearSeconds = (long)Periapsis.Sim.Time.GameCalendar.YearSeconds;
+        var daySeconds = (long)Periapsis.Sim.Time.GameCalendar.DaySeconds;
+        var y = total / yearSeconds;
+        var d = total % yearSeconds / daySeconds;
+        var h = total % daySeconds / 3600;
         var m = total % 3600 / 60;
         var s = total % 60;
         var parts = new List<string>();
+        if (y > 0)
+            parts.Add(y.ToString(Inv) + "y");
         if (d > 0)
             parts.Add(d.ToString(Inv) + "d");
         if (h > 0)

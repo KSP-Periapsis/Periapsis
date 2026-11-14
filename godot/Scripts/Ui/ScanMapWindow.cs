@@ -57,6 +57,11 @@ public sealed partial class ScanMapWindow : DraggablePanel
     private readonly Label _status;
     private readonly ScanMapCanvas _canvas;
     private readonly List<string> _bodyNames = new();
+    private readonly HFlowContainer _legend;
+    private string? _legendBody;
+
+    /// <summary>Plan 1678: the legend's entries as drawn (biome names), empty while it is hidden (the harness reads them).</summary>
+    public IReadOnlyList<string> LegendNames => _legend.Visible ? _legend.GetChildren().OfType<Control>().Select(c => c.TooltipText).ToList() : Array.Empty<string>();
     private List<string> _resourceNames = new();
     private ScanMapLayer _layer = ScanMapLayer.Altimetry;
     private double _since = RefreshSeconds;
@@ -179,7 +184,13 @@ public sealed partial class ScanMapWindow : DraggablePanel
         column.AddChild(_paletteRow);
 
         _canvas = new ScanMapCanvas { Name = "ScanCanvas", SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        _canvas.Probe = (lat, lon) => _chosenBody is { } probeBody && _session.ScanMapProbe(probeBody, lat, lon) is { } info ? ScanMapProbeText.Lines(info) : null;
         column.AddChild(_canvas);
+        // Plan 1678: the biome legend (colour and name) of the shown body, under the map while the biome layer is up.
+        _legend = new HFlowContainer { Name = "ScanBiomeLegend", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+        _legend.AddThemeConstantOverride("h_separation", UiTheme.PxI(UiTheme.Gap * 1.5f));
+        _legend.AddThemeConstantOverride("v_separation", UiTheme.PxI(2f));
+        column.AddChild(_legend);
         _coverage = UiKit.Text("", UiTheme.FontCaption, UiTheme.Text);
         _coverage.Name = "Coverage";
         column.AddChild(_coverage);
@@ -420,6 +431,8 @@ public sealed partial class ScanMapWindow : DraggablePanel
         _canvas.Markers = _session.ScanMapVessels(body);
         _canvas.Anomalies = _session.ScanMapAnomalies(body);
         _canvas.Track = _session.ScanGroundTrack(DemoFreePlaySession.PrimaryVesselIndex);
+        RefreshLegend(body);
+        _canvas.UpdateHover();
         _coverage.Text = CoverageLine(body);
         if (_export is null && !(LastExportPath is not null && _status.Text == Txt.Get("#PERI_scan_saved_x", LastExportPath)))
             _status.Text = ground is not null ? (GroundHas(ground) ? "" : Txt.Get("#PERI_scan_this_body_has_no_surface_data_for_th")) : Txt.Get("#PERI_scan_reading_the_ground");
@@ -453,6 +466,38 @@ public sealed partial class ScanMapWindow : DraggablePanel
         // A picture of something else (another layer, body, palette or coverage) is not shown until the new one is in.
         if (_detailContext != context)
             _canvas.DetailTexture = null;
+    }
+
+    /// <summary>Plan 1678: shows the legend for the biome layer and rebuilds its entries when the body changed (a swatch in the map's colour and the biome's name).</summary>
+    private void RefreshLegend(string body)
+    {
+        if (_layer != ScanMapLayer.Biome || _legendBody == body)
+        {
+            _legend.Visible = _layer == ScanMapLayer.Biome && _legend.GetChildCount() > 0;
+            return;
+        }
+        _legendBody = body;
+        foreach (var child in _legend.GetChildren())
+        {
+            _legend.RemoveChild(child);
+            child.QueueFree();
+        }
+        foreach (var entry in _session.ScanMapLegend(body))
+        {
+            var item = new HBoxContainer { MouseFilter = MouseFilterEnum.Pass, TooltipText = entry.Name };
+            item.AddThemeConstantOverride("separation", UiTheme.PxI(4f));
+            var swatch = new ColorRect
+            {
+                Color = Color.Color8(entry.R, entry.G, entry.B),
+                CustomMinimumSize = new Vector2(UiTheme.Px(12f), UiTheme.Px(12f)),
+                SizeFlagsVertical = SizeFlags.ShrinkCenter,
+                MouseFilter = MouseFilterEnum.Ignore,
+            };
+            item.AddChild(swatch);
+            item.AddChild(UiKit.Text(entry.Name, UiTheme.FontCaption, UiTheme.Text));
+            _legend.AddChild(item);
+        }
+        _legend.Visible = _legend.GetChildCount() > 0;
     }
 
     private bool GroundHas(ScanMapBase g) => _layer switch
@@ -571,6 +616,47 @@ public sealed partial class ScanMapCanvas : Control
     /// <summary>The anomalies the scans revealed: a "?" for a known one, its name for a detailed one (plan 1406).</summary>
     public IReadOnlyList<ScanMapAnomaly> Anomalies { get; set; } = Array.Empty<ScanMapAnomaly>();
 
+    /// <summary>Plan 1678: what the readout under the cursor says about a point (geodetic latitude, longitude in degrees); null for nothing.</summary>
+    public Func<double, double, IReadOnlyList<string>?>? Probe { get; set; }
+
+    private Vector2? _hover;
+
+    /// <summary>Plan 1678: the readout's lines at the cursor, empty when the cursor is off the map (the harness reads them).</summary>
+    public IReadOnlyList<string> HoverLines { get; private set; } = Array.Empty<string>();
+
+    /// <summary>The geodetic latitude and longitude in degrees of a point of the control (the inverse of <see cref="ScreenOf"/>).</summary>
+    public (double Latitude, double Longitude) BodyPointOf(Vector2 point)
+    {
+        var (_, _, origin, scale) = View();
+        return (origin.Y - point.Y / scale, origin.X + point.X / scale);
+    }
+
+    /// <summary>Puts the readout at a point of the control (null: off), as the mouse does; the harness uses it.</summary>
+    public void HoverAt(Vector2? point)
+    {
+        _hover = point;
+        UpdateHover();
+    }
+
+    /// <summary>Asks the probe again for the point under the cursor (the coverage or the view changed).</summary>
+    public void UpdateHover()
+    {
+        HoverLines = Array.Empty<string>();
+        if (_hover is { } p && Probe is { } probe)
+        {
+            var (lat, lon) = BodyPointOf(p);
+            if (lat is >= -90.0 and <= 90.0 && lon is >= -180.0 and <= 180.0)
+                HoverLines = probe(lat, lon) ?? (IReadOnlyList<string>)Array.Empty<string>();
+        }
+        QueueRedraw();
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationMouseExit && _hover is not null)
+            HoverAt(null);
+    }
+
     public ScanMapCanvas()
     {
         MouseFilter = MouseFilterEnum.Stop;
@@ -616,6 +702,8 @@ public sealed partial class ScanMapCanvas : Control
     {
         if (!Interactive)
             return;
+        if (@event is InputEventMouseMotion hoverMotion && !_dragging)
+            HoverAt(hoverMotion.Position);
         switch (@event)
         {
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp }:
@@ -728,6 +816,29 @@ public sealed partial class ScanMapCanvas : Control
             DrawPolyline(new[] { p + new Vector2(0, -r), p + new Vector2(r, 0), p + new Vector2(0, r), p + new Vector2(-r, 0), p + new Vector2(0, -r) }, Colors.Black, 1f);
             if (marker.Primary || Zoom > 2f)
                 DrawString(font, p + new Vector2(r + 3f, 4f), marker.Name, HorizontalAlignment.Left, -1, fontSize, Colors.White);
+        }
+        // Plan 1678: the readout under the cursor, a dark box beside it, kept inside the control.
+        if (_hover is { } at && HoverLines.Count > 0)
+        {
+            var bodySize = UiTheme.PxI(UiTheme.FontBody);
+            var lineHeight = bodySize * 1.35f;
+            var pad = UiTheme.Px(6f);
+            var width = 0.0;
+            foreach (var line in HoverLines)
+                width = Mathf.Max(width, font.GetStringSize(line, HorizontalAlignment.Left, -1, bodySize).X);
+            var box = new Vector2(width + 2f * pad, HoverLines.Count * lineHeight + 2f * pad);
+            var corner = at + new Vector2(UiTheme.Px(16f), UiTheme.Px(16f));
+            if (corner.X + box.X > Size.X)
+                corner.X = at.X - UiTheme.Px(8f) - box.X;
+            if (corner.Y + box.Y > Size.Y)
+                corner.Y = at.Y - UiTheme.Px(8f) - box.Y;
+            corner = new Vector2(Mathf.Max(0f, corner.X), Mathf.Max(0f, corner.Y));
+            DrawRect(new Rect2(corner, box), new Color(0.04f, 0.05f, 0.07f, 0.88f));
+            DrawRect(new Rect2(corner, box), new Color(1f, 1f, 1f, 0.35f), false, 1f);
+            DrawLine(at + new Vector2(-6f, 0f), at + new Vector2(6f, 0f), Colors.White, 1f);
+            DrawLine(at + new Vector2(0f, -6f), at + new Vector2(0f, 6f), Colors.White, 1f);
+            for (var i = 0; i < HoverLines.Count; i++)
+                DrawString(font, corner + new Vector2(pad, pad + (i + 0.78f) * lineHeight), HoverLines[i], HorizontalAlignment.Left, -1, bodySize, Colors.White);
         }
     }
 }

@@ -19,24 +19,11 @@ public static class FlightToolText
     public static string Distance(double metres) =>
         metres < 10000 ? metres.ToString("F0", Inv) + " m" : (metres / 1000.0).ToString("F1", Inv) + " km";
 
-    /// <summary>A countdown for a badge: "T-42s", "T-3m", "T-2h", "T-4d".</summary>
-    public static string Countdown(double seconds)
-    {
-        if (seconds < 0) seconds = 0;
-        if (seconds < 60) return "T-" + seconds.ToString("F0", Inv) + "s";
-        if (seconds < 3600) return "T-" + (int)(seconds / 60) + "m";
-        if (seconds < 86400) return "T-" + (int)(seconds / 3600) + "h";
-        return "T-" + (int)(seconds / 86400) + "d";
-    }
+    /// <summary>A countdown for a badge: "T-42s", "T-3m 05s", "T-2h 10m", "T-4d 3h" (the game's calendar, plan 1678).</summary>
+    public static string Countdown(double seconds) => Periapsis.Sim.Time.GameCalendar.Countdown(seconds);
 
-    /// <summary>The wait before a transfer's departure burn: "42s", "3m 5s", "2h 10m", "4d 3h" (the Transfer tool's own style, no zero padding).</summary>
-    public static string WaitTime(double seconds)
-    {
-        if (seconds < 60) return seconds.ToString("F0", Inv) + "s";
-        if (seconds < 3600) return (int)(seconds / 60) + "m " + (int)(seconds % 60) + "s";
-        if (seconds < 86400) return (int)(seconds / 3600) + "h " + (int)(seconds % 3600 / 60) + "m";
-        return (int)(seconds / 86400) + "d " + (int)(seconds % 86400 / 3600) + "h";
-    }
+    /// <summary>The wait before a transfer's departure burn: "42s", "3m 05s", "2h 10m", "4d 3h" (the game's calendar, plan 1678).</summary>
+    public static string WaitTime(double seconds) => Periapsis.Sim.Time.GameCalendar.Span(seconds);
 }
 
 /// <summary>The camera-focus cycle over the craft of a flight (the <c>[</c> and <c>]</c> keys; plan 286, moved out of the Unity camera).</summary>

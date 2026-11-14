@@ -182,7 +182,7 @@ public sealed partial class PartWindowModel
 
         // Plan 663: a module this build does not implement stays inert; the window says so, and the craft keeps its config and state.
         if (part.UnsupportedModules.Count > 0)
-            m.Info.Add(new PartWindowInfoRow("Unsupported", Txt.Get("#PERI_l4_pw_inert", string.Join(", ", part.UnsupportedModules))));
+            m.Info.Add(new PartWindowInfoRow("Unsupported", Txt.Get("#PERI_l4_pw_inert", string.Join(", ", part.UnsupportedModules)), ModulesSection));
 
         // Plan 693: a chute's safe deploy speed in the home planet's sea-level air, from the same rule the flight uses.
         if (Periapsis.Data.Parts.ParachuteData.TryRead(part, out var chuteModule))

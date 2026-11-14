@@ -159,25 +159,11 @@ public static class HudText
         }
     }
 
-    /// <summary>"12.3s" below a minute, "2:05.5" from there up; a negative duration reads as zero.</summary>
-    public static string FormatDuration(double seconds)
-    {
-        if (seconds < 0) seconds = 0;
-        if (seconds < 60) return seconds.ToString("F1", Inv) + "s";
-        var m = (int)(seconds / 60);
-        var s = seconds - m * 60;
-        return m.ToString(Inv) + ":" + s.ToString("00.0", Inv);
-    }
+    /// <summary>"12.3s" below a minute, then the calendar's two largest units ("3m 05s", "5d 3h", "1y 20d"; plan 1678, <see cref="Periapsis.Sim.Time.GameCalendar.Span"/>); a negative duration reads as zero.</summary>
+    public static string FormatDuration(double seconds) => Periapsis.Sim.Time.GameCalendar.Span(seconds, tenthsUnderMinute: true);
 
-    /// <summary>A span of time as "42s", "3m 05s", "2h 10m" or "4d 3h" (whole units, the largest two): the manoeuvre list's countdowns, which can be hours away.</summary>
-    public static string FormatSpan(double seconds)
-    {
-        if (seconds < 0) seconds = 0;
-        if (seconds < 60) return seconds.ToString("F0", Inv) + "s";
-        if (seconds < 3600) return ((int)(seconds / 60)).ToString(Inv) + "m " + ((int)(seconds % 60)).ToString("D2", Inv) + "s";
-        if (seconds < 86400) return ((int)(seconds / 3600)).ToString(Inv) + "h " + ((int)(seconds % 3600 / 60)).ToString("D2", Inv) + "m";
-        return ((int)(seconds / 86400)).ToString(Inv) + "d " + ((int)(seconds % 86400 / 3600)).ToString(Inv) + "h";
-    }
+    /// <summary>A span of time as "42s", "3m 05s", "2h 10m", "4d 3h" or "1y 20d" in the game's calendar (6-hour days, plan 1678): every time-to label.</summary>
+    public static string FormatSpan(double seconds) => Periapsis.Sim.Time.GameCalendar.Span(seconds);
 
     /// <summary>"warp 10x rails" or "warp 3x": the rate, then " rails" when the rate is above the physics limit (<see cref="Periapsis.Sim.Time.TimeWarp.AllowsPhysics"/>).</summary>
     public static string WarpLabel(double rate) =>

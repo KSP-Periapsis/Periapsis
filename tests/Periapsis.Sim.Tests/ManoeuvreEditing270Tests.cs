@@ -254,7 +254,7 @@ public class ManoeuvreEditing270Tests
         Assert.Equal(900.0 - 30.0, BurnInfo.TimeToBurnStart(node, 60.0, 100.0), 12);
         Assert.Equal("T-1m 05s  (12s)", BurnInfo.StartAndDurationText(65.0, 12.3));
         Assert.Equal("T-2h 10m  (1m 40s)", BurnInfo.StartAndDurationText(7800.5, 100.0));
-        Assert.Equal("4d 3h", HudText.FormatSpan(4 * 86400 + 3 * 3600 + 59));
+        Assert.Equal("4d 3h", HudText.FormatSpan(4 * 21600 + 3 * 3600 + 59));
         Assert.Equal("burn now", BurnInfo.StartAndDurationText(-1.0, null));
     }
 
@@ -278,7 +278,7 @@ public class ManoeuvreEditing270Tests
         Assert.Equal(0.6, model.ActiveFraction, 9);
         Assert.Equal(0.3, model.LaterFraction, 9);
         Assert.Equal(0.1, model.ShortFraction, 9);
-        Assert.Equal(new[] { "SHORT 50 m/s", "> STAGE", "T-1:05.0", "(1:20.0)" }, model.Lines.Select(l => l.Text).ToArray());
+        Assert.Equal(new[] { "SHORT 50 m/s", "> STAGE", "T-1m 05s", "(1m 20s)" }, model.Lines.Select(l => l.Text).ToArray());
         Assert.Equal(BurnBarTone.Short, model.Lines[0].Tone);
         Assert.Equal(BurnBarTone.Staging, model.Lines[1].Tone);
     }

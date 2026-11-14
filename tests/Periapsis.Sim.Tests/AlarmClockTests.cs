@@ -580,7 +580,7 @@ public class AlarmClockTests
         Assert.Equal(300.0, AlarmTexts.ParseSpan("300")!.Value, Eps);
         Assert.Equal(300.0, AlarmTexts.ParseSpan("5m")!.Value, Eps);
         Assert.Equal(5400.0, AlarmTexts.ParseSpan("1h 30m")!.Value, Eps);
-        Assert.Equal(86400.0 * 2 + 3600.0 + 5.0, AlarmTexts.ParseSpan("2d1h5s")!.Value, Eps);
+        Assert.Equal(21600.0 * 2 + 3600.0 + 5.0, AlarmTexts.ParseSpan("2d1h5s")!.Value, Eps);
         Assert.Null(AlarmTexts.ParseSpan("soon"));
         Assert.Null(AlarmTexts.ParseSpan("-5"));
         Assert.Null(AlarmTexts.ParseSpan("5x"));
