@@ -198,7 +198,62 @@ public sealed partial class EditorCheck
         var t0 = cam.Target;
         var d0 = cam.Distance;
         var bounded = cam.CraftBox?.Invoke() is not null;
+        // Plan 1667: a notch glides. Three notches a few frames apart at 30 Hz: the target does not jump on the notch, and the camera's place along the axis climbs every frame and
+        // settles where the steps add up to, never past it (no bob).
+        const double dt = 1.0 / 30.0;
+        var expectedStep = cam.AxisStep;
+        cam.Pose();
+        var camAlong = new List<double>();
+        var tgtAlong = new List<double>();
+        void Frames(int n)
+        {
+            for (var i = 0; i < n; i++)
+            {
+                cam.AdvanceAlong(dt);
+                cam.Pose(dt);
+                camAlong.Add(cam.GlobalPosition.Dot(axis));
+                tgtAlong.Add(cam.Target.Dot(axis));
+            }
+        }
         Wheel(up: true, shift: true);
+        var jumpOnNotch = (double)(cam.Target - t0).Dot(axis);
+        Check(Math.Abs(jumpOnNotch) < 1e-6, $"{tag}: the notch moved the target at once by {jumpOnNotch:F3} m (it must glide)");
+        Frames(1);
+        var firstFrame = tgtAlong[0] - t0.Dot(axis);
+        Frames(3);
+        Wheel(up: true, shift: true);
+        Frames(3);
+        Wheel(up: true, shift: true);
+        Frames(30);
+        var cam0 = camAlong[0];
+        var totalCam = camAlong[^1] - camAlong[0];
+        var notMonotonic = 0;
+        var overshoot = 0.0;
+        for (var i = 1; i < camAlong.Count; i++)
+        {
+            if (camAlong[i] < camAlong[i - 1] - 1e-4 || tgtAlong[i] < tgtAlong[i - 1] - 1e-4)
+                notMonotonic++;
+            overshoot = Math.Max(overshoot, camAlong[i] - camAlong[^1]);
+        }
+        var glided = tgtAlong[^1] - t0.Dot(axis);
+        report["shiftWheelStepMetres"] = Math.Round(expectedStep, 3);
+        report["shiftWheelFirstFrameMetres"] = Math.Round(firstFrame, 3);
+        report["shiftWheelThreeNotchMetres"] = Math.Round(glided, 3);
+        report["shiftWheelCameraPerFrame"] = camAlong.Select(c => Math.Round(c - cam0, 3)).ToArray();
+        Check(notMonotonic == 0, $"{tag}: the camera or target went back along the axis in {notMonotonic} frames of the glide (a bob)");
+        Check(overshoot < 1e-3, $"{tag}: the camera overshot where it settled by {overshoot:F3} m");
+        Check(Math.Abs(cam.AlongPending) < 1e-6, $"{tag}: the glide had not settled after 1.2 s ({cam.AlongPending:F4} m to go)");
+        if (!bounded)
+        {
+            Check(firstFrame > 0.05 * expectedStep && firstFrame < 0.6 * expectedStep, $"{tag}: the first frame of a glide moved {firstFrame:F3} m of a {expectedStep:F3} m step (want a share, not all or none)");
+            Check(Math.Abs(glided - 3 * expectedStep) < 1e-3, $"{tag}: three notches glided {glided:F3} m, want {3 * expectedStep:F3}");
+        }
+        // The camera need not move along the axis: a camera the hangar's end wall holds stays at the wall while the target glides along the line of sight.
+        report["shiftWheelCameraMetres"] = Math.Round(totalCam, 3);
+        cam.Target = t0;
+        cam.Pose();
+        Wheel(up: true, shift: true);
+        Frames(30);
         var t1 = cam.Target;
         var moved = t1 - t0;
         var along = (double)moved.Dot(axis);
@@ -210,6 +265,7 @@ public sealed partial class EditorCheck
         if (!bounded)
             Check(along > 0.1, $"{tag}: Shift and the wheel up must move the target along +axis (moved {along:F3} m)");
         Wheel(up: false, shift: true);
+        Frames(30);
         var back = (double)(cam.Target - t1).Dot(axis);
         report["shiftWheelDownMoveMetres"] = Math.Round(back, 3);
         if (!bounded)

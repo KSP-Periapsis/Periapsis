@@ -39,6 +39,7 @@ public sealed partial class EditorCamera : Camera3D
         set
         {
             _target = value;
+            _alongPending = 0.0;
             ClampTarget();
         }
     }
@@ -187,7 +188,30 @@ public sealed partial class EditorCamera : Camera3D
     public const double AxisStepMax = 5.0;
 
     /// <summary>The axis step for the current distance, in metres.</summary>
-    public double AxisStep => Math.Clamp(_distance * AxisStepFraction, AxisStepMin, AxisStepMax);
+    public double AxisStep => Math.Clamp(_distance * AxisStepFraction * AxisScreenFactor(), AxisStepMin, AxisStepMax);
+
+    /// <summary>
+    /// Plan 1667: the same metres look bigger on screen moving up and down than sideways (the window is wider than tall), so the assembly building's vertical step jumped about
+    /// twice as far across the picture as the hangar's lengthwise one. The step is scaled by how much of the picture the axis crosses: 1 for an axis across the window's width,
+    /// height/width (about 0.56) for one along its height, and between them by its slant on screen.
+    /// </summary>
+    private double AxisScreenFactor()
+    {
+        if (!IsInsideTree())
+            return 1.0;
+        var size = GetViewport().GetVisibleRect().Size;
+        if (size.X < 1 || size.Y < 1)
+            return 1.0;
+        var basis = GlobalTransform.Basis;
+        var axis = CraftAxis.Normalized();
+        var u = Math.Abs((double)axis.Dot(basis.X));
+        var v = Math.Abs((double)axis.Dot(basis.Y));
+        var len = Math.Sqrt(u * u + v * v);
+        if (len < 1e-6)
+            return 1.0;
+        var slant = v / len;
+        return 1.0 - slant * (1.0 - Math.Min(1.0, size.Y / size.X));
+    }
 
     /// <summary>
     /// Plan 1651: one wheel notch with Shift held moves the target along the craft's axis (<paramref name="forward"/> = toward +<see cref="CraftAxis"/>, the wheel turned up):
@@ -198,7 +222,8 @@ public sealed partial class EditorCamera : Camera3D
     {
         var axis = CraftAxis.Normalized();
         var step = AxisStep * (forward ? 1.0 : -1.0);
-        var at = (double)_target.Dot(axis);
+        // Plan 1667: a notch adds to where the glide is heading; the clamp applies to that goal, not to where the target is now.
+        var at = (double)_target.Dot(axis) + _alongPending;
         if (CraftBox?.Invoke() is { } box)
         {
             double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
@@ -214,7 +239,31 @@ public sealed partial class EditorCamera : Camera3D
         }
         if (Math.Abs(step) < 1e-9)
             return;
-        MoveTarget(axis * (float)step);
+        _alongPending += step;
+    }
+
+    /// <summary>Plan 1667: how fast (per second) the target glides toward a Shift-and-wheel goal: 1 - e^(-15 t) is 95 % of the way in 0.2 s, whatever the frame rate.</summary>
+    public const double AlongEase = 15.0;
+
+    /// <summary>Plan 1667: the part of the Shift-and-wheel move (metres along <see cref="CraftAxis"/>) the glide has still to make.</summary>
+    public double AlongPending => _alongPending;
+
+    private double _alongPending;
+
+    /// <summary>
+    /// Plan 1667: moves the target a frame's share (<paramref name="delta"/> seconds, exponential easing) of the way still to go along the craft, so a wheel notch glides instead of jumping.
+    /// The last millimetre is taken at once; a move a wall or the hall stops ends the glide there.
+    /// </summary>
+    public void AdvanceAlong(double delta)
+    {
+        if (Math.Abs(_alongPending) < 1e-9 || delta <= 0.0)
+            return;
+        var share = Math.Abs(_alongPending) < 1e-3 ? _alongPending : _alongPending * (1.0 - Math.Exp(-delta * AlongEase));
+        var axis = CraftAxis.Normalized();
+        var before = _target;
+        MoveTarget(axis * (float)share);
+        var made = (double)(_target - before).Dot(axis);
+        _alongPending = Math.Abs(made - share) > 1e-4 ? 0.0 : _alongPending - share;
     }
 
     private void ClampTarget()
@@ -378,6 +427,7 @@ public sealed partial class EditorCamera : Camera3D
     public override void _Process(double delta)
     {
         using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.camera");
+        AdvanceAlong(delta);
         Pose(delta);
     }
 
