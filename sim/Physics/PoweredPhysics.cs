@@ -460,6 +460,38 @@ public static class PoweredPhysics
         return sum * throttle;
     }
 
+    /// <summary>
+    /// Where the live engines' thrust acts, in the frame of <paramref name="bodyFrameParts"/> (CoM-relative body frame
+    /// on the attitude path), or null when no group names an engine part in that list (plan 1656). Each group is
+    /// weighted by its nameplate thrust and shared equally between its engines: the same split the joint-stress pass
+    /// (plan 1618) uses to place thrust on the engine parts, so the two read one moment.
+    /// </summary>
+    public static Vec3? CentreOfThrustBody(
+        IReadOnlyList<ActiveEngines.ThrusterGroup>? groups, IReadOnlyList<CraftAssemblyPart> bodyFrameParts)
+    {
+        if (groups is null)
+            return null;
+        var n = bodyFrameParts.Count;
+        var sum = Vec3.Zero;
+        var weight = 0.0;
+        for (var g = 0; g < groups.Count; g++)
+        {
+            var engines = groups[g].EnginePartIndices;
+            if (engines.Count == 0)
+                continue;
+            var each = groups[g].Thruster.ThrustForceNewtons / engines.Count;
+            for (var e = 0; e < engines.Count; e++)
+            {
+                var idx = engines[e];
+                if ((uint)idx >= (uint)n)
+                    continue;
+                sum += bodyFrameParts[idx].LocalPose.Position * each;
+                weight += each;
+            }
+        }
+        return weight > 0 ? sum / weight : null;
+    }
+
     /// <summary>Sum of the groups' thrust and mass flow as one thruster (plan 046).</summary>
     private static SimpleThruster CombineGroups(IReadOnlyList<ActiveEngines.ThrusterGroup> groups)
     {
@@ -701,6 +733,17 @@ public static class PoweredPhysics
         var direction = thrustDirectionOverride ?? attitude.Orientation.Rotate(Vec3.UnitZ);
         var aThrust = direction * (thrustN / mass0);
         var aApplied = aThrust + extraWorldAcceleration;
+
+        // Plan 1656: thrust whose line misses the centre of mass turns the craft. The force above acts at the engines,
+        // not at the centre of mass, so its moment r x F (body frame, CoM-relative arms) joins the control torque for
+        // the burn. Before this only a gimbal deflection gave thrust any moment, and an off-centre engine flew straight.
+        var burnTorque = controlTorque;
+        if (thrustN > 0 && CentreOfThrustBody(thrusterGroups, bodyFrameParts) is { } centreOfThrust)
+        {
+            var directionBody = attitude.Orientation.Inverse.Rotate(direction);
+            burnTorque += Vec3.Cross(centreOfThrust, directionBody * thrustN);
+        }
+
         var (thrustBurn, aeroBurn) = SplitExtraVesselAero(
             state.Position, state.Velocity, mass0, aApplied, attitude, atmosphere,
             bodyFrameParts, dragCubesByPartName, vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName,
@@ -709,7 +752,7 @@ public static class PoweredPhysics
 
         // Burn segment
         var (afterBurnState, attitudeAfterBurn, burnAero) = PhysicsIntegrator.StepWithAttitude(
-            state, attitude, mu, tFire, mass0, aApplied, controlTorque, momentOfInertia,
+            state, attitude, mu, tFire, mass0, aApplied, burnTorque, momentOfInertia,
             vesselPhysics.AngularDragMultiplier, atmosphere, bodyFrameParts, dragCubesByPartName,
             vesselPhysics, rotationPeriodSeconds, liftingSurfacesByPartName,
             dragOcclusion: dragOcclusion);

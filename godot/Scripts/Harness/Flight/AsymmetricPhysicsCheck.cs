@@ -33,10 +33,41 @@ public sealed class AsymmetricPhysicsCheck
 
     public static bool IsScenario(string? scenario) => string.Equals(scenario, Scenario, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// <c>PERIAPSIS_ASYM_PHASE=offset-thrust</c> (plan 1656): the owner's craft instead (the high-efficiency atomic engine under three
+    /// small fuselages, the side ones on radial decouplers, one side at 82 % and the other empty, a probe core with no reaction wheel on top),
+    /// fired with assist off and no input. The angular rate is written every 0.25 s and the angular acceleration held against r x F / I.
+    /// </summary>
+    public static bool OffsetThrustPhase =>
+        string.Equals(System.Environment.GetEnvironmentVariable("PERIAPSIS_ASYM_PHASE"), "offset-thrust", StringComparison.OrdinalIgnoreCase);
+
+    private static string WriteOffsetThrustCraft(string directory)
+    {
+        var path = Path.Combine(directory, "offset-thrust.craft");
+        static string Res(int lf) => $"\tRESOURCE\n\t{{\n\t\tname = LiquidFuel\n\t\tamount = {lf}\n\t\tmaxAmount = 400\n\t\tflowState = True\n\t}}\n";
+        static string Part(string id, string pos, string links, int stage, string extra = "") =>
+            $"PART\n{{\n\tpart = {id}\n\tpos = {pos}\n\trot = 0,0,0,1\n\tistg = {stage}\n{links}{extra}}}\n";
+        static string Line(string id, string pos, string parent, int target) =>
+            $"PART\n{{\n\tpart = {id}\n\tpos = {pos}\n\trot = 0,0,0,1\n\tistg = -1\n\tsrfN = srfAttach,{parent}\n\tPARTDATA\n\t{{\n\t\ttgt = {target}\n\t}}\n}}\n";
+        var text = "ship = Offset Thrust\nversion = periapsis-harness\ntype = VAB\n"
+            + Part("probeCoreSphere_v2_1", "0,1.1,0", "\tlink = MK1Fuselage_2\n", -1)
+            + Part("MK1Fuselage_2", "0,0,0", "\tlink = radialDecoupler_3\n\tlink = radialDecoupler_4\n\tlink = nuclearEngine_7\n", 1, Res(400))
+            + Part("radialDecoupler_3", "0.7,0,0", "\tlink = MK1Fuselage_5\n", 0)
+            + Part("radialDecoupler_4", "-0.7,0,0", "\tlink = MK1Fuselage_6\n", 0)
+            + Part("MK1Fuselage_5", "1.35,0,0", "\tlink = fuelLine_8\n", 1, Res(328))
+            + Part("MK1Fuselage_6", "-1.35,0,0", "\tlink = fuelLine_9\n", 1, Res(0))
+            + Part("nuclearEngine_7", "0,-2.34133,0", "", 1)
+            + Line("fuelLine_8", "1.0,0.5,0", "MK1Fuselage_5", 2) + Line("fuelLine_9", "-1.0,0.5,0", "MK1Fuselage_6", 2);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
     /// <summary>The craft this scenario flies, written to <paramref name="directory"/> (parts of the stock install; each carries its own propellant).</summary>
     public static string WriteCraft(string directory)
     {
         Directory.CreateDirectory(directory);
+        if (OffsetThrustPhase)
+            return WriteOffsetThrustCraft(directory);
         var path = Path.Combine(directory, "asymmetric-physics.craft");
         // Turned 30 degrees about the file's Z axis: sin 15 = 0.258819, cos 15 = 0.965926.
         File.WriteAllText(path, string.Join("\n",
@@ -75,12 +106,34 @@ public sealed class AsymmetricPhysicsCheck
         _input = input;
         _saveShot = saveShot;
         _outDir = outDir;
+        _offsetThrust = OffsetThrustPhase;
+        if (_offsetThrust)
+            _session.StabilityAssistEnabled = false;
     }
+
+    private readonly bool _offsetThrust;
+    private readonly List<object> _rateSeries = new();
+    private double _nextRateSample = 1.0;
+    private double _rateAt15 = double.NaN, _rateAt25 = double.NaN, _expectedAlpha = double.NaN;
+    private double _armMetres, _inertia;
+    private bool _offsetShot;
+    private readonly List<object> _partsAtStart = new();
 
     /// <summary>The keys of this frame: the booster burns from 1 to 3 s, RCS translate forward from 4 to 6 s.</summary>
     public void DriveBeforeStep(double t)
     {
         var keys = new FlightKeyState();
+        if (_offsetThrust)
+        {
+            // Plan 1656: one stage press (one frame only: a second press would drop the side tanks) and full throttle at 1 s, then hands off.
+            if (t >= 0.95 && t < 0.95 + Harness.FixedStepSeconds)
+            {
+                keys.Stage = true;
+                keys.ThrottleMax = true;
+            }
+            _input.Apply(keys, Harness.FixedStepSeconds);
+            return;
+        }
         if (t >= 0.95 && t < 1.0)
         {
             keys.Stage = true;
@@ -116,6 +169,11 @@ public sealed class AsymmetricPhysicsCheck
 
     public void Sample(double t, RenderFrameSnapshot frame)
     {
+        if (_offsetThrust)
+        {
+            SampleOffsetThrust(t);
+            return;
+        }
         if (!_massDone && t >= 0.5)
             MeasureMass(frame);
         if (t >= 2.0 && t < 2.04)
@@ -130,6 +188,51 @@ public sealed class AsymmetricPhysicsCheck
     }
 
     private bool _rcsShot;
+
+    private void SampleOffsetThrust(double t)
+    {
+        var rate = _session.AngularVelocity.Magnitude;
+        if (t >= _nextRateSample)
+        {
+            _nextRateSample += 0.25;
+            _rateSeries.Add(new { t = Math.Round(t, 3), rateRadPerSec = Math.Round(rate, 5), burning = _session.BurningEnginePartIds.Count > 0 });
+        }
+        if (double.IsNaN(_rateAt15) && t >= 1.5)
+        {
+            _rateAt15 = rate;
+            // r x F / I from the live centre of mass: the engine's body-frame arm across the thrust axis, the vacuum thrust, the session's inertia.
+            if (_session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts is { } parts)
+            {
+                var com = Vec3.Zero;
+                var mass = 0.0;
+                foreach (var p in parts)
+                {
+                    var m = (p.MassKg ?? 0) + p.CrewMassKg;
+                    com += p.LocalPose.Position * m;
+                    mass += m;
+                }
+                com /= mass;
+                var body = DemoFreePlaySession.ToBodyFrameAboutCom(parts, com);
+                for (var i = 0; i < body.Count; i++)
+                    _partsAtStart.Add(new { part = body[i].PartName, massKg = Math.Round((body[i].MassKg ?? 0) + body[i].CrewMassKg, 1),
+                        x = Math.Round(body[i].LocalPose.Position.X, 3), y = Math.Round(body[i].LocalPose.Position.Y, 3), z = Math.Round(body[i].LocalPose.Position.Z, 3) });
+                var engine = IndexOf("nuclearEngine");
+                if (engine >= 0)
+                {
+                    _armMetres = Vec3.Cross(body[engine].LocalPose.Position, _session.ThrustAxisBody).Magnitude;
+                    _inertia = _session.MomentOfInertiaAboutCom;
+                    _expectedAlpha = _armMetres * 60_000.0 / _inertia;
+                }
+            }
+        }
+        if (double.IsNaN(_rateAt25) && t >= 2.5)
+            _rateAt25 = rate;
+        if (!_offsetShot && t >= 3.0)
+        {
+            _offsetShot = true;
+            _saveShot(Path.Combine(_outDir, "offset-thrust.png"));
+        }
+    }
 
     private void MeasureMass(RenderFrameSnapshot frame)
     {
@@ -227,6 +330,27 @@ public sealed class AsymmetricPhysicsCheck
     /// <summary>The scenario's JSON object.</summary>
     public object Report()
     {
+        if (_offsetThrust)
+        {
+            var measured = (_rateAt25 - _rateAt15) / 1.0;
+            var offsetPass = !double.IsNaN(measured) && _expectedAlpha > 0 && Math.Abs(measured - _expectedAlpha) < 0.10 * _expectedAlpha;
+            Failed = !offsetPass;
+            return new
+            {
+                offsetThrust = new
+                {
+                    what = "plan 1656: the owner's craft (one side tank 82 %, the other empty) fired in orbit, assist off, no input; angular rate every 0.25 s, the angular acceleration from 1.5 to 2.5 s against r x F / I",
+                    armAcrossThrustMetres = Math.Round(_armMetres, 4),
+                    inertiaKgM2 = Math.Round(_inertia, 1),
+                    measuredRadPerSec2 = Math.Round(measured, 5),
+                    expectedRadPerSec2 = Math.Round(_expectedAlpha, 5),
+                    series = _rateSeries,
+                    partsAt1_5s = _partsAtStart,
+                    pass = offsetPass,
+                },
+                pass = !Failed,
+            };
+        }
         var massPass = _massDone && _massOffsetMetres < 0.01 && _tankDrawnRight > 0 && _tankSimRight > 0;
         var thrustPass = _thrustDone && _thrustCos > 0.98 && Math.Sign(_thrustLateral) == Math.Sign(_thrustAxisLateral) && _thrustAxisLateral < 0;
         // A block on the right pushing forward turns the craft left: counterclockwise about up, positive. The sim and the drawn lever arm must both say so.

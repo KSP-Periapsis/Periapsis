@@ -163,12 +163,12 @@ public class AsymmetricCraft281Tests
     }
 
     /// <summary>The velocity change along the craft's physical right over a burn at full throttle (negative: toward its left).</summary>
-    private double VelocityTowardRight(string craftText)
+    private double VelocityTowardRight(string craftText, int steps = 40)
     {
         var session = Session(craftText);
         var (nose0, right0) = Axes(session);
         Assert.True(session.TryGetPrimaryRelativeState(out var before, out _));
-        for (var i = 0; i < 40; i++)
+        for (var i = 0; i < steps; i++)
         {
             session.SetControls(session.CurrentControls with { Throttle = 1.0, StageRequested = i == 0 });
             session.Step(0.05);
@@ -183,7 +183,9 @@ public class AsymmetricCraft281Tests
     [Fact]
     public void An_engine_tilted_toward_the_left_pushes_the_craft_toward_its_left()
     {
-        var toRight = VelocityTowardRight(EngineTiltedCraft);
+        // Plan 1656: the tilted line misses the centre of mass, so the craft now turns hard while it burns and over two seconds the push
+        // swings round (2.68 m/s toward the right after 40 ticks). Measure the first three ticks, while the nose has barely moved.
+        var toRight = VelocityTowardRight(EngineTiltedCraft, steps: 3);
         Assert.True(toRight < -1.0, $"an engine whose axis is turned toward the craft's left must push it left; it moved {toRight:F2} m/s toward the right");
     }
 
