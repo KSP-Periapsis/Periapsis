@@ -279,6 +279,14 @@ framerate when it did not need to.
     or `cd` into the main checkout. Copy `godot/.nuget-local` into the worktree. The hook `.claude/hooks/guard-main-checkout.ps1`
     refuses Edit/Write/NotebookEdit on any path inside the main checkout (the owner can set `PERIAPSIS_ALLOW_MAIN_EDITS=1` to
     lift it for a session); `.claude/hooks/guard-shell.ps1` refuses in-place patch commands, recursive deletes and any perl (it fails closed on an unreadable payload; tests: `.claude/hooks/guard-shell.tests.ps1`, plan 778).
+  - **Copies of an install are temporary and yours** (owner, 2026-11-14). A copy of the reference install or of a modded install made for a
+    run goes under one uniquely named folder (`C:\tmp\<plan>-<what>`), never a junction or symlink, and is deleted by the agent that made
+    it before it reports. Use only your own copy: never point a run at another agent's copy, and set `PERIAPSIS_KSP_INSTALL` (or the
+    harness's install argument) to your copy explicitly rather than relying on the folder walk. A copy left in `C:\tmp` was found by another agent's install-backed tests as "the install" and broke them (plan
+    1672, ChuteWobble329 0/6; the lookup now starts from the main checkout, but stray copies still waste disk and confuse harness runs).
+  - **Plan worktree cleanup up front.** `git worktree remove` refuses a worktree holding untracked files (the copied `godot/.nuget-local`,
+    `bin`/`obj`), and a `--force` may be refused by the permission check. Before reporting: `git worktree remove --force <your own worktree>`;
+    if that is refused, say so in the report with the exact paths and branch names. Never work around a refused removal.
   - **At most 3 subagents run at once** (owner, 2026-11-03): `.claude/hooks/guard-agent-count.ps1` denies a 4th `Agent` launch until one stops (state in the temp folder, entries expire after 3 hours, `PERIAPSIS_ALLOW_AGENTS=<n>` raises the limit; tests: `.claude/hooks/guard-agent-count.tests.ps1`). Queue the work instead.
   - **Orchestrator reminder hooks (plan 1518):** `.claude/hooks/orchestrator-reminders.ps1`/`.sh` print advisory context only (never block, silent on unreadable input): a verdict after each `get_usage` (weekly against the day's cap in `cap.txt`, 5-hour at 80 %, context at 50 %), a "slot is free" line when an agent stops, and a 4-line reminder per owner message, the last two only in a session that has called `get_usage`. How to set the cap and mark a session: orchestrator guide section 2; tests: `.claude/hooks/orchestrator-reminders.tests.ps1`.
   - Merge by squash from a fresh worktree on `origin/main`. Before commit and push, `git diff --stat origin/main` must list only the
