@@ -1768,7 +1768,8 @@ public partial class Boot : Node3D
         }
         using (PerfLog.Begin("pn.site"))
         {
-            UpdateSite();
+            using (PerfLog.Begin("site.space-centre"))
+                UpdateSite();
             UpdateSurfaceObjects(frame);
         }
         if (frame.Vessels.Count > 0 && _vessel is not null && _ground is not null && _sun is not null)
@@ -2292,7 +2293,7 @@ public partial class Boot : Node3D
             _manoeuvreCheck?.DriveBeforeStep(_harness.SimSeconds);
             // The warp scenario steps at the rate the bar clicks set (the same rate the player's step runs at), the ascent at the rate its warp keys
             // gave; every other scenario at 1.
-            var stepWarp = _warpCheck?.Rate ?? _ascentCheck?.Rate ?? _manoeuvreCheck?.Rate ?? _mapCheck?.Rate ?? _mapPlumeCheck?.Rate ??_effectsCheck?.Rate ?? _evaCheck?.Rate ?? 1.0;
+            var stepWarp = _warpCheck?.Rate ?? _ascentCheck?.Rate ?? _manoeuvreCheck?.Rate ?? _mapCheck?.Rate ?? _mapPlumeCheck?.Rate ??_effectsCheck?.Rate ?? _evaCheck?.Rate ?? _landingCheck?.Rate ?? 1.0;
             // Plan 277: the smoke scenario holds the session still for its pause and warp phases; the scenario clock and the frame still run.
             // Plan 286: an open flight report stops the sim as it does in the player's loop.
             if ((_effectsCheck?.StepSession ?? true) && _report is null)

@@ -28,4 +28,22 @@ public static class TerrainDisplayRule
     public static bool WantsTerrain(
         double cameraDistanceFromCentre, double bodyRadius, double multiplier = DefaultDistanceMultiplier) =>
         cameraDistanceFromCentre < multiplier * bodyRadius;
+
+    /// <summary>
+    /// Plan 1669 (owner): seconds of real time ahead of the show threshold from which a body's terrain is built hidden. A descent at time warp (the player warps low, timing the suicide burn)
+    /// covers the fixed band (<paramref name="bandDistance"/>) in a second or two; the build is a step a frame plus the first chunks' bakes, so it starts this long before it is needed.
+    /// </summary>
+    public const double PrebuildLeadSeconds = 15.0;
+
+    /// <summary>
+    /// Plan 1669: true when a body's terrain should be built (hidden) now: the camera is inside the show distance or the fixed prebuild band, or, closing on the body at
+    /// <paramref name="closingSpeed"/> (metres of camera distance per second of real time, warp included; zero or less when not closing), it reaches the show distance within
+    /// <paramref name="leadSeconds"/>.
+    /// </summary>
+    public static bool WantsPrebuild(double cameraDistanceFromCentre, double showDistance, double bandDistance, double closingSpeed, double leadSeconds = PrebuildLeadSeconds)
+    {
+        if (cameraDistanceFromCentre < showDistance || cameraDistanceFromCentre < bandDistance)
+            return true;
+        return closingSpeed > 0 && (cameraDistanceFromCentre - showDistance) < closingSpeed * leadSeconds;
+    }
 }

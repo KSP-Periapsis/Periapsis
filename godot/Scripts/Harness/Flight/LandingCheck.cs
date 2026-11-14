@@ -29,7 +29,22 @@ public sealed class LandingCheck
     /// <summary>Plan 601: <c>PERIAPSIS_LANDING_DESCENT=1</c> runs a hitch measurement instead: the craft starts 50 km over the moon and is thrown straight down at 1 km/s, so the moon's terrain is built while it falls (the run ends at 40 s).</summary>
     public static readonly bool DescentMode = System.Environment.GetEnvironmentVariable("PERIAPSIS_LANDING_DESCENT") == "1";
 
-    public static readonly double ScenarioSeconds = DescentMode ? 40.0 : 8.0;
+    /// <summary>Plan 1669: the descent's body (<c>PERIAPSIS_LANDING_BODY</c>, a stock config name, default the first moon), start altitude in km (<c>PERIAPSIS_LANDING_START_KM</c>, 50),
+    /// descent speed in m/s (<c>PERIAPSIS_LANDING_SPEED</c>, 1000) and time warp (<c>PERIAPSIS_LANDING_WARP</c>, 1; above 1 a small sideways speed keeps the path a valid conic).</summary>
+    public static readonly string DescentBody = System.Environment.GetEnvironmentVariable("PERIAPSIS_LANDING_BODY") is { Length: > 0 } b ? b : "Mun";
+    public static readonly double DescentStartMetres = 1000.0 * EnvNumber("PERIAPSIS_LANDING_START_KM", 50.0);
+    public static readonly double DescentSpeed = EnvNumber("PERIAPSIS_LANDING_SPEED", 1000.0);
+    /// <summary>Plan 1669: seconds in orbit before the throw (<c>PERIAPSIS_LANDING_WAIT</c>, 0.6), so the home space centre's build, still running after the jump from the pad, is over first.</summary>
+    public static readonly double DescentWaitSeconds = EnvNumber("PERIAPSIS_LANDING_WAIT", 0.6);
+    public static readonly double DescentWarp =Math.Max(1.0, EnvNumber("PERIAPSIS_LANDING_WARP", 1.0));
+
+    private static double EnvNumber(string name, double fallback) =>
+        double.TryParse(System.Environment.GetEnvironmentVariable(name), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : fallback;
+
+    /// <summary>The warp the harness steps at (1 until the descent is thrown).</summary>
+    public double Rate => DescentMode && _step >= 2 ? DescentWarp : 1.0;
+
+    public static readonly double ScenarioSeconds = DescentMode ? (System.Environment.GetEnvironmentVariable("PERIAPSIS_LANDING_SECONDS") is { } s && double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var secs) ? secs : 40.0) : 8.0;
 
     private readonly DemoFreePlaySession _session;
     private readonly MapView _map;
@@ -69,7 +84,7 @@ public sealed class LandingCheck
 
     private const int LastStep = 10;
 
-    private static double Next(int step) => DescentMode ? (step == 0 ? 0.3 : step == 1 ? 0.6 : 39.0) : step switch
+    private static double Next(int step) => DescentMode ? (step == 0 ? 0.3 : step == 1 ? DescentWaitSeconds : ScenarioSeconds - 1.0) : step switch
     {
         0 => 0.3, 1 => 0.6, 2 => 1.6, 3 => 1.9, 4 => 2.4, 5 => 2.9, 6 => 3.4, 7 => 3.9, 8 => 4.9, 9 => 5.7, _ => 6.9,
     };
@@ -80,10 +95,20 @@ public sealed class LandingCheck
     }
 
     private int _boxSettingBefore;
+    private readonly List<string> _track = new();
 
     /// <summary>Runs the next step of the timeline once its time has come; call after the HUD was refreshed for this step.</summary>
     public void Sample(double t)
     {
+        // Plan 1669: the descent's altitude per harness frame, so a hitch's frame can be placed on the way down.
+        if (DescentMode && !_done && _step >= 2 && _session.TryPrimaryPhys(out var p, out var b) && b.EquatorialRadius is { } bodyRadius)
+        {
+            if (!_report.ContainsKey("altitudeKmByProfilerFrame"))
+                _report["altitudeKmByProfilerFrame"] = _track;
+            var frameIndex = Periapsis.Sim.Diagnostics.FrameProfiler.FrameIndex;
+            if (frameIndex % 10 == 0)
+                _track.Add($"{frameIndex}={(p.Position.Magnitude - bodyRadius) / 1000.0:F1}");
+        }
         if (_done || _step > LastStep || t < Next(_step))
             return;
         var step = _step++;
@@ -113,13 +138,21 @@ public sealed class LandingCheck
         switch (step)
         {
             case 0:
-                _moonId = Periapsis.Data.Scene.StockBodyConfigGenerator.GetBodyId("Mun");
-                if (!_session.DebugSetCircularOrbit(_moonId, 50_000, out var message))
+                _moonId = Periapsis.Data.Scene.StockBodyConfigGenerator.GetBodyId(DescentBody);
+                if (!_session.DebugSetCircularOrbit(_moonId, DescentStartMetres, out var message))
                     Fail("could not place the craft in orbit: " + message);
                 return;
             case 1:
                 if (_session.TryPrimaryPhys(out var phys, out _))
-                    _session.SetPrimaryPhysics(phys with { Velocity = phys.Position * (-1000.0 / phys.Position.Magnitude) });
+                {
+                    var down = phys.Position * (-DescentSpeed / phys.Position.Magnitude);
+                    // Plan 1669: at warp a purely radial path is a degenerate conic for the rails; keep 10 % of the orbital speed sideways.
+                    var velocity = DescentWarp > 1.0 ? down + phys.Velocity * 0.1 : down;
+                    _session.SetPrimaryPhysics(phys with { Velocity = velocity });
+                }
+                // Plan 1669: with a wait, the measured window is the descent alone (the space centre's build and the jump from the pad are before it).
+                if (DescentWaitSeconds > 1.0)
+                    Periapsis.Sim.Diagnostics.FrameProfiler.RestartWindow(0);
                 return;
         }
     }

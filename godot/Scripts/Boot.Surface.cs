@@ -63,7 +63,9 @@ public partial class Boot
                 continue;
             var distance = (_camera.GlobalPosition - bodyRoot.GlobalPosition).Length();
             var radius = (double)body.RadiusMetres;
-            var wanted = launchBody == body.Id || _surfaceForced.Contains(body.Id) || distance < Math.Min(radius * TerrainDisplayRule.DefaultDistanceMultiplier, radius + SurfaceObjectRangeMetres);
+            // Plan 1669: also from the moment the body's terrain is being built ahead of a descent (the owner's spike at 40 km at 10x warp was this build's frames landing on the way down).
+            var wanted = launchBody == body.Id || _surfaceForced.Contains(body.Id) || distance < Math.Min(radius * TerrainDisplayRule.DefaultDistanceMultiplier, radius + SurfaceObjectRangeMetres)
+                || _bodies.TerrainUnderway(body.Id);
             _surfaceNodes.TryGetValue(body.Id, out var nodes);
             if (wanted)
             {
@@ -72,12 +74,15 @@ public partial class Boot
                 {
                     if (SurfaceObjectNodes.Wanted(_surfaceSource, body.Id).Count == 0)
                         continue;
+                    using var createScope = PerfLog.Begin("site.surface-create");
                     nodes = new SurfaceObjectNodes(bodyRoot, body.Id, radius, _surfaceSource, _boot?.ElevationCatalog?.Sampler, msg => GD.Print(msg));
                     _surfaceNodes[body.Id] = nodes;
                 }
-                nodes.Step();
+                using (PerfLog.Begin("site.surface-step"))
+                    nodes.Step();
                 if (nodes.Done && !nodes.CollisionAttached)
                 {
+                    using var attachScope = PerfLog.Begin("site.surface-attach-collision");
                     nodes.CollisionAttached = true;
                     foreach (var world in nodes.Worlds.Values)
                         _session.AttachSurfaceCollision(body.Id, world);

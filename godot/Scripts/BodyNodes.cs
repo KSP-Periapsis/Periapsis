@@ -49,6 +49,10 @@ public sealed class BodyNodes
         public bool SurfaceReady;
         public Material? PendingSurface;
         public TerrainBakeSystem? PendingBake;
+        /// <summary>Plan 1669: the camera's distance at the last terrain update, when it was (real-time microseconds), and how fast the camera closes on the body (m per real second, warp included).</summary>
+        public double LastDistance;
+        public ulong LastDistanceUs;
+        public double ClosingSpeed;
         /// <summary>Plan 1140: the globe's eclipse uniforms are set (another body shadows it).</summary>
         public bool EclipseOn;
     }
@@ -139,6 +143,9 @@ public sealed class BodyNodes
 
     /// <summary>The spin root of a body id (its origin is the body centre), or null before its first frame.</summary>
     public Node3D? NodeFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Root : null;
+
+    /// <summary>Plan 1669: true while a body's terrain is built or being built (shown, or hidden ahead of a descent): its surface objects are built from then on too.</summary>
+    public bool TerrainUnderway(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) && entry.UnwantedSinceMs == 0 && (entry.Terrain is not null || entry.SurfaceReady);
 
     /// <summary>
     /// When set, terrain is built for this camera position (body-local Godot space of whichever body has terrain) instead of the
@@ -436,6 +443,56 @@ public sealed class BodyNodes
         return Periapsis.Sim.Math.Vec3.Cross(axis, up).Normalized * radius;
     }
 
+    /// <summary>Plan 345: frees a body's terrain (chunks, build workers, material, bake system); the globe is the surface again.</summary>
+    private void FreeTerrain(BodyEntry entry, string name, int id)
+    {
+        if (entry.Terrain is not null)
+            entry.Terrain.FreeAll();
+        else
+            entry.PendingBake?.Dispose();
+        entry.SurfaceReady = false;
+        entry.PendingSurface = null;
+        entry.PendingBake = null;
+        entry.Terrain = null;
+        entry.TerrainMaterial = null;
+        entry.UnwantedSinceMs = 0;
+        entry.Sphere.Visible = true;
+        _log($"[Periapsis.Godot] terrain for body '{name}' (id {id}) freed");
+    }
+
+    /// <summary>Plan 1669: real seconds of lead for the time-based prebuild; <c>PERIAPSIS_TERRAIN_PREBUILD_LEAD=&lt;s&gt;</c> overrides it for a run (0 = the fixed band only, as before).</summary>
+    public static double PrebuildLeadSeconds { get; set; } =
+        double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_TERRAIN_PREBUILD_LEAD"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var lead) ? Math.Max(0.0, lead) : TerrainDisplayRule.PrebuildLeadSeconds;
+
+    /// <summary>Plan 1669: the camera's closing speed on a body in metres per real second (rises at once, falls back slowly so one still frame does not drop a build under way).</summary>
+    private static double UpdateClosingSpeed(BodyEntry entry, double distance)
+    {
+        var now = Time.GetTicksUsec();
+        if (entry.LastDistanceUs != 0)
+        {
+            var dt = (now - entry.LastDistanceUs) / 1e6;
+            if (dt > 1e-4 && dt < 1.0)
+            {
+                // A camera jump (a scene or focus change) reads as an absurd speed: capped at 200 km/s.
+                var raw = Math.Min((entry.LastDistance - distance) / dt, 200_000.0);
+                entry.ClosingSpeed = raw > entry.ClosingSpeed ? raw : entry.ClosingSpeed + (raw - entry.ClosingSpeed) * Math.Min(1.0, dt / 2.0);
+            }
+        }
+        entry.LastDistance = distance;
+        entry.LastDistanceUs = now;
+        return entry.ClosingSpeed;
+    }
+
+    /// <summary>Plan 1669: frees, now, every other body's terrain that is waiting out its grace period (the camera has left it).</summary>
+    private void FreeLeftTerrains(int exceptId)
+    {
+        foreach (var (id, other) in _nodes)
+        {
+            if (id != exceptId && other.UnwantedSinceMs != 0 && (other.Terrain is not null || other.SurfaceReady))
+                FreeTerrain(other, id.ToString(), id);
+        }
+    }
+
     private void UpdateTerrain(RenderBodySnapshot body, BodyEntry entry, Vector3 cameraWorld)
     {
         if (_sampler is null || body.RadiusMetres <= 0 || !_sampler.HasTerrain(body.Id))
@@ -450,7 +507,9 @@ public sealed class BodyNodes
             want = false;
         // Plan 1550: the prebuild band (hidden terrain, built ahead) lies above the show threshold.
         var showAltitude = TerrainDisplayRule.DefaultDistanceMultiplier * (radius + _sampler.MaximumProceduralElevationMetres(body.Id)) - radius;
-        var prebuild = !ForceGlobe && (want || distance < radius + showAltitude * TerrainPrebuildAltitudeFactor);
+        // Plan 1669 (owner): and from the moment the camera, closing at its present speed (descent rate times warp), would reach the show threshold within PrebuildLeadSeconds.
+        var closing = UpdateClosingSpeed(entry, distance);
+        var prebuild = !ForceGlobe && (want || TerrainDisplayRule.WantsPrebuild(distance, radius + showAltitude, radius + showAltitude * TerrainPrebuildAltitudeFactor, closing, PrebuildLeadSeconds));
         // Plan 345: terrain of a body the camera has been away from for a while is freed (chunks, build workers, material), not kept hidden: a flight over five bodies and a return
         // to the hub left the nodes and the memory of all five. It is built again, a few seconds' work, if the camera comes back.
         if (!prebuild && (entry.Terrain is not null || entry.SurfaceReady))
@@ -460,20 +519,7 @@ public sealed class BodyNodes
                 entry.UnwantedSinceMs = now;
             if (now - entry.UnwantedSinceMs >= FreeTerrainAfterMs)
             {
-                if (entry.Terrain is not null)
-                    entry.Terrain.FreeAll();
-                else
-                {
-                    entry.PendingBake?.Dispose();
-                }
-                entry.SurfaceReady = false;
-                entry.PendingSurface = null;
-                entry.PendingBake = null;
-                entry.Terrain = null;
-                entry.TerrainMaterial = null;
-                entry.UnwantedSinceMs = 0;
-                entry.Sphere.Visible = true;
-                _log($"[Periapsis.Godot] terrain for body '{body.Name ?? body.Id.ToString()}' (id {body.Id}) freed");
+                FreeTerrain(entry, body.Name ?? body.Id.ToString(), body.Id);
                 return;
             }
         }
@@ -481,6 +527,10 @@ public sealed class BodyNodes
         {
             entry.UnwantedSinceMs = 0;
         }
+        // Plan 1669: a new body's terrain is about to be built: a terrain the camera has left (still in its grace period) is freed now, so its ground-bake texture arrays go back to the
+        // pool for this one instead of a second set being allocated beside them (349 ms in one frame on the owner's machine while the home body's terrain was still held).
+        if (prebuild && entry.Terrain is null && !entry.SurfaceReady)
+            FreeLeftTerrains(body.Id);
         if (entry.Terrain is null)
         {
             // Plan 601: well before the switch, the biome images are baked on a worker and the detail textures read one a frame; the terrain waits for them (the globe stays) when this began ahead of time.

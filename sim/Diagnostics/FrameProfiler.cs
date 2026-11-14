@@ -134,6 +134,9 @@ public static class FrameProfiler
         _frames = System.Math.Max(0, WarmupFrames - skipFrames);
     }
 
+    /// <summary>Plan 1669: the frame number the hitch lines carry (a harness places a hitch on its own timeline with it).</summary>
+    public static int FrameIndex => _frames;
+
     /// <summary>One frame is over; the warm-up frames' totals are dropped.</summary>
     public static void EndFrame()
     {

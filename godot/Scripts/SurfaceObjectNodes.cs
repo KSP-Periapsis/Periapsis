@@ -154,10 +154,12 @@ public sealed class SurfaceObjectNodes
                     break;
                 var prepared = _job.Result;
                 _job = null;
-                Finish(prepared);
+                using (PerfLog.Begin("site.surface-finish"))
+                    Finish(prepared);
                 break; // the nodes of one object are one frame's work
             }
-            _tree.Step(deadline);
+            using (PerfLog.Begin("site.surface-tree"))
+                _tree.Step(deadline);
             if (_tree.Done)
             {
                 Built++;

@@ -146,6 +146,51 @@ public sealed class TerrainBakeSystem
         // The array is made on the rendering device with no initial data: an ImageTextureLayered made from 192 images left the process with 450 MB more working set than the 64 MiB it holds (the
         // staging copies of every layer), and the layers here are written one by one as they are baked. The texels are the sRGB-coded colour the shader decodes itself.
         _rd = RenderingServer.GetRenderingDevice() ?? throw new InvalidOperationException("the terrain ground bake needs a RenderingDevice");
+        // Plan 1669: the arrays a freed terrain left are taken over (their layers are written before any chunk draws from them), not allocated again: a fresh 80 MiB set took 349 ms in one frame.
+        var pooled = TakePooledArrays(_rd);
+        if (pooled is { } reuse)
+        {
+            _rdTexture = reuse.Ground;
+            _rdSnowTexture = reuse.Snow;
+        }
+        else
+        {
+            (_rdTexture, _rdSnowTexture) = CreateArrays(_rd);
+        }
+        _array.TextureRdRid = _rdTexture;
+        _snowArray.TextureRdRid = _rdSnowTexture;
+        for (var i = LayerCapacity - 1; i >= 0; i--)
+            _free.Push(i);
+        var arraysMs = clock.Elapsed.TotalMilliseconds;
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.bake-material"))
+            _baked = TerrainShader.CreateBakedMaterial(material, _array, TextureSize, _snowArray, TerrainGroundBake.SnowSize, airless);
+        _log($"[Periapsis.Godot] terrain ground bake: arrays {arraysMs:F0} ms{(pooled is null ? "" : " (reused)")}, baked material {clock.Elapsed.TotalMilliseconds - arraysMs:F0} ms");
+        _log($"[Periapsis.Godot] terrain ground bake{(airless ? " (map-based body)" : "")}: {LayerCapacity} layers of {TextureSize} x {TextureSize} and {TerrainGroundBake.SnowSize} x {TerrainGroundBake.SnowSize} for {(airless ? "craters" : "snow")} ({ArrayBytes / 1048576.0:F1} MiB, {LayerBytes / 1024.0:F0} KiB a chunk), made in {clock.Elapsed.TotalMilliseconds:F0} ms");
+        var count = Math.Clamp(System.Environment.ProcessorCount / 4, 1, 3);
+        _workers = new Thread[count];
+        for (var i = 0; i < count; i++)
+        {
+            _workers[i] = new Thread(Work) { IsBackground = true, Name = "TerrainGroundBake" + i, Priority = ThreadPriority.BelowNormal };
+            _workers[i].Start();
+        }
+    }
+
+    /// <summary>Plan 1669: one set of arrays a disposed bake system left (the next terrain takes it), or none. Only the main thread touches it.</summary>
+    private static (RenderingDevice Device, Rid Ground, Rid Snow)? _pool;
+
+    /// <summary>Arrays parked by the pool (the harness and tests read it).</summary>
+    public static bool HasPooledArrays => _pool is not null;
+
+    private static (Rid Ground, Rid Snow)? TakePooledArrays(RenderingDevice rd)
+    {
+        if (_pool is not { } p || p.Device != rd)
+            return null;
+        _pool = null;
+        return (p.Ground, p.Snow);
+    }
+
+    private static (Rid Ground, Rid Snow) CreateArrays(RenderingDevice rd)
+    {
         var format = new RDTextureFormat
         {
             Format = RenderingDevice.DataFormat.R8G8B8A8Unorm,
@@ -157,8 +202,7 @@ public sealed class TerrainBakeSystem
             Mipmaps = (uint)Math.Log2(TextureSize) + 1,
             UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.CanUpdateBit,
         };
-        _rdTexture = _rd.TextureCreate(format, new RDTextureView());
-        _array.TextureRdRid = _rdTexture;
+        var ground = rd.TextureCreate(format, new RDTextureView());
         // Plan 1516: the snow texture of a snowy chunk, the same layer index in a second array of a quarter of the texels (13 MiB beside the ground array's 53).
         var snowFormat = new RDTextureFormat
         {
@@ -171,22 +215,7 @@ public sealed class TerrainBakeSystem
             Mipmaps = (uint)Math.Log2(TerrainGroundBake.SnowSize) + 1,
             UsageBits = RenderingDevice.TextureUsageBits.SamplingBit | RenderingDevice.TextureUsageBits.CanUpdateBit,
         };
-        _rdSnowTexture = _rd.TextureCreate(snowFormat, new RDTextureView());
-        _snowArray.TextureRdRid = _rdSnowTexture;
-        for (var i = LayerCapacity - 1; i >= 0; i--)
-            _free.Push(i);
-        var arraysMs = clock.Elapsed.TotalMilliseconds;
-        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("terrain.bake-material"))
-            _baked = TerrainShader.CreateBakedMaterial(material, _array, TextureSize, _snowArray, TerrainGroundBake.SnowSize, airless);
-        _log($"[Periapsis.Godot] terrain ground bake: arrays {arraysMs:F0} ms, baked material {clock.Elapsed.TotalMilliseconds - arraysMs:F0} ms");
-        _log($"[Periapsis.Godot] terrain ground bake{(airless ? " (map-based body)" : "")}: {LayerCapacity} layers of {TextureSize} x {TextureSize} and {TerrainGroundBake.SnowSize} x {TerrainGroundBake.SnowSize} for {(airless ? "craters" : "snow")} ({ArrayBytes / 1048576.0:F1} MiB, {LayerBytes / 1024.0:F0} KiB a chunk), made in {clock.Elapsed.TotalMilliseconds:F0} ms");
-        var count = Math.Clamp(System.Environment.ProcessorCount / 4, 1, 3);
-        _workers = new Thread[count];
-        for (var i = 0; i < count; i++)
-        {
-            _workers[i] = new Thread(Work) { IsBackground = true, Name = "TerrainGroundBake" + i, Priority = ThreadPriority.BelowNormal };
-            _workers[i].Start();
-        }
+        return (ground, rd.TextureCreate(snowFormat, new RDTextureView()));
     }
 
     public int Version => _version;
@@ -454,6 +483,12 @@ public sealed class TerrainBakeSystem
         _baked.Dispose();
         _array.Dispose();
         _snowArray.Dispose();
+        // Plan 1669: one set is kept for the next terrain (80 MiB of video memory held after the first terrain is freed, against a long allocation stall in a descent's frame).
+        if (_pool is null)
+        {
+            _pool = (_rd, _rdTexture, _rdSnowTexture);
+            return;
+        }
         _rd.FreeRid(_rdTexture);
         _rd.FreeRid(_rdSnowTexture);
     }
