@@ -76,8 +76,10 @@ public sealed partial class ContractEngine
     // ---- offers -----------------------------------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// One candidate offer per contract group of the packs (a contract of a group chosen at random among those that can be made now; a contract with no group is its own), so a hundred contract types do not crowd out the
-    /// stock ones [H]. Empty without a config set or a world.
+    /// One candidate offer per contract group of the packs and prestige level (a contract of the group and level chosen at random among those that can be made now; a contract with no group is its own), so a hundred
+    /// contract types do not crowd out the stock ones [H]. Empty without a config set or a world.
+    /// Plan 1670: per level, not per group. The original generates a contract when the stock generator asks for one of a prestige level, so a pack's types of each level compete only with each other [P]; with one
+    /// candidate per group, SCANsat's Exceptional type (the next unreached bodies) took the group's place in the rounds that wanted Exceptional offers and its Trivial type (the home system) was seldom left in the pool.
     /// </summary>
     private List<Contract> BuildConfigPool(double ut)
     {
@@ -86,7 +88,7 @@ public sealed partial class ContractEngine
             return pool;
         var rng = new ContractRandom(_book.Seed, _book.Round, _book.NextId + 7919);
         var home = Home;
-        foreach (var group in set.Types.GroupBy(t => t.Group ?? t.Name, StringComparer.Ordinal))
+        foreach (var group in set.Types.GroupBy(t => (t.Group ?? t.Name) + "|" + (t.Root.Value("prestige") ?? ""), StringComparer.Ordinal))
         {
             var members = group.OrderBy(_ => rng.Next(1 << 20)).ToList();
             foreach (var type in members.Take(4))

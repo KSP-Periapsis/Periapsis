@@ -78,15 +78,16 @@ public static class ConfigContractMaker
             // plan 1572 [H]: the original makes one contract for every combination of the elements its DATA_EXPAND nodes list, and offers those that pass; the offer pool makes one per type, so the combinations are tried
             // from a random one on until one can be made (the first pick alone failed for SCANsat's types: one of 18 pairs of body and scan type fits a career, and a pick is not told which)
             var expands = new[] { type }.Concat(set.GroupChain(type)).Any(t => t.Root.Of(ConfigNodeKind.DataExpand).Any());
-            var start = expands ? world.Random.Next(1 << 20) : 0;
-            var combinations = expands ? System.Math.Min(MaxCombinations, new ConfigContractEvaluator(type, set, world).ExpandCombinations()) : 1;
+            // plan 1670: the combinations are tried in a random order, so each one that can be made is equally likely. Counting on from a random start chose the first that passes after it, so a combination behind a
+            // long run of failing ones (SCANsat's next unreached planet, after the sun and the home system in the body list) took most of the picks; the original makes every combination a contract of its own
+            var order = expands ? CombinationOrder(new ConfigContractEvaluator(type, set, world).ExpandCombinations(), world.Random) : new[] { 0 };
             var again = false;
             skip = null;
-            for (var k = 0; k < combinations; k++)
+            foreach (var index in order)
             {
                 try
                 {
-                    var made = Once(type, set, world, book, ut, seed, home, daySeconds, expands ? start + k : 0, out skip, out var retry, out var ofElement);
+                    var made = Once(type, set, world, book, ut, seed, home, daySeconds, index, out skip, out var retry, out var ofElement);
                     if (made is not null)
                         return made;
                     again |= retry;
@@ -107,6 +108,32 @@ public static class ConfigContractMaker
     }
 
     private const int MaxCombinations = 400;
+
+    /// <summary>Plan 1670: the combination indices to try, in a random order: all of them shuffled, or <see cref="MaxCombinations"/> distinct random ones of a larger product.</summary>
+    internal static int[] CombinationOrder(int total, Random random)
+    {
+        if (total <= MaxCombinations)
+        {
+            var all = new int[System.Math.Max(1, total)];
+            for (var i = 0; i < all.Length; i++)
+                all[i] = i;
+            for (var i = all.Length - 1; i > 0; i--)
+            {
+                var j = random.Next(i + 1);
+                (all[i], all[j]) = (all[j], all[i]);
+            }
+            return all;
+        }
+        var picked = new HashSet<int>();
+        var order = new List<int>(MaxCombinations);
+        while (order.Count < MaxCombinations)
+        {
+            var i = random.Next(total);
+            if (picked.Add(i))
+                order.Add(i);
+        }
+        return order.ToArray();
+    }
 
     private static Contract? Once(ConfigContractType type, ConfigContractSet set, ConfigWorld world, ContractBook book, double ut, int seed, string home, double daySeconds, int index, out string? skip, out bool retry, out bool ofElement)
     {
