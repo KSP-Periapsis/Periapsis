@@ -86,7 +86,7 @@ public class EditorBodyChoice592Tests
         Assert.NotNull(f);
         var home = f.Bodies[0];
         var mun = f.Bodies.Single(b => b.Name == "Mun");
-        var seaLevel = EditorCondition.All[0];
+        var seaLevel = EditorCondition.SeaLevel;
         var vacuum = EditorCondition.All.Single(c => c.AltitudeMetres is null);
         Assert.Equal(0.0, mun.PressureAtm(seaLevel), 12);
         Assert.InRange(home.PressureAtm(seaLevel), 0.99, 1.01);
@@ -108,7 +108,7 @@ public class EditorBodyChoice592Tests
         var staging = new EditorStaging(f.Catalogue) { Bodies = f.Bodies };
         staging.Sync(f.Draft, force: true);
         var munVacuum = EditorCondition.All.Single(c => c.AltitudeMetres is null);
-        staging.Choose(f.Bodies[0], EditorCondition.All[0]);
+        staging.Choose(f.Bodies[0], EditorCondition.SeaLevel);
         Assert.True(staging.Sync(f.Draft));
         var home = staging.Analyse(f.Draft, f.Densities);
         Assert.False(staging.Sync(f.Draft));
@@ -118,5 +118,53 @@ public class EditorBodyChoice592Tests
         Assert.True(mun.TotalDeltaV > home.TotalDeltaV);
         var firstStage = home.ByStage.Keys.Max();
         Assert.True(mun.ByStage[firstStage].ThrustToWeightRatio > home.ByStage[firstStage].ThrustToWeightRatio * 3.0);
+    }
+
+    private static IReadOnlyList<EditorStageAnalysis.StageAnalysisRow> AscentRows(Fixture f, EditorBodyChoice body) =>
+        EditorStageAnalysis.Analyse(f.Draft, f.Catalogue.ByName, f.Densities, body.Mu, body.RadiusMetres, f.Decouplers, null,
+            ambientPressureAtm: body.PressureAtm(EditorCondition.AscentCondition), ascentBody: body);
+
+    [InstallFact]
+    public void Ascent_mode_reads_the_launch_stage_at_sea_level_and_later_stages_higher_1671()
+    {
+        var f = Load();
+        Assert.NotNull(f);
+        var home = f.Bodies[0];
+        var ascent = AscentRows(f, home);
+        var sea = Rows(f, home, EditorCondition.SeaLevel);
+        var vac = Rows(f, home, EditorCondition.All.Single(c => c.AltitudeMetres is null));
+        var launch = First(ascent);
+        Assert.Equal(First(sea).ThrustToWeightRatio, launch.ThrustToWeightRatio, 12);
+        Assert.Equal(First(sea).DeltaVMetresPerSecond, launch.DeltaVMetresPerSecond, 9);
+        Assert.Equal(0.0, launch.AscentAltitudeMetres!.Value, 9);
+        var total = EditorStageAnalysis.TotalDeltaV(ascent);
+        var seaTotal = EditorStageAnalysis.TotalDeltaV(sea);
+        var vacTotal = EditorStageAnalysis.TotalDeltaV(vac);
+        foreach (var r in ascent.OrderByDescending(r => r.Stage))
+            _out.WriteLine($"stage {r.Stage}: dV {r.DeltaVMetresPerSecond:F0} TWR {r.ThrustToWeightRatio:F2} at {r.AscentAltitudeMetres:F0} m, {r.AscentPressureAtm:F3} atm");
+        _out.WriteLine($"total ascent {total:F0}, sea level {seaTotal:F0}, vacuum {vacTotal:F0}");
+        Assert.InRange(total, seaTotal + 1.0, vacTotal - 1.0);
+        // Firing order: the altitude never falls.
+        var altitudes = ascent.OrderByDescending(r => r.Stage).Select(r => r.AscentAltitudeMetres!.Value).ToList();
+        for (var i = 1; i < altitudes.Count; i++)
+            Assert.True(altitudes[i] >= altitudes[i - 1] - 1e-9);
+        Assert.NotNull(EditorStaging.AscentTipText(launch));
+        Assert.Null(EditorStaging.AscentTipText(First(sea)));
+    }
+
+    [InstallFact]
+    public void Ascent_profile_reaches_the_top_of_the_atmosphere_when_the_ascent_delta_v_is_spent_1671()
+    {
+        var f = Load();
+        Assert.NotNull(f);
+        var home = f.Bodies[0];
+        var mun = f.Bodies.Single(b => b.Name == "Mun");
+        var top = home.Atmosphere!.Value.TopAltitude;
+        Assert.Equal(0.0, home.AscentAltitudeMetres(0), 9);
+        Assert.InRange(home.AscentPressureAtm(0), 0.99, 1.01);
+        Assert.InRange(home.AscentAltitudeMetres(1500), 15_000, 25_000);
+        Assert.Equal(top, home.AscentAltitudeMetres(10_000), 6);
+        Assert.Equal(0.0, home.AscentPressureAtm(10_000), 9);
+        Assert.Equal(0.0, mun.AscentPressureAtm(0), 12);
     }
 }

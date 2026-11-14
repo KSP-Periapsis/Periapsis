@@ -46,7 +46,7 @@ public sealed partial class EditorStaging
     public Func<int>? CrewVersion { get; set; }
 
     private EditorBodyChoice? _body;
-    private EditorCondition _condition = EditorCondition.All[0];
+    private EditorCondition _condition = EditorCondition.SeaLevel;
     private int _bodyVersion;
     private int _lastBodyVersion;
 
@@ -448,11 +448,18 @@ public sealed partial class EditorStaging
         var rows = EditorStageAnalysis.Analyse(
             draft, _catalogue.ByName, densitiesKgPerUnit, _body?.Mu ?? HomeBodyMu, _body?.RadiusMetres ?? HomeBodyRadiusMetres, _decouplerNames, _parachuteNames,
             crewMassKgByEntryId: CrewMassKgByEntryId?.Invoke(draft),
-            ambientPressureAtm: _body is { } body ? body.PressureAtm(_condition) : null);
+            ambientPressureAtm: _body is { } body ? body.PressureAtm(_condition) : null,
+            ascentBody: _condition.Ascent ? _body : null);
         foreach (var row in rows)
             byStage[row.Stage] = row;
         return new EditorStageReadout(byStage, EditorStageAnalysis.TotalDeltaV(rows));
     }
+
+    /// <summary>Plan 1671: the tooltip of a stage read on the ascent (the altitude in km, one decimal, and the pressure in atm, three); null in the other modes.</summary>
+    public static string? AscentTipText(EditorStageAnalysis.StageAnalysisRow row) =>
+        row.AscentAltitudeMetres is double alt && row.AscentPressureAtm is double atm
+            ? Txt.Get("#PERI_stg_ascent_tip", (alt / 1000.0).ToString("F1", CultureInfo.InvariantCulture), atm.ToString("F3", CultureInfo.InvariantCulture))
+            : null;
 
     /// <summary>The footer text: the craft's total delta-v, or a dash when there is none.</summary>
     public static string TotalText(EditorStageReadout readout) =>

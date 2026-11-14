@@ -45,7 +45,7 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
     private enum Step
     {
         HubStill,
-        WaitMenu, WaitHub, HubMeasure, HubLow, HubLowMeasure, HubDrag, LaunchPad, PadMeasure, PadDrag, ToHub, LaunchRunway, RunwayMeasure, RunwayDrag,
+        WaitMenu, WaitHub, HubMeasure, HubLow, HubLowMeasure, HubSweep, HubDrag, LaunchPad, PadMeasure, PadDrag, ToHub, LaunchRunway, RunwayMeasure, RunwayDrag,
         InputSettle, CheckT1, PressT2, CheckT2, PressR1, CheckR1, PressR2, CheckR2, ClickRcs, CheckClickRcs, ClickSas, CheckClickSas2, RunBeforeEsc, PressEsc, CheckPaused, WaitPaused, CheckSettings, CloseSettings,
         PressEsc2, CheckResumed, WaitResumed, Keys, Switches, Finished,
     }
@@ -148,6 +148,9 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
                 break;
             case Step.HubLowMeasure when _frames >= SettleFrames:
                 HubLowMeasure(flight!);
+                break;
+            case Step.HubSweep:
+                HubSweepSample(flight!);
                 break;
             case Step.HubDrag:
                 DragCheck(flight!, "hub");
@@ -417,6 +420,74 @@ public sealed partial class CameraInputCheck : Node, IBootFlowCheck
         _report["hubLowPitchDegrees"] = camera.PitchDegrees;
         Check(height is >= 0.9, $"a camera tilted under the ground must stay above it, height {height:F2} m");
         Shot("camera-hub-low.png");
+        camera.PitchDegrees = _pitchBeforeLow;
+        StartSweep(flight);
+    }
+
+    // ---- plan 1671: orbiting behind the buildings ----
+
+    private const double SweepYawStepDegrees = 1.0;
+    private const double SweepDistanceMetres = 600.0;
+    private const double SweepPitchDegrees = 4.0;
+    private int _sweepFrame;
+    private Vector3? _sweepPrevious;
+    private double _sweepWorstJump;
+    private double _sweepWorstExcess;
+    private int _sweepBlocked;
+    private int _sweepMoved;
+    private double _distanceBeforeSweep;
+
+    private void StartSweep(Boot flight)
+    {
+        var camera = flight.FlightCamera!;
+        _distanceBeforeSweep = camera.Distance;
+        camera.Distance = SweepDistanceMetres;
+        camera.PitchDegrees = SweepPitchDegrees;
+        _sweepFrame = 0;
+        _sweepPrevious = null;
+        Next(Step.HubSweep);
+    }
+
+    /// <summary>
+    /// Plan 1671 (owner): a full turn of the hub camera, low and far, one degree a frame, so the buildings pass between the camera and the flag. The camera must move
+    /// only as far as the turn carries it (the arc of one degree, 10.5 m at 600 m): a building on the line of sight never pulls it in.
+    /// </summary>
+    private void HubSweepSample(Boot flight)
+    {
+        var camera = flight.FlightCamera!;
+        var rule = flight.CameraCollisionRule;
+        var position = camera.GlobalPosition;
+        if (_sweepFrame >= 3 && _sweepPrevious is { } previous)
+        {
+            var jump = (position - previous).Length();
+            var arc = SweepDistanceMetres * SweepYawStepDegrees * Math.PI / 180.0;
+            _sweepWorstJump = Math.Max(_sweepWorstJump, jump);
+            _sweepWorstExcess = Math.Max(_sweepWorstExcess, jump - arc);
+            if (flight.Hub?.FlagCentre is { } flag && rule?.LineOfSightBlocked(flag, position) == true)
+                _sweepBlocked++;
+            if (rule?.LastMovedMetres > 1.0)
+                _sweepMoved++;
+        }
+        _sweepPrevious = position;
+        _sweepFrame++;
+        if (_sweepFrame == 180)
+            Shot("camera-hub-sweep.png");
+        if (_sweepFrame < 3 + (int)(360.0 / SweepYawStepDegrees))
+        {
+            if (_sweepFrame >= 2)
+                camera.YawDegrees += SweepYawStepDegrees;
+            return;
+        }
+        var arcMetres = SweepDistanceMetres * SweepYawStepDegrees * Math.PI / 180.0;
+        _report["hubSweepFrames"] = _sweepFrame - 3;
+        _report["hubSweepArcPerFrameMetres"] = arcMetres;
+        _report["hubSweepWorstJumpMetres"] = _sweepWorstJump;
+        _report["hubSweepWorstExcessOverArcMetres"] = _sweepWorstExcess;
+        _report["hubSweepFramesLineOfSightBlocked"] = _sweepBlocked;
+        _report["hubSweepFramesCameraMoved"] = _sweepMoved;
+        Check(_sweepBlocked > 0, "the sweep must pass behind a building (no frame had a building between the camera and the flag)");
+        Check(_sweepWorstExcess < 1.0, $"the hub camera must not jump while a building is in the way: worst frame moved {_sweepWorstJump:F2} m for an arc of {arcMetres:F2} m");
+        camera.Distance = _distanceBeforeSweep;
         camera.PitchDegrees = _pitchBeforeLow;
         Next(Step.HubDrag);
     }

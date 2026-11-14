@@ -262,7 +262,15 @@ public sealed partial class EditorStagingColumn : Control
             if (readoutText.Length > 0)
             {
                 var low = active && analysis.ThrustToWeightRatio > 0 && analysis.ThrustToWeightRatio < EditorStaging.LowTwr;
-                headRow.AddChild(UiKit.Text(readoutText, UiTheme.FontChip, low ? UiTheme.Danger : UiTheme.TextDim));
+                var readoutLabel = UiKit.Text(readoutText, UiTheme.FontChip, low ? UiTheme.Danger : UiTheme.TextDim);
+                readoutLabel.Name = "Readout";
+                // Plan 1671: in the ascent mode the stage says the altitude and pressure it was read at.
+                if (EditorStaging.AscentTipText(analysis) is { } tip)
+                {
+                    readoutLabel.TooltipText = tip;
+                    readoutLabel.MouseFilter = MouseFilterEnum.Pass;
+                }
+                headRow.AddChild(readoutLabel);
             }
         }
         var remove = UiKit.ActionButton("-", Txt.Get("#PERI_stg_remove_tip"));

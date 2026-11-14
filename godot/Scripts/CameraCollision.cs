@@ -24,8 +24,11 @@ public sealed class CameraCollision
     /// <summary>What the last <see cref="Constrain"/> did, for the harness: how far the camera was moved (m).</summary>
     public double LastMovedMetres { get; private set; }
 
-    public CameraCollision(Func<Node3D?> bodyNode, Func<BodyRecord?> body, Func<BodyElevationSampler?> sampler, Func<SpaceCentreNodes?> site)
+    private readonly Func<bool> _inHub;
+
+    public CameraCollision(Func<Node3D?> bodyNode, Func<BodyRecord?> body, Func<BodyElevationSampler?> sampler, Func<SpaceCentreNodes?> site, Func<bool>? inHub = null)
     {
+        _inHub = inHub ?? (() => false);
         _bodyNode = bodyNode;
         _body = body;
         _sampler = sampler;
@@ -82,14 +85,51 @@ public sealed class CameraCollision
         }
 
         var up = targetSim.Magnitude > 1e-6 ? targetSim.Normalized : new SimVec3(0, 0, 1);
+        if (_inHub())
+        {
+            // Plan 1671: in the space centre only the camera body collides; a building between it and its target does not pull it in.
+            Func<SimVec3, SimVec3, double, (double, SimVec3)?>? hitter = null;
+            if (site is { Done: true })
+            {
+                hitter = (origin, direction, maxDistance) =>
+                    site.CollisionWorld.TryRaycast(origin, direction, maxDistance, out var hit) ? (hit.Distance, hit.Normal) : null;
+            }
+            var previous = _previousHubSim ?? desiredSim;
+            var placed = Periapsis.Sim.Presentation.CameraClearance.ConstrainBody(previous, desiredSim, up, HeightAboveGround, hitter);
+            _previousHubSim = placed;
+            return ToWorld(placed);
+        }
+        _previousHubSim = null;
         // The point on the line of sight a short way off the target: a target resting on the ground or a roof starts its cast inside
         // the thing it stands on, which would read as blocked at once.
         var allowed = Periapsis.Sim.Presentation.CameraClearance.Constrain(targetSim, desiredSim, up, HeightAboveGround, obstacle);
-        var moved = allowed - desiredSim;
-        if (moved.SqrMagnitude < 1e-12)
-            return desired;
-        LastMovedMetres = moved.Magnitude;
-        var delta = new Vector3((float)moved.X, (float)moved.Z, (float)-moved.Y);
-        return desired + node.GlobalBasis * delta;
+        return ToWorld(allowed);
+
+        Vector3 ToWorld(SimVec3 allowedSim)
+        {
+            var moved = allowedSim - desiredSim;
+            if (moved.SqrMagnitude < 1e-12)
+                return desired;
+            LastMovedMetres = moved.Magnitude;
+            var delta = new Vector3((float)moved.X, (float)moved.Z, (float)-moved.Y);
+            return desired + node.GlobalBasis * delta;
+        }
     }
+
+    /// <summary>Plan 1671, for the harness: true when a space centre building stands between <paramref name="target"/> and <paramref name="camera"/> (Godot world).</summary>
+    public bool LineOfSightBlocked(Vector3 target, Vector3 camera)
+    {
+        if (_bodyNode() is not { } node || _site() is not { Done: true } site)
+            return false;
+        var a = node.ToLocal(target);
+        var b = node.ToLocal(camera);
+        var from = new SimVec3(a.X, -a.Z, a.Y);
+        var to = new SimVec3(b.X, -b.Z, b.Y);
+        var d = to - from;
+        var length = d.Magnitude;
+        return length > 1e-6 && site.CollisionWorld.TryRaycast(from, d / length, length, out _);
+    }
+
+    /// <summary>Plan 1671: where the hub camera was last placed (body-fixed sim frame), the start of its next sweep; null outside the hub.</summary>
+    private SimVec3? _previousHubSim;
 }

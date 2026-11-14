@@ -73,6 +73,8 @@ public sealed class AscentCheck
     private string? _failReason;
     private double? _finalApoapsis, _finalPeriapsis, _finalUt;
     private double _startUt;
+    private double? _lastUt;
+    private double _thrustDeltaV;
     private double _maxWarp = 1.0;
     private double _maxApoapsis;
     private bool _shot;
@@ -111,6 +113,12 @@ public sealed class AscentCheck
     /// <summary>Reads the HUD, decides this frame's keys and hands them to the input code. Called before each step.</summary>
     public void DriveBeforeStep(double t)
     {
+        // Plan 1671: the delta-v the engines actually gave (thrust over mass through the flight, at the pressure each burn was in, no losses taken off),
+        // the number the editor's Ascent readout estimates beforehand.
+        var ut = _session.UniversalTime;
+        if (_lastUt is { } last && ut > last && _session.PrimaryPhysics is { Mass: > 0 } phys)
+            _thrustDeltaV += _session.AppliedThrustNewtons / phys.Mass * (ut - last);
+        _lastUt = ut;
         if (_done)
         {
             _input.Apply(default, Harness.FixedStepSeconds);
@@ -389,6 +397,9 @@ public sealed class AscentCheck
         return new Dictionary<string, object?>
         {
             ["atmosphereTopMetres"] = Math.Round(_atmosphereTopMetres, 1),
+            ["deltaVDeliveredMetresPerSecond"] = Math.Round(_thrustDeltaV, 1),
+            ["deltaVRemainingVacuumEnd"] = hud is { } h1 ? Math.Round(h1.CraftTotalDeltaV, 1) : null,
+            ["deltaVFlownTotal"] = hud is { } h2 ? Math.Round(_thrustDeltaV + h2.CraftTotalDeltaV, 1) : null,
             ["finalApoapsisMetres"] = _finalApoapsis is { } a ? Math.Round(a, 1) : null,
             ["finalPeriapsisMetres"] = _finalPeriapsis is { } p ? Math.Round(p, 1) : null,
             ["flightSeconds"] = _finalUt is { } u ? Math.Round(u, 1) : null,

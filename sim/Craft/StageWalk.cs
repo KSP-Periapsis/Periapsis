@@ -59,7 +59,9 @@ public static class StageWalk
         double MassAfterBurnKg,
         double MassFlowKgPerSec = 0,
         double ExhaustVelocityMetresPerSecond = 0,
-        double SeaLevelThrustNewtons = 0);
+        double SeaLevelThrustNewtons = 0,
+        double? AmbientPressureAtm = null,
+        double SpentDeltaVBeforeMetresPerSecond = 0);
 
     /// <summary>
     /// Builds the resource inventory for one step of the walk. Receives the surviving part ids
@@ -102,8 +104,12 @@ public static class StageWalk
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         AfterBurnCallback? afterBurn = null,
         IReadOnlyDictionary<string, double>? thrustLimits = null,
-        double? ambientPressureAtm = null)
+        double? ambientPressureAtm = null,
+        Func<double, double?>? pressureAtSpentDeltaV = null)
     {
+        // Plan 1671: with pressureAtSpentDeltaV each step reads its pressure from the delta-v the earlier steps spent (the editor's ascent mode);
+        // otherwise every step reads ambientPressureAtm.
+        var spent = 0.0;
         if (stages.Count == 0)
             return Array.Empty<StageResult>();
 
@@ -149,7 +155,7 @@ public static class StageWalk
 
             if (active.Count == 0 || inventory is null)
             {
-                results.Add(new StageResult(stage.Stage, 0, 0, m0, m0));
+                results.Add(new StageResult(stage.Stage, 0, 0, m0, m0, SpentDeltaVBeforeMetresPerSecond: spent));
                 continue;
             }
 
@@ -161,13 +167,16 @@ public static class StageWalk
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("an.thruster-groups", ref lapG);
             if (groups.Count == 0)
             {
-                results.Add(new StageResult(stage.Stage, 0, 0, m0, m0));
+                results.Add(new StageResult(stage.Stage, 0, 0, m0, m0, SpentDeltaVBeforeMetresPerSecond: spent));
                 continue;
             }
 
             // 4. Burn until the engines are dry or the tanks the next stage takes away are empty (the cue to stage).
             var lapB = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
-            var burn = StageBurn.Run(inventory, groups, m0, resourceDensities, nextStage?.PartIdsToDrop, ambientPressureAtm);
+            var pressure = pressureAtSpentDeltaV is null ? ambientPressureAtm : pressureAtSpentDeltaV(spent);
+            var burn = StageBurn.Run(inventory, groups, m0, resourceDensities, nextStage?.PartIdsToDrop, pressure);
+            var spentBefore = spent;
+            spent += burn.DeltaVMetresPerSecond;
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("an.stage-burn", ref lapB);
 
             var burnedTanks = new List<(string OwnerId, string Resource, double Units, double KgPerUnit)>();
@@ -194,7 +203,7 @@ public static class StageWalk
             afterBurn?.Invoke(stage.Stage, burnedTanks);
 
             results.Add(new StageResult(stage.Stage, burn.DeltaVMetresPerSecond, burn.ThrustNewtons, m0, m0 - burnedMass,
-                burn.MassFlowKgPerSec, burn.ExhaustVelocityMetresPerSecond, burn.SeaLevelThrustNewtons));
+                burn.MassFlowKgPerSec, burn.ExhaustVelocityMetresPerSecond, burn.SeaLevelThrustNewtons, pressure, spentBefore));
         }
 
         return results;

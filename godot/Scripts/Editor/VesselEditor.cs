@@ -606,7 +606,8 @@ public sealed partial class VesselEditor : Node
             {
                 _staging.Bodies = EditorBodyChoice.FromConfigText(bodyText);
                 if (_staging.Bodies.Count > 0)
-                    _staging.Choose(_staging.Bodies[0], EditorCondition.All[0]);
+                    // Plan 1671: the vertical building reads the ascent, the hangar sea level.
+                    _staging.Choose(_staging.Bodies[0], _facility == EditorFacility.SPH ? EditorCondition.SeaLevel : EditorCondition.AscentCondition);
             }
             catch (Exception ex)
             {

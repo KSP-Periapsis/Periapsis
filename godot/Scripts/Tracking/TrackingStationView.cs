@@ -321,7 +321,13 @@ public sealed partial class TrackingStationView : CanvasLayer
         _infoHint.Name = "InfoHint";
         _infoHint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _infoHint.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StationInfoWidth - 2f * UiTheme.PanelPadding), 0);
-        var infoColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        // Plan 1671: the column fills the panel's width whatever is shown; an unknown object (no type selector, no hint) shrank it to half the box.
+        var infoColumn = new VBoxContainer
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.StationInfoWidth - 2f * UiTheme.PanelPadding), 0),
+        };
         infoColumn.AddChild(_infoHint);
         infoColumn.AddChild(_infoBody);
         // Plan 640: the panel scrolls when the window is too short for the type selector and the buttons (plan 344/627 made it taller than a 648 px window, over the body strip and the warp bar).
@@ -380,7 +386,9 @@ public sealed partial class TrackingStationView : CanvasLayer
         _bodiesPanel.Name = "BodiesPanel";
         _warpBar = new TimeWarpBar(rate => WarpRequested?.Invoke(rate));
         // Plan 692: the map's overlay switches, in the right-hand column under the info panels (the station has no tool rail).
-        Overlays = new OverlaysPanel { WindowKey = "overlays-station", Visible = false };
+        // Plan 1671 (owner): the station's top-right panel no longer offers the scanned-ground layers (the "Scanned Ore" globe toggle); the flight
+        // map's rail lists them.
+        Overlays = new OverlaysPanel { WindowKey = "overlays-station", Visible = false, Shows = e => !e.Id.StartsWith("scan:", StringComparison.Ordinal) };
     }
 
     /// <summary>Plan 692: the overlay switches (the same panel as the rail's Overlays tool); shown only while the map offers an overlay.</summary>

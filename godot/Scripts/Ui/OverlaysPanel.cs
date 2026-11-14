@@ -65,6 +65,9 @@ public sealed partial class OverlaysPanel : DraggablePanel
     /// <summary>The overlays listed; null until the host sets it.</summary>
     public OverlayRegistry? Source { get; set; }
 
+    /// <summary>Plan 1671: which of the registry's overlays this panel lists (null: all of them).</summary>
+    public Func<OverlayEntry, bool>? Shows { get; set; }
+
     public OverlaysPanel()
     {
         MouseFilter = MouseFilterEnum.Stop;
@@ -94,7 +97,7 @@ public sealed partial class OverlaysPanel : DraggablePanel
     /// <summary>Redraws from the registry: the rows when the available set changed, the lit state and detail lines always.</summary>
     public void Refresh()
     {
-        var available = Source?.Entries.Where(e => e.Available()).ToList() ?? new List<OverlayEntry>();
+        var available = Source?.Entries.Where(e => e.Available() && (Shows?.Invoke(e) ?? true)).ToList() ?? new List<OverlayEntry>();
         var signature = string.Join("|", available.Select(e => e.Id + "/" + e.Label));
         if (signature != _shown)
         {

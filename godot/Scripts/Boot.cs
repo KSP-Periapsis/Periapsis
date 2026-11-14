@@ -937,7 +937,8 @@ public partial class Boot : Node3D
             () => _session?.World.Bodies.FirstOrDefault(b => b.Id == CollisionBodyId),
             () => _boot?.ElevationCatalog?.Sampler,
             // The space centre's buildings stand on the launch body only.
-            () => CollisionBodyId == _boot!.BodyId ? _siteNodes : null);
+            () => CollisionBodyId == _boot!.BodyId ? _siteNodes : null,
+            () => _hubActive);
         _camera.Constrain = _cameraCollision.Constrain;
         // Plan 709: the camera may go under the sea; under it the scene is tinted and fogged by distance.
         _underwater = new UnderwaterView(world => Periapsis.Data.Geometry.TerrainDisplayRule.OceanBodyIds.Contains(CollisionBodyId) ? _cameraCollision.HeightAboveSea(world) : null);

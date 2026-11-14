@@ -31,7 +31,9 @@ public static class EditorStageAnalysis
         IReadOnlyList<StageIconGroup> IconGroups,
         double DeltaVMetresPerSecond,
         double ThrustToWeightRatio,
-        double VacuumThrustToWeightRatio = 0);
+        double VacuumThrustToWeightRatio = 0,
+        double? AscentAltitudeMetres = null,
+        double? AscentPressureAtm = null);
 
     /// <summary>
     /// Analyse the connected parts of an editor draft and return per-stage Δv and TWR.
@@ -59,7 +61,8 @@ public static class EditorStageAnalysis
         HashSet<string>? parachutePartNames = null,
         bool vacuumThrust = false,
         IReadOnlyDictionary<string, double>? crewMassKgByEntryId = null,
-        double? ambientPressureAtm = null)
+        double? ambientPressureAtm = null,
+        EditorBodyChoice? ascentBody = null)
     {
         if (draft is null || partCatalogue is null)
             return Array.Empty<StageAnalysisRow>();
@@ -176,7 +179,8 @@ public static class EditorStageAnalysis
             parts, stageInputs, initialPartIds, inventoryBuilder,
             decouplerPartNames, partCatalogue, resourceDensities, afterBurn,
             thrustLimits: thrustLimits.Count > 0 ? thrustLimits : null,
-            ambientPressureAtm: ambientPressureAtm);
+            ambientPressureAtm: ambientPressureAtm,
+            pressureAtSpentDeltaV: ascentBody is { } ab ? spent => ab.AscentPressureAtm(spent) : null);
 
         // Build a lookup for walk results by stage
         var walkByStage = new Dictionary<int, StageWalk.StageResult>();
@@ -210,7 +214,15 @@ public static class EditorStageAnalysis
                 twr = vacuumThrust ? vacTwr : wr.SeaLevelThrustNewtons / (wr.MassAtIgnitionKg * g);
             }
 
-            results.Add(new StageAnalysisRow(stage, iconGroups, dv, twr, vacTwr));
+            // Plan 1671: in the ascent mode a stage says where on the ascent it was read (a stage with no burn: where the ascent then stands).
+            double? ascentAltitude = null, ascentPressure = null;
+            if (ascentBody is { } asc)
+            {
+                ascentAltitude = asc.AscentAltitudeMetres(wr.SpentDeltaVBeforeMetresPerSecond);
+                ascentPressure = asc.PressureAtm(ascentAltitude.Value);
+            }
+
+            results.Add(new StageAnalysisRow(stage, iconGroups, dv, twr, vacTwr, ascentAltitude, ascentPressure));
         }
 
         return results;

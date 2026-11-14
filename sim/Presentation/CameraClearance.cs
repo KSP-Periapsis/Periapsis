@@ -80,4 +80,52 @@ public static class CameraClearance
             position += up * (GroundClearanceMetres - height);
         return position;
     }
+
+    /// <summary>How far one frame may carry the hub camera before <see cref="ConstrainBody"/> treats the move as a jump (a new
+    /// framing, a scene switch) and places it without a sweep (m).</summary>
+    public const double BodySweepResetMetres = 300.0;
+
+    /// <summary>
+    /// Plan 1671 (owner, 2026-11-14): the space centre camera. Only the camera itself collides: it moves from where it was
+    /// (<paramref name="previous"/>) toward where the orbit wants it, and a building in the way stops it in front of the wall and
+    /// lets it slide along it. What lies between the camera and the point it looks at is never tested, so a building passing
+    /// through the line of sight does not move the camera. The camera still stays above the ground.
+    /// </summary>
+    /// <param name="obstacleHit">First solid thing along a ray (origin, unit direction, longest distance): its distance and outward unit normal, or null.</param>
+    public static Vec3 ConstrainBody(
+        Vec3 previous, Vec3 desired, Vec3 up,
+        Func<Vec3, double> heightAboveGround,
+        Func<Vec3, Vec3, double, (double Distance, Vec3 Normal)?>? obstacleHit)
+    {
+        var position = previous;
+        var move = desired - previous;
+        if (obstacleHit is null || move.Magnitude > BodySweepResetMetres)
+            position = desired;
+        else
+        {
+            // Up to three wall contacts a frame (a corner is two); what is left of the move after each slides along the wall.
+            for (var i = 0; i < 3; i++)
+            {
+                var length = move.Magnitude;
+                if (length < 1e-9)
+                    break;
+                var dir = move / length;
+                if (obstacleHit(position, dir, length + ObstacleMarginMetres) is not { } hit)
+                {
+                    position += move;
+                    break;
+                }
+                var advance = System.Math.Clamp(hit.Distance - ObstacleMarginMetres, 0.0, length);
+                position += dir * advance;
+                move = dir * (length - advance);
+                var into = Vec3.Dot(move, hit.Normal);
+                if (into < 0)
+                    move -= hit.Normal * into;
+            }
+        }
+        var height = heightAboveGround(position);
+        if (height < GroundClearanceMetres)
+            position += up * (GroundClearanceMetres - height);
+        return position;
+    }
 }
