@@ -372,4 +372,63 @@ CONTRACT_TYPE
         escaped.Engine.Book.Progress.Add("Escape:Home");
         Assert.Null(Offered(escaped, "Gated"));
     }
+
+    // ---- plan 1676: a Duration number is days ----------------------------------------------------------------------------------------
+
+    private const string ScanDeadline = @"
+CONTRACT_TYPE
+{
+    name = Scan
+    title = Scan @/targetBody1
+    targetBody = @/targetBody1
+    rewardFunds = 100
+    minExpiry = 1
+    maxExpiry = 7
+    deadline = Random(300, 500) * @/mult
+    DATA
+    {
+        type = CelestialBody
+        targetBody1 = HomeWorld().Children().Random()
+    }
+    DATA
+    {
+        type = double
+        mult = 1.5
+    }
+    PARAMETER
+    {
+        name = Wait
+        type = Duration
+        duration = 2
+    }
+}
+";
+
+    [Fact]
+    public void A_scan_contract_deadline_of_300_to_500_times_the_multiplier_is_days_and_the_offer_expires_in_1_to_7_days()
+    {
+        const double day = 100.0; // ContractFixture's tuning: a 100-second day
+        var f = Fixture(ScanDeadline);
+        var offer = Offered(f, "Scan");
+        Assert.NotNull(offer);
+        var deadlineDays = offer!.DeadlineSeconds!.Value / day;
+        Assert.InRange(deadlineDays, 300 * 1.5 - 1e-9, 500 * 1.5 + 1e-9);
+        var expiryDays = (offer.ExpireUt!.Value - f.Ut) / day;
+        Assert.InRange(expiryDays, 1.0 - 1e-9, 7.0 + 1e-9);
+    }
+
+    [Theory]
+    [InlineData("3", 3 * 21600.0)]
+    [InlineData("1y 2d 3h", 426 * 21600.0 + 2 * 21600.0 + 3 * 3600.0)]
+    [InlineData("4m, 5s", 245.0)]
+    public void Duration_text_is_days_or_unit_terms(string text, double seconds) =>
+        Assert.True(System.Math.Abs(ExprValues.ParseDurationText(text) - seconds) < 1e-6);
+
+    [Fact]
+    public void A_plain_duration_number_is_days_and_a_unit_literal_keeps_its_unit()
+    {
+        Assert.True(System.Math.Abs(ExprValues.ToDurationSeconds(2.0) - 2 * 21600.0) < 1e-6);
+        Assert.True(System.Math.Abs(ExprValues.ToDurationSeconds(2.0, 86400.0) - 2 * 86400.0) < 1e-6);
+        Assert.True(System.Math.Abs(ExprValues.ToDurationSeconds(new DurationValue(90.0)) - 90.0) < 1e-6);
+    }
 }

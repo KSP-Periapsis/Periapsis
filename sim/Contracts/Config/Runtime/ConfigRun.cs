@@ -90,6 +90,10 @@ public sealed partial class ConfigRun
     public double Number(ConfigContractNode node, string key, double fallback) =>
         node.Entry(key) is { } entry && Eval.Evaluate(node, entry) is { } v ? ExprValues.ToDouble(v is List<object?> l ? l.FirstOrDefault() : v) : fallback;
 
+    /// <summary>Plan 1676: a <c>Duration</c> entry in seconds (a plain number is days); 0 when absent.</summary>
+    public double Seconds(ConfigContractNode node, string key) =>
+        node.Entry(key) is { } entry ? ExprValues.ToDurationSeconds(Eval.Evaluate(node, entry), World.DaySeconds) : 0.0;
+
     public bool Flag(ConfigContractNode node, string key, bool fallback) =>
         node.Entry(key) is { } entry && Eval.Evaluate(node, entry) is { } v ? ExprValues.ToBool(v) : fallback;
 
@@ -259,7 +263,7 @@ public sealed partial class ConfigRun
             return ParameterState.Incomplete;
         }
         st.Tracked = winner.Key;
-        var duration = Number(n, "duration", 0.0);
+        var duration = Seconds(n, "duration");
         if (duration > 0.0)
         {
             st.Until ??= Ut + duration;
@@ -295,7 +299,7 @@ public sealed partial class ConfigRun
             ready = Strings(n, "parameter").Any(name => FindParameter(name) is { } p && Data.Node(Eval.PathOf(p)).State == wanted);
         }
         if (st.Until is null && ready)
-            st.Until = Ut + Number(n, "duration", 0.0);
+            st.Until = Ut + Seconds(n, "duration");
         if (st.Until is double until && Ut >= until)
         {
             st.MarkDone("*");

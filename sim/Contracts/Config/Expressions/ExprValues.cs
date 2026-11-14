@@ -57,6 +57,42 @@ public static class ExprValues
         _ => throw new ExprException($"'{Describe(v)}' is not a number"),
     };
 
+    /// <summary>Seconds in a calendar day (6-hour days; a year is 426 days), the game's calendar.</summary>
+    public const double DefaultDaySeconds = 21600.0;
+
+    /// <summary>
+    /// Plan 1676: a contract pack's <c>Duration</c> value in seconds. A <see cref="DurationValue"/> is already seconds; a plain number is
+    /// <b>days</b> (SCANsat's <c>deadline = Random(300, 500) * ...</c> is days, as <c>minExpiry</c>/<c>maxExpiry</c> are); text is either a
+    /// number (days) or unit terms such as <c>1y 2d 3h 4m 5s</c>. [P: the pack values only make sense as days]
+    /// </summary>
+    public static double ToDurationSeconds(object? v, double daySeconds = DefaultDaySeconds) => v switch
+    {
+        null => 0.0,
+        DurationValue t => t.Seconds,
+        List<object?> l => ToDurationSeconds(l.FirstOrDefault(), daySeconds),
+        string s => ParseDurationText(s, daySeconds),
+        BareWord w => ParseDurationText(w.Text, daySeconds),
+        _ => ToDouble(v) * daySeconds,
+    };
+
+    /// <summary>Text of a duration: a number (days) or terms <c>&lt;n&gt;y|d|h|m|s</c> separated by spaces or commas.</summary>
+    public static double ParseDurationText(string text, double daySeconds = DefaultDaySeconds)
+    {
+        var s = text.Trim();
+        if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var days))
+            return days * daySeconds;
+        var total = 0.0;
+        foreach (var term in s.Split(new[] { ' ', ',', '\t' }, System.StringSplitOptions.RemoveEmptyEntries))
+        {
+            var unit = char.ToLowerInvariant(term[term.Length - 1]);
+            var scale = unit switch { 's' => 1.0, 'm' => 60.0, 'h' => 3600.0, 'd' => daySeconds, 'y' => 426 * daySeconds, _ => double.NaN };
+            if (double.IsNaN(scale) || !double.TryParse(term.AsSpan(0, term.Length - 1), NumberStyles.Float, CultureInfo.InvariantCulture, out var n))
+                throw new ExprException($"'{text}' is not a duration");
+            total += n * scale;
+        }
+        return total;
+    }
+
     public static bool ToBool(object? v) => v switch
     {
         null => false,
@@ -179,7 +215,7 @@ public static class ExprValues
             case "String":
                 return Text(v);
             case "Duration":
-                return v is DurationValue ? v : new DurationValue(ToDouble(v));
+                return v is DurationValue ? v : new DurationValue(ToDurationSeconds(v, world.DaySeconds)); // plan 1676: a plain number is days
             case "CelestialBody":
             {
                 var body = ToBody(v, world);

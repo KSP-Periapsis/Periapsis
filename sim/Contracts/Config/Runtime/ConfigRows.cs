@@ -107,7 +107,7 @@ public static class ConfigRows
             case "VesselDestroyed": return "Destroy the vessel";
             case "Docking": return "Dock with " + (Str(evaluator, n, "vessel") is { Length: > 0 } d ? d : "another vessel");
             case "Rendezvous": return "Rendezvous within " + Metres(Num(evaluator, n, "distance", 2000.0)) + (Str(evaluator, n, "vessel") is { Length: > 0 } r ? " of " + r : " of another vessel");
-            case "Duration": return "Wait " + HudDuration(Num(evaluator, n, "duration", 0.0));
+            case "Duration": return "Wait " + HudDuration(n.Entry("duration") is { } de ? ExprValues.ToDurationSeconds(evaluator.Evaluate(n, de)) : 0.0);
             case "VesselIsType": return "Vessel type: " + Str(evaluator, n, "vesselType");
             case "HasCrewCapacity": return "Crew capacity: at least " + Num(evaluator, n, "minCapacity", 0.0).ToString("0", Inv);
             case "HasResource": return "Resource: " + Str(evaluator, n, "resource") + " at least " + Num(evaluator, n, "minQuantity", 0.0).ToString("0.##", Inv);

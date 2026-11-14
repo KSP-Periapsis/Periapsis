@@ -129,7 +129,7 @@ public static class ConfigRequirements
                 var (count, last) = world.CompletedContracts?.Invoke(Text(node, evaluator, "contractType")) ?? (0, null);
                 if (count < Num(node, evaluator, "minCount", 1.0) || count > Num(node, evaluator, "maxCount", int.MaxValue))
                     return false;
-                return node.Entry("cooldownDuration") is not { } cooldown || last is null || world.UniversalTime - last.Value >= ExprValues.ToDouble(evaluator.Evaluate(node, cooldown));
+                return node.Entry("cooldownDuration") is not { } cooldown || last is null || world.UniversalTime - last.Value >= ExprValues.ToDurationSeconds(evaluator.Evaluate(node, cooldown), world.DaySeconds);
             }
             case "Any":
                 return node.Of(ConfigNodeKind.Requirement).Any(c => Met(c, evaluator, book, contractBody, home));

@@ -309,8 +309,8 @@ public static class ConfigContractMaker
             var minExpiry = System.Math.Min(Number(evaluator, type, set, "minExpiry", maxExpiry), maxExpiry);
             contract.ExpireUt = ut + (minExpiry + (maxExpiry - minExpiry) * world.Random.NextDouble()) * daySeconds;
         }
-        if (Inherited(evaluator, type, set, "deadline") is { } deadline && ExprValues.ToDouble(deadline) > 0.0)
-            contract.DeadlineSeconds = ExprValues.ToDouble(deadline);
+        if (Inherited(evaluator, type, set, "deadline") is { } deadline && ExprValues.ToDurationSeconds(deadline, daySeconds) > 0.0)
+            contract.DeadlineSeconds = ExprValues.ToDurationSeconds(deadline, daySeconds); // plan 1676: a plain number is days, not seconds
         _ = evaluator.AllWaypoints(); // plan 1415: the generated places are made now and kept with the other values
         _ = evaluator.AllOrbits(); // plan 1429: and the generated orbits
         var data = new ConfigContractData { TypeName = type.Name, Groups = GroupNames(type, set) };
