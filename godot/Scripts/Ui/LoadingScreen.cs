@@ -169,10 +169,37 @@ public sealed partial class LoadingScreen : CanvasLayer
     /// runs on the next advance, and <paramref name="done"/> is called when the iterator ends. The iterator's work is on the main thread unless it hands it to a worker and yields
     /// <see cref="LoadStep.Wait"/> until that finishes.
     /// </summary>
-    public void Drive(IEnumerable<LoadStep> steps, Action done)
+    public void Drive(IEnumerable<LoadStep> steps, Action done, Action<Exception>? failed = null)
     {
         _steps = steps.GetEnumerator();
         _done = done;
+        _failed = failed;
+    }
+
+    private Action<Exception>? _failed;
+
+    /// <summary>
+    /// Plan 1657: one advance of the load. An exception stops the load and goes to the failure handler; before, it escaped this frame, the iterator then ended and the
+    /// half-built scene was declared done (a black screen with Escape dead).
+    /// </summary>
+    private bool Advance()
+    {
+        try
+        {
+            return _steps!.MoveNext();
+        }
+        catch (Exception ex)
+        {
+            _steps!.Dispose();
+            _steps = null;
+            _done = null;
+            var failed = _failed;
+            _failed = null;
+            if (failed is null)
+                throw;
+            failed(ex);
+            return true;
+        }
     }
 
     public override void _Process(double delta)
@@ -183,8 +210,12 @@ public sealed partial class LoadingScreen : CanvasLayer
         _stepAge += delta;
         if (_steps is not null && _frames > FramesBeforeWork)
         {
-            var more = _steps.MoveNext();
-            if (!more)
+            var more = Advance();
+            if (_steps is null)
+            {
+                // The load failed and its handler has taken over.
+            }
+            else if (!more)
             {
                 _steps.Dispose();
                 _steps = null;

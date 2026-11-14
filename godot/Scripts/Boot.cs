@@ -62,6 +62,9 @@ public partial class Boot : Node3D
 
     /// <summary>The flight's quicksave, autosave and named-save writer (plan 850: the harness writes save points through it).</summary>
     public QuickSave? Quick => _quick;
+
+    /// <summary>Plan 1657: why the load this scene came from could not finish (shown to the player), or null.</summary>
+    public string? LoadError { get; private set; }
     private QuickSaveCheck? _quickCheck;
     private TickSmoothCheck? _tickSmooth;
     private PhysicsRateCheck? _rateCheck;
@@ -393,15 +396,22 @@ public partial class Boot : Node3D
                     return;
                 _loadComplete = true;
                 _watchReady = true;
-            });
+            }, FailLoad);
             return;
         }
         if (!LoadTimeline.Active)
             LoadTimeline.Start(Request?.SavePointName is not null ? "saved game" : Request?.SpaceCentre == true ? "space centre" : "flight");
-        foreach (var step in LoadSteps())
+        try
         {
-            if (step.Text is not null)
-                LoadTimeline.Step(step.Text);
+            foreach (var step in LoadSteps())
+            {
+                if (step.Text is not null)
+                    LoadTimeline.Step(step.Text);
+            }
+        }
+        catch (Exception ex)
+        {
+            FailLoad(ex);
         }
         if (_loadFailed)
             return;
@@ -411,6 +421,37 @@ public partial class Boot : Node3D
 
     private bool _watchReady;
     private bool _loadFailed;
+
+    /// <summary>
+    /// Plan 1657: an exception anywhere in the load. The scene is half built and is never used: the error and its stack go to the log, and the boot flow is told
+    /// (<see cref="LoadFailed"/>: it enters the game's space centre, or the start menu with the reason); with no flow the run ends as <see cref="Leave"/> does.
+    /// </summary>
+    private void FailLoad(Exception ex)
+    {
+        if (_loadFailed)
+            return;
+        _loadFailed = true;
+        var where = Request?.GameSlug is { } slug ? slug + "/" + (Request.SavePointName ?? "") : "flight";
+        LoadError = Txt.Get("#PERI_boot_resume_failed", where, ex.GetType().Name + ": " + ex.Message);
+        GD.PushError($"[Periapsis.Godot] load failed ({where}): {ex}");
+        if (LoadFailed is { } handler)
+            handler(LoadError);
+        else if (ReturnToMenu is { } back)
+            back(LoadError);
+        else
+            GetTree().Quit(1);
+    }
+
+    /// <summary>Plan 1657: called once when the load throws, with the message for the player; the boot flow sets it.</summary>
+    public Action<string>? LoadFailed { get; set; }
+
+    /// <summary>Plan 1657: a harness-only fault (<c>PERIAPSIS_LOAD_FAULT=1</c>) thrown in the middle of a quickload's build, to check the fail-safe.</summary>
+    private void InjectLoadFault()
+    {
+        if (Request is { StartMessage: not null, Fallback: false } && System.Environment.GetEnvironmentVariable("PERIAPSIS_LOAD_FAULT") == "1"
+            && Request.StartMessage == HudText.QuickloadedMessage)
+            throw new InvalidOperationException("injected load fault (PERIAPSIS_LOAD_FAULT)");
+    }
 
     /// <summary>Plan 420: the longest the scene may take to be ready before the load is called done anyway (a site that never finishes must not keep the loading screen up for ever), seconds.</summary>
     public const double ReadyTimeoutSeconds = 45.0;
@@ -911,6 +952,7 @@ public partial class Boot : Node3D
         // Plan 363: the movable windows of this game keep their places in its folder.
         WindowLayoutStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
         yield return new LoadStep(0.66, Txt.Get("#PERI_boot_building_the_flight_screens"), 0.80);
+        InjectLoadFault();
         // The nullable analysis forgets what a field holds after a yield return of this iterator; _session and _bodies were assigned above and are not reset (Debug.Assert is only a statement to the analysis).
         System.Diagnostics.Debug.Assert(_session is not null && _bodies is not null);
         DemoFreePlaySession flightSession = _session;
@@ -1381,6 +1423,9 @@ public partial class Boot : Node3D
         // Plan 279: a new flight's camera starts behind the craft (a resume keeps the saved pose; -cam-heading pins its own).
         _flightBearingPending = resumeContent?.Camera is null && _camHeadingDegrees is null && !startInHub;
         yield return new LoadStep(0.90, startInHub ? Txt.Get("#PERI_boot_entering_the_space_centre") : Txt.Get("#PERI_boot_starting_the_flight"), 0.97);
+        // Plan 1657: the load before this one failed; the player is told why, in whichever scene this is.
+        if (Request?.LoadError is { } loadError)
+            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Warning, Txt.Get("#PERI_boot_load_failed_title"), loadError, toast: true);
         if (startInHub)
         {
             EnterHub();

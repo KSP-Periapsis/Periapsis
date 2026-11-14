@@ -279,10 +279,31 @@ public partial class BootFlow : Node
                 Callable.From(EnterPending).CallDeferred();
             },
             ReturnToMenu = _menuMode ? reason => Callable.From(() => BackToMenu(reason)).CallDeferred() : null,
+            LoadFailed = _menuMode ? reason => Callable.From(() => RecoverFromFailedLoad(request, reason)).CallDeferred() : null,
             MainMenuRequested = _menuMode ? () => Callable.From(() => BackToMenu(null)).CallDeferred() : null,
         };
         AddChild(_boot);
     }
+
+    /// <summary>
+    /// Plan 1657: a load threw after the scene before it was gone. A game's load goes on to the game's persistent save, which enters the space centre (plan 1511) with the
+    /// error posted there; a failure of that, or of a load with no game, goes to the start menu with the reason. Never a half-built scene.
+    /// </summary>
+    private void RecoverFromFailedLoad(BootRequest? failed, string reason)
+    {
+        LoadFailures++;
+        if (failed is { GameSlug: { } slug, Fallback: false }
+            && new GameFolder(failed.SavesRoot) is var folder && folder.TryGetGame(slug) is not null
+            && File.Exists(Path.Combine(folder.GameDirectoryPath(slug), GameFolder.PersistentName + ".sfs")))
+        {
+            StartFlight(new BootRequest(failed.InstallRoot, failed.SavesRoot, slug, GameFolder.PersistentName, null, null, null, RewindCareer: true, Fallback: true, LoadError: reason));
+            return;
+        }
+        BackToMenu(reason);
+    }
+
+    /// <summary>Plan 1657: how many loads failed and were recovered from in this run (the harness reads it).</summary>
+    public int LoadFailures { get; private set; }
 
     private void EnterPending()
     {
@@ -362,6 +383,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, RevertDropCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ModesCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, LoadListCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, QuickloadCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ModListCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, FundsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, MissionControlCheck.Scenario, StringComparison.OrdinalIgnoreCase)
@@ -471,6 +493,8 @@ public partial class BootFlow : Node
             return CareerUiCheck.Create(this, _args);
         if (string.Equals(harness, LoadListCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return LoadListCheck.Create(this, _args);
+        if (string.Equals(harness, QuickloadCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return QuickloadCheck.Create(this, _args);
         if (string.Equals(harness, ModListCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return ModListCheck.Create(this, _args);
         if (string.Equals(harness, ModesCheck.Scenario, StringComparison.OrdinalIgnoreCase))
