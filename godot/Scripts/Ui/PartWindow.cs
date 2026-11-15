@@ -157,6 +157,9 @@ public sealed partial class PartWindow : DraggablePanel
         }
     }
 
+    /// <summary>The drawn label of an info line by its key (plan 1697: the harness checks where a readout sits), or null.</summary>
+    public Label? InfoLabelOf(string key) => _infoLabels.TryGetValue(key, out var label) ? label : null;
+
     private readonly List<string> _infoOrder = new();
 
     /// <summary>The resource rows as drawn: the text and the bar's fraction.</summary>

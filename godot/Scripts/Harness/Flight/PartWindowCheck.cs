@@ -568,7 +568,7 @@ public sealed class PartWindowCheck
     private PartWindow? _modulesWindow;
 
     /// <summary>
-    /// Plan 1678: the module list (a mod's plugin module readouts and the modules this build leaves inert) is its own group, folded by default. No stock part has either, so the
+    /// Plan 1678, narrowed by plan 1697: the module NAME list (the modules this build leaves inert) is its own group, folded by default; a module's readouts are ordinary rows. No stock part has either, so the
     /// pod's model gets two fixture module rows and is shown in a window of the harness's own; the group must be there and folded, and a click on its header unfolds it.
     /// </summary>
     private void AddModulesSteps()
@@ -578,7 +578,8 @@ public sealed class PartWindowCheck
             _hud.Windows!.CloseAll();
             var model = PartWindowModel.Build(_session, _session.GetPartInfo(0, _podId)!.Value);
             model.Info.Add(new PartWindowInfoRow("Unsupported", Periapsis.Data.Localization.OwnText.Get("#PERI_l4_pw_inert", "FixtureModuleA, FixtureModuleB"), PartWindowModel.ModulesSection));
-            model.Info.Add(new PartWindowInfoRow("Fixture status", "Fixture status: idle", PartWindowModel.ModulesSection));
+            // Plan 1697: a module readout is an ordinary row (no section); only the name list is in the Modules group.
+            model.Info.Add(new PartWindowInfoRow("Fixture status", "Fixture status: idle"));
             _modulesWindow = new PartWindow(0, "fixture-1678");
             _hud.AddChild(_modulesWindow);
             _modulesWindow.SetModel(model);
@@ -591,6 +592,11 @@ public sealed class PartWindowCheck
             Check("modules: the module list has its own group", header is not null, string.Join(",", _modulesWindow?.SectionIds ?? Array.Empty<string>()));
             var body = header?.GetParent()?.GetNodeOrNull<Control>("Rows");
             Check("modules: the group is folded by default", body is { Visible: false }, header?.Text ?? "");
+            // Plan 1697: the module name list hides with the group, a module's readout does not.
+            var readout = _modulesWindow?.InfoLabelOf("Fixture status");
+            var names = _modulesWindow?.InfoLabelOf("Unsupported");
+            Check("modules: a module readout stays visible while the group is folded", readout is not null && readout.IsVisibleInTree(), readout?.Text ?? "none");
+            Check("modules: the name list is hidden while the group is folded", names is not null && !names.IsVisibleInTree(), names?.Text ?? "none");
             _saveShot(System.IO.Path.Combine(_outDir, "partwindow-modules-folded.png"));
             header?.EmitSignal(BaseButton.SignalName.Pressed);
             return 4;

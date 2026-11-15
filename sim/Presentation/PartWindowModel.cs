@@ -95,7 +95,11 @@ public sealed partial class PartWindowModel
     /// <summary>Plan 477: the section of the info rows that describe the people aboard (key is the person's name), and of the experiment, data and lab rows. The head folds each into a collapsible group.</summary>
     public const string CrewSection = "Crew", ScienceSection = "Science";
 
-    /// <summary>Plan 1678: the section of the module list (the modules this build leaves inert); the head draws it in its own group, folded by default.</summary>
+    /// <summary>
+    /// Plan 1678, narrowed by plan 1697: the section of the module NAME list only (the modules this build leaves inert, "Unsupported: A, B"). The head draws it
+    /// in its own group, folded by default. Every readout a module shows (a mod's fields, a solar panel's output, a scanner's state) is an ordinary info row
+    /// with no section, always visible, and its buttons and sliders are actions and sliders, never this section.
+    /// </summary>
     public const string ModulesSection = "Modules";
 
     /// <summary>How often an open window's values are refreshed, in Hz.</summary>
@@ -484,7 +488,7 @@ public sealed partial class PartWindowModel
         // Plan 1397: the readouts of every registered plugin module of the part (the actions come with GetAvailableActions below).
         foreach (var (_, fields, _) in session.GetModuleStatuses(vi, pid))
             foreach (var field in fields)
-                m.Info.Add(new PartWindowInfoRow(field.Label, field.Label + ": " + field.Value, ModulesSection)); // plan 1678: in the folded Modules group
+                m.Info.Add(new PartWindowInfoRow(field.Label, field.Label + ": " + field.Value)); // plan 1697: a readout stays visible (not in the Modules group)
 
         // Plan 432: a servo's joint, its target and what it draws.
         if (session.GetServoInfo(vi, pid) is { } servoInfo)

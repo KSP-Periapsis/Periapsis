@@ -332,6 +332,20 @@ public class ScanCoverageFlightTests
     }
 
     [Fact]
+    public void A_module_readout_stays_in_the_part_window_outside_the_modules_group_plan1697()
+    {
+        // Plan 1697: the Modules group holds the module name list only; the scanner's RADAR readout is an ordinary row, and the buttons are actions.
+        var s = Session(200_000.0, 90.0);
+        var vessel = DemoFreePlaySession.PrimaryVesselIndex;
+        var id = s.World.Vessels[vessel].AssemblyParts!.First(p => p.PartName == "demo_scanner").PartInstanceId;
+        var model = PartWindowModel.Build(s, s.GetPartInfo(vessel, id)!.Value);
+        var radar = Assert.Single(model.Info, r => r.Key == "RADAR");
+        Assert.Equal("", radar.Section);
+        Assert.StartsWith("RADAR: ", radar.Text, System.StringComparison.Ordinal);
+        Assert.DoesNotContain(model.Info, r => r.Section == PartWindowModel.ModulesSection);
+    }
+
+    [Fact]
     public void The_scanner_draws_its_config_charge_and_a_stopped_one_draws_none_and_scans_nothing()
     {
         var s = Session(200_000.0, 90.0);
