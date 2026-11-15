@@ -67,6 +67,12 @@ public sealed partial class EditorPartWindows : Control
     /// <summary>Plan 485: the "Build fairing" button was pressed for the entry.</summary>
     public event Action<string>? FairingBuildRequested;
 
+    /// <summary>Plan 1719: the "Expand fairing" / "Fold fairing" button was pressed for the entry (the editor spreads the shell, a view only).</summary>
+    public event Action<string>? FairingExpandRequested;
+
+    /// <summary>Plan 1719: whether the editor shows the entry's fairing spread open (the row's label follows it).</summary>
+    public Func<string, bool>? FairingExpanded { get; set; }
+
     /// <summary>The open windows, oldest first.</summary>
     public IReadOnlyList<PartWindow> Windows => _windows;
 
@@ -159,7 +165,8 @@ public sealed partial class EditorPartWindows : Control
     /// <summary>The model of a part's window: the shared editor rows, and (plan 751) the "Save as subassembly" row every window ends with.</summary>
     private PartWindowModel ModelFor(EditorAssemblyDraft draft, string entryId, PartDefinition part)
     {
-        var model = PartWindowModel.BuildEditor(draft, entryId, part, _title(part), _localization, CostLine?.Invoke(entryId), Servos?.Invoke(), Inventory?.Invoke());
+        var model = PartWindowModel.BuildEditor(draft, entryId, part, _title(part), _localization, CostLine?.Invoke(entryId), Servos?.Invoke(), Inventory?.Invoke(),
+            FairingExpanded?.Invoke(entryId) ?? false);
         model.Actions.Add(PartWindowModel.SaveSubassemblyRow);
         return model;
     }
@@ -242,6 +249,13 @@ public sealed partial class EditorPartWindows : Control
         if (actionId == PartWindowModel.EditorActionFairingBuild)
         {
             FairingBuildRequested?.Invoke(window.PartId);
+            return;
+        }
+        // Plan 1719: the expanded view is the editor's; the row's label follows it on the next refresh.
+        if (actionId == PartWindowModel.EditorActionFairingExpand)
+        {
+            FairingExpandRequested?.Invoke(window.PartId);
+            RefreshNow();
             return;
         }
         // Plan 432: the preview and the sweep are views, handled by the editor; every other servo row changes the draft.

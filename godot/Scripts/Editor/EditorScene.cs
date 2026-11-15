@@ -26,6 +26,21 @@ public sealed partial class EditorScene : Node3D
     public const float ParkedTransparency = 0.35f;
     public const float GhostTransparency = 0.35f;
 
+    /// <summary>Plan 1719: how see-through a fairing or cargo bay is while the pointer is over it, so the parts inside show (0 is solid).</summary>
+    public const float SeeThroughTransparency = 0.8f;
+
+    /// <summary>Plan 1719: the placed part under the pointer that is drawn see-through (-1: none). Set by <see cref="SetSeeThrough"/>.</summary>
+    private int _seeThrough = -1;
+
+    /// <summary>Plan 1719: each placed part's transparency at rest (a parked part is see-through, the rest solid), by draft index.</summary>
+    private readonly List<float> _restTransparency = new();
+
+    /// <summary>Plan 1719: the entry ids of the placed parts by draft index (set by <see cref="Rebuild"/>).</summary>
+    private readonly List<string> _entryIds = new();
+
+    /// <summary>Plan 1719: the fairings the editor shows spread open (an editor view, not saved in the craft file).</summary>
+    private readonly HashSet<string> _expanded = new(StringComparer.Ordinal);
+
     private const float MarkerRadius = 0.07f;
     private const float CentreMarkerRadius = 0.2f;
     private const float FloorSize = 120f;
@@ -544,7 +559,58 @@ void fragment() {
         if (HolderAt(index) is not { } holder)
             return;
         _models.SetFairing(holder, partName, shell, variantName);
+        // Plan 1719: a new shell keeps the editor's view of it (spread open, see-through while hovered).
+        if (index < _entryIds.Count && _expanded.Contains(_entryIds[index]))
+            FairingShellNodes.Of(holder)?.Expand(true);
+        if (index == _seeThrough)
+            FadeGeometry(holder, SeeThroughTransparency);
         RayEpoch++;
+    }
+
+    /// <summary>Plan 1719: the placed part (draft index) the pointer is over and that is drawn see-through, or -1.</summary>
+    public int SeeThroughIndex => _seeThrough;
+
+    /// <summary>
+    /// Plan 1719: draws the placed fairing or cargo bay at <paramref name="index"/> see-through (its shell and walls fade, the parts inside show), and puts the one
+    /// drawn so before back to its rest. -1 puts the last one back. Only the transparency of the part's own geometry changes; no ray result does.
+    /// </summary>
+    public void SetSeeThrough(int index)
+    {
+        if (index == _seeThrough)
+            return;
+        if (_seeThrough >= 0 && _seeThrough < _holders.Count)
+            FadeGeometry(_holders[_seeThrough], _seeThrough < _restTransparency.Count ? _restTransparency[_seeThrough] : 0f);
+        _seeThrough = -1;
+        if (index >= 0 && index < _holders.Count)
+        {
+            _seeThrough = index;
+            FadeGeometry(_holders[index], SeeThroughTransparency);
+        }
+    }
+
+    /// <summary>Plan 1719: whether the editor shows the fairing of an entry spread open.</summary>
+    public bool IsFairingExpanded(string entryId) => _expanded.Contains(entryId);
+
+    /// <summary>
+    /// Plan 1719: spreads the fairing of an entry open (or folds it again) in the editor. Only the view changes: the draft, the shell and the launch are not touched.
+    /// </summary>
+    public void SetFairingExpanded(string entryId, bool expanded)
+    {
+        if (expanded ? !_expanded.Add(entryId) : !_expanded.Remove(entryId))
+            return;
+        var index = _entryIds.IndexOf(entryId);
+        if (index >= 0 && HolderAt(index) is { } holder)
+            FairingShellNodes.Of(holder)?.Expand(expanded);
+        RayEpoch++;
+    }
+
+    /// <summary>Plan 1719: sets the transparency of every geometry under a placed part (the blue overlay of a parked part is left as it is).</summary>
+    private static void FadeGeometry(Node node, float transparency)
+    {
+        if (node is GeometryInstance3D geometry)
+            geometry.Transparency = transparency;
+        foreach (var child in node.GetChildren())
+            FadeGeometry(child, transparency);
     }
 
     /// <summary>Plan 485: the translucent next-section shape of the fairing build mode on the placed part at an index (null: none).</summary>
@@ -589,6 +655,9 @@ void fragment() {
         _linked.Clear();
         _clamps.Clear();
         _servoNodes.Clear();
+        _restTransparency.Clear();
+        _entryIds.Clear();
+        _seeThrough = -1; // plan 1719: the holders are new; the hover applies its see-through again
         PreviewActive = false;
         _highlighted.Clear();
         _selected.Clear();
@@ -613,8 +682,14 @@ void fragment() {
             CaptureServo(holder, entry.PartName);
             if (linked is not null && !EditorLinkedMesh.TargetPresent(draft, entry))
                 holder.Visible = false;
-            if (!draft.IsConnectedToRoot(entry.EntryId))
+            var parked = !draft.IsConnectedToRoot(entry.EntryId);
+            if (parked)
                 SetTransparency(holder, ParkedTransparency);
+            // Plan 1719: a fairing the editor shows spread open keeps its panels apart in its new holder.
+            if (launch.Fairing is not null && _expanded.Contains(entry.EntryId))
+                FairingShellNodes.Of(holder)?.Expand(true);
+            _restTransparency.Add(parked ? ParkedTransparency : 0f);
+            _entryIds.Add(entry.EntryId);
             _placed.AddChild(holder);
             _holders.Add(holder);
         }

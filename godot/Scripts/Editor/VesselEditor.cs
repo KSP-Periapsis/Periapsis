@@ -669,6 +669,9 @@ public sealed partial class VesselEditor : Node
             _partWindows.CloseAll();
             _placement.BeginFairingBuild(id);
         };
+        // Plan 1719: the fairing's "Expand" row spreads the shell open in the editor (a view; the draft is not changed).
+        _partWindows.FairingExpandRequested += id => _scene.SetFairingExpanded(id, !_scene.IsFairingExpanded(id));
+        _partWindows.FairingExpanded = id => _scene.IsFairingExpanded(id);
         _partWindows.SubassemblyRequested += id => RequestSaveSubassembly(id); // plan 751: the "Save as subassembly" row
         _partWindows.PreviewRequested += ShowServoPreview;
         _partWindows.SweepRequested += StartSweep;
@@ -1730,6 +1733,37 @@ public sealed partial class VesselEditor : Node
         _scene.SetHoverOutline(IndicesOf(ids), root ? EditorScene.HoverRootColour : EditorScene.HoverPartColour);
     }
 
+    private Vector2 _seeThroughCursorSeen = new(float.NaN, float.NaN);
+    private int _seeThroughVersionSeen = -1;
+    private int _seeThroughTick;
+
+    /// <summary>
+    /// Plan 1719: a fairing or cargo bay under the pointer is drawn see-through, so the parts inside it show and the picks go through to them. The pointer over a fairing
+    /// with nothing inside it still shows the shell see-through (the owner's original). It is looked for about 20 times a second and only when the cursor or the drawn craft
+    /// changed; with nothing under the pointer (or a window, a panel, a build) the one applied part goes back to its rest and nothing else is done.
+    /// </summary>
+    private void RefreshSeeThrough()
+    {
+        var wants = !_gizmo.Dragging && _picker is null && _confirm is null && _flagPicker is null && _placement.KeysEnabled
+            && !_placement.FairingBuilding && GetViewport().GuiGetHoveredControl() is null;
+        if (!wants)
+        {
+            if (_scene.SeeThroughIndex >= 0)
+                _scene.SetSeeThrough(-1);
+            _seeThroughCursorSeen = new Vector2(float.NaN, float.NaN);
+            return;
+        }
+        var cursor = _placement.Cursor;
+        if (cursor == _seeThroughCursorSeen && _scene.Version == _seeThroughVersionSeen)
+            return;
+        if (++_seeThroughTick % 3 != 0)
+            return;
+        _seeThroughCursorSeen = cursor;
+        _seeThroughVersionSeen = _scene.Version;
+        var index = _placement.RawTopIndexUnderCursor();
+        _scene.SetSeeThrough(index >= 0 && _placement.SeeThroughEligible(index) ? index : -1);
+    }
+
     private void ClearHoverOutline()
     {
         _hoverCursorSeen = new Vector2(float.NaN, float.NaN);
@@ -1894,6 +1928,8 @@ public sealed partial class VesselEditor : Node
             else
                 RefreshHoverOutline();
         }
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.see-through"))
+            RefreshSeeThrough();
         TickPartInfo(delta);
         TickServoPreview(delta); // plan 432: a sweep plays, a preview ends when the craft changes
         using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.history-poll"))

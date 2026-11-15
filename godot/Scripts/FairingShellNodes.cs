@@ -38,6 +38,15 @@ public sealed class FairingShellNodes
     private readonly List<Panel> _panels = new();
     private double _released = -1.0;
 
+    /// <summary>The editor's expanded view (plan 1719): how far each panel swings open about its bottom edge, radians [H]. A view only; the launch is not changed.</summary>
+    public const double ExpandAngle = 0.9;
+
+    /// <summary>The instance of each shell root, so a holder's shell can be found again (to spread it open).</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Node3D, FairingShellNodes> ByRoot = new();
+
+    /// <summary>Height of the panels' bottom edge above each panel's own origin (mid height), in model metres.</summary>
+    private double _hingeOffset;
+
     private sealed class Panel
     {
         public Node3D Node = null!;
@@ -47,6 +56,32 @@ public sealed class FairingShellNodes
     }
 
     private FairingShellNodes(Node3D root) => _root = root;
+
+    /// <summary>The shell instance under a part holder, or null when the holder has no shell.</summary>
+    public static FairingShellNodes? Of(Node3D holder) =>
+        holder.GetNodeOrNull<Node3D>(RootNodeName) is { } root && ByRoot.TryGetValue(root, out var shell) ? shell : null;
+
+    /// <summary>
+    /// The editor's expanded view (plan 1719): each panel swings outward about its bottom edge, so the base ring stays where it is. False puts every panel back on the shell.
+    /// A released shell is flying and is not posed here.
+    /// </summary>
+    public void Expand(bool expanded)
+    {
+        if (_released >= 0.0 || _panels.Count == 0)
+            return;
+        var hinge = GodotFrames.ModelPoint(new Vector3(0f, (float)_hingeOffset, 0f));
+        foreach (var panel in _panels)
+        {
+            if (!expanded)
+            {
+                panel.Node.Transform = new Transform3D(Basis.Identity, panel.Rest);
+                continue;
+            }
+            // A positive turn about the tangent carries a panel's top inward, so the spread is negative. The hinge point stays where it is.
+            var turn = new Basis(panel.Tangent, (float)-ExpandAngle);
+            panel.Node.Transform = new Transform3D(turn, panel.Rest + hinge - turn * hinge);
+        }
+    }
 
     /// <summary>The shell's root node (under the part holder).</summary>
     public Node3D Root => _root;
@@ -89,6 +124,7 @@ public sealed class FairingShellNodes
             return null;
         var root = new Node3D { Name = RootNodeName };
         var result = new FairingShellNodes(root);
+        ByRoot.AddOrUpdate(root, result);
         holder.AddChild(root);
         if (deployed)
             return result;
@@ -97,6 +133,7 @@ public sealed class FairingShellNodes
         var top = shell.Profile[shell.Profile.Count - 1].Height;
         var bottom = shell.Profile[0].Height;
         var middle = (top + bottom) * 0.5;
+        result._hingeOffset = bottom - middle;
         var sweep = 2.0 * Math.PI / shell.ArcCount;
         for (var p = 0; p < shell.ArcCount; p++)
         {

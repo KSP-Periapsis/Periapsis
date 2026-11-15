@@ -46,6 +46,9 @@ public sealed partial class PartWindowModel
     /// <summary>Plan 1250: the "Remove fairing" row of a fairing base's window: deletes the built sections.</summary>
     public const string EditorActionFairingRemove = "editor.fairingRemove";
 
+    /// <summary>Plan 1719: the "Expand fairing" / "Fold fairing" row of a fairing with a shell: the head spreads the shell open in the editor (a view; the draft is not changed).</summary>
+    public const string EditorActionFairingExpand = "editor.fairingExpand";
+
     /// <summary>Plan 751: the "Save as subassembly" row: the head opens its save window for the part (the draft is not changed). Every placed part's window has it; <see cref="BuildEditor"/> does not add it (a part with no setting has no rows), the head's window host does, with <see cref="SaveSubassemblyRow"/>.</summary>
     public const string EditorActionSaveSubassembly = "editor.subassembly.save";
 
@@ -171,7 +174,7 @@ public sealed partial class PartWindowModel
     /// set the settings apply to.
     /// </summary>
     public static PartWindowModel BuildEditor(EditorAssemblyDraft draft, string entryId, PartDefinition part, string title, LocalizationDictionary? localization = null, string? costLine = null,
-        Periapsis.Sim.Robotics.ServoCatalogue? servos = null, EditorInventoryContext? inventory = null)
+        Periapsis.Sim.Robotics.ServoCatalogue? servos = null, EditorInventoryContext? inventory = null, bool fairingExpanded = false)
     {
         var settings = SettingsOf(draft, entryId);
         part = EditorB9Rules.BoundPart(draft, entryId, part); // plan 678: the part as its saved subtypes leave it (resources, mass)
@@ -283,7 +286,11 @@ public sealed partial class PartWindowModel
             m.Actions.Add(new PartWindowActionRow(EditorActionFairingBuild, Txt.Get("#PERI_l4_pe_fair_build"), true, null));
             // Plan 1250: takes the built sections away and leaves the base bare (a draft change, so undo puts them back).
             if (settings.Fairing is not null)
+            {
                 m.Actions.Add(new PartWindowActionRow(EditorActionFairingRemove, Txt.Get("#PERI_l4_pe_fair_remove"), true, null));
+                // Plan 1719: the editor's view of the shell spread open (or folded again); the draft is not changed.
+                m.Actions.Add(new PartWindowActionRow(EditorActionFairingExpand, Txt.Get(fairingExpanded ? "#PERI_l4_pe_fair_fold" : "#PERI_l4_pe_fair_expand"), true, null));
+            }
         }
 
         var others = draft.GetGroupMembers(entryId).Count - 1;

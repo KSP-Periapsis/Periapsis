@@ -71,7 +71,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     private PartCatalogue _catalogue = null!;
 
     /// <summary>Builds the check; null (with the reason printed) when an argument it needs is missing or the install is not valid.</summary>
-    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false, bool gizmo = false, bool plane = false, bool nodes = false, bool catalogue = false, bool light = false, bool symmetry = false, bool links = false, bool flags = false, bool fixes = false, bool actionGroups = false, bool variants = false, bool stack = false, bool tools = false, bool tech = false, bool perf = false, bool robotics = false, bool inventory = false, bool fairing = false, bool attach = false, bool ambient = false, bool camera = false, bool partMods = false, bool missingParts = false, bool subassembly = false, bool toolbar = false, bool looseParts = false)
+    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false, bool gizmo = false, bool plane = false, bool nodes = false, bool catalogue = false, bool light = false, bool symmetry = false, bool links = false, bool flags = false, bool fixes = false, bool actionGroups = false, bool variants = false, bool stack = false, bool tools = false, bool tech = false, bool perf = false, bool robotics = false, bool inventory = false, bool fairing = false, bool attach = false, bool ambient = false, bool camera = false, bool partMods = false, bool missingParts = false, bool subassembly = false, bool toolbar = false, bool looseParts = false, bool seeThrough = false)
     {
         var install = FlowCheckInput.Arg(args, "-install");
         var settings = FlowCheckInput.Arg(args, "-content-settings");
@@ -121,6 +121,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _inventoryMode = inventory,
             _stackMode = stack,
             _fairingMode = fairing,
+            _seeThroughMode = seeThrough,
             _attachMode = attach,
             _ambientMode = ambient,
             _cameraMode = camera,
@@ -266,6 +267,12 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         if (_inventoryMode)
         {
             AddInventoryScript();
+            return;
+        }
+
+        if (_seeThroughMode)
+        {
+            AddSeeThroughScript();
             return;
         }
 
@@ -1058,7 +1065,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         _report["totalSeconds"] = Math.Round(_seconds, 1);
         _report["failures"] = _failures.ToArray();
         _report["passed"] = _failures.Count == 0;
-        var name = _looseMode ? LooseScenario : _toolbarMode ? ToolbarScenario :_subassemblyMode ? SubassemblyScenario : _missingPartsMode ? MissingPartsScenario : _partModsMode ? PartModsScenario : _cameraMode ? CameraScenario : _ambientMode ? AmbientScenario : _fairingMode ? FairingScenario : _perfMode ? PerfScenario : _techMode ? TechScenario : _toolsMode ? ToolsScenario : _stackMode ? StackScenario : _inventoryMode ? InventoryScenario : _roboticsMode ? RoboticsScenario : _variantsMode ? VariantsScenario : _actionGroupsMode ? ActionGroupsScenario : _fixesMode ? FixesScenario : _flagsMode ? FlagsScenario : _linksMode ? LinksScenario : _symmetryMode ? SymmetryScenario : _lightMode ? LightScenario : _catalogueMode ? CatalogueScenario : _nodesMode ? NodesScenario : _gizmoMode ? GizmoScenario : _stagingMode ? StagingScenario : Scenario;
+        var name = _looseMode ? LooseScenario : _toolbarMode ? ToolbarScenario :_subassemblyMode ? SubassemblyScenario : _missingPartsMode ? MissingPartsScenario : _partModsMode ? PartModsScenario : _cameraMode ? CameraScenario : _ambientMode ? AmbientScenario : _seeThroughMode ? SeeThroughScenario : _fairingMode ? FairingScenario : _perfMode ? PerfScenario : _techMode ? TechScenario : _toolsMode ? ToolsScenario : _stackMode ? StackScenario : _inventoryMode ? InventoryScenario : _roboticsMode ? RoboticsScenario : _variantsMode ? VariantsScenario : _actionGroupsMode ? ActionGroupsScenario : _fixesMode ? FixesScenario : _flagsMode ? FlagsScenario : _linksMode ? LinksScenario : _symmetryMode ? SymmetryScenario : _lightMode ? LightScenario : _catalogueMode ? CatalogueScenario : _nodesMode ? NodesScenario : _gizmoMode ? GizmoScenario : _stagingMode ? StagingScenario : Scenario;
         try
         {
             File.WriteAllText(Path.Combine(_outDir, $"harness-{name}.json"), HarnessJson.Serialize(_report, new JsonSerializerOptions { WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals }));

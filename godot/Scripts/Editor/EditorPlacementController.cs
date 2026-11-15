@@ -685,12 +685,59 @@ public sealed partial class EditorPlacementController : Node
     /// <param name="includeParked">Plan 353: true for picking (a click, a right click): a part not connected to the root (parked, drawn see-through) can be grabbed and dragged again, though it is never a snap target (false: the mount's search).</param>
     private (int Index, Vec3 Point, Vec3 Normal)? SurfaceHitUnderCursor(bool skipLines = false, bool includeParked = false)
     {
+        // Plan 336: a fuel line or strut in hand starts on a real part, never on another line lying across it.
+        Func<int, bool> take = includeParked ? (_ => true) : IsConnectedIndex;
+        var hit = CastSurface(skipLines, take);
+        // Plan 1719 (pick-through): a fairing or cargo bay the ray meets first is see-through, so a part inside it that the ray also meets, inside the part's box, is the hit.
+        // A part behind it that is outside the box, or nothing behind it, leaves the fairing as the hit.
+        if (hit is { } first && SeeThroughEligible(first.Index))
+        {
+            var behind = CastSurface(skipLines, i => i != first.Index && take(i));
+            if (behind is { } inside && PointInsidePart(first.Index, inside.Point))
+                return inside;
+        }
+        return hit;
+    }
+
+    /// <summary>
+    /// Plan 1719: the part the ray under the cursor meets first, before any see-through rule (the hover asks which fairing or bay the pointer is over), or -1.
+    /// </summary>
+    public int RawTopIndexUnderCursor() => CastSurface(false, _ => true) is { } top ? top.Index : -1;
+
+    /// <summary>
+    /// Plan 1719: whether a placed part is drawn see-through while the pointer is over it and the parts inside it can be picked: a fairing with a shell built, or a cargo bay.
+    /// A bare base ring holds nothing, so it is not.
+    /// </summary>
+    public bool SeeThroughEligible(int index)
+    {
+        var entries = _draft().Entries;
+        if (index < 0 || index >= entries.Count || _models.Definition(entries[index].PartName) is not { } definition)
+            return false;
+        if (Periapsis.Data.Craft.FairingBuild.IsFairingBase(definition))
+            return entries[index].LaunchSettings?.Fairing is not null;
+        return EditorPlacement.IsCargoBay(definition);
+    }
+
+    /// <summary>Plan 1719: whether a point (assembly frame) lies inside a placed part's box, with a few centimetres of slack for the shell's skin.</summary>
+    private bool PointInsidePart(int index, Vec3 point)
+    {
+        const double slack = 0.02;
+        var entries = _draft().Entries;
+        if (index < 0 || index >= entries.Count || _scene.HolderAt(index) is not { } holder || EditorPartModels.MeshBoundsLocal(holder) is not { } box)
+            return false;
+        var local = entries[index].AssemblyPose.Inverse.TransformPoint(point);
+        return System.Math.Abs(local.X - box.Centre.X) <= box.Size.X / 2.0 + slack
+            && System.Math.Abs(local.Y - box.Centre.Y) <= box.Size.Y / 2.0 + slack
+            && System.Math.Abs(local.Z - box.Centre.Z) <= box.Size.Z / 2.0 + slack;
+    }
+
+    /// <summary>The first hit of the ray under the cursor over the meshes <paramref name="take"/> admits (the drawn meshes, then the collision boxes of decouplers and clamps).</summary>
+    private (int Index, Vec3 Point, Vec3 Normal)? CastSurface(bool skipLines, Func<int, bool> take)
+    {
         var camera = _scene.Camera;
         var frames = _scene.Frames;
         var origin = camera.ProjectRayOrigin(_cursor);
         var direction = camera.ProjectRayNormal(_cursor);
-        // Plan 336: a fuel line or strut in hand starts on a real part, never on another line lying across it.
-        Func<int, bool> take = includeParked ? (_ => true) : IsConnectedIndex;
         var meshes = (skipLines ? OtherPartMeshes(take) : _scene.PlacedMeshes(take));
         var drawn = _rays.TryCast(meshes, origin, direction, out var hit, out var mesh, out var normal) && mesh is not null;
         var index = drawn ? _scene.PartIndexOf(mesh!) : -1;
