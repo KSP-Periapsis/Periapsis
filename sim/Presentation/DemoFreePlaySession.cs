@@ -3100,7 +3100,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } solarInstallRoot)
                 solarPanelsByPartName = Data.Parts.PanelTransformFan.WithFans(solarPanelsByPartName, catalogue.Parts, solarInstallRoot);
             if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } surfaceInstallRoot)
-                solarPanelsByPartName = Data.Parts.SunCatcherSurface.WithSurfaces(solarPanelsByPartName, catalogue.Parts, surfaceInstallRoot);
+                solarPanelsByPartName = Data.Parts.SunCatcherSurface.WithSurfaces(solarPanelsByPartName, catalogue.Parts, surfaceInstallRoot, DeployedSurfacePose.Of);
             batteriesByPartName = Data.Parts.BatteryData.BuildByPartName(catalogue.Parts);
             ecConsumersByPartName = Data.Parts.EcConsumerData.BuildByPartName(catalogue.Parts);
             generatorsByPartName = Data.Parts.GeneratorData.BuildByPartName(catalogue.Parts);
@@ -10225,10 +10225,39 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     private SolarPanelShade.ShadeResult UpdatePanelShade(Periapsis.Sim.World.WorldVessel entry, Vec3 sunDir, double deltaTime)
     {
         using var scope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ec.panel-shade");
+        _lastSunBodyFrame = sunDir;
         return entry.AssemblyParts is { } parts && _ecSnapshot is { } snapshot
             ? _panelShade.Update(parts, snapshot.VariableGenerators, sunDir, deltaTime, _partExtentsByPartName, _launchClampPartNames, _partHullPoints, TrackedAngleOf)
             : SolarPanelShade.Clear;
     }
+
+    /// <summary>Plan 1703: the sun direction (body frame, to the sun) the panel shade was last cast with.</summary>
+    private Vec3 _lastSunBodyFrame = Vec3.UnitZ;
+
+    /// <summary>
+    /// Plan 1703: the rays of the primary vessel's panels toward the sun, as the shade casts them at the last electrical step (the harness overlay draws them; no game
+    /// system reads them). Empty when the craft has no panel or no electrical snapshot yet.
+    /// </summary>
+    public IReadOnlyList<SolarPanelShade.PanelRayFan> PanelShadeRays(double length)
+    {
+        var entry = World.Vessels[PrimaryVesselIndex];
+        if (entry.AssemblyParts is not { } parts || _ecSnapshot is not { } snapshot || snapshot.VariableGenerators.Count == 0)
+            return Array.Empty<SolarPanelShade.PanelRayFan>();
+        var shapes = SolarPanelShade.BuildShapes(parts, _partExtentsByPartName, _launchClampPartNames, _partHullPoints);
+        return SolarPanelShade.DebugRays(parts, snapshot.VariableGenerators, _lastSunBodyFrame, shapes, TrackedAngleOf, length);
+    }
+
+    /// <summary>Plan 1703: the sun direction in the primary vessel's body frame at the last electrical step (to the sun).</summary>
+    public Vec3 SunDirectionBodyFrame => _lastSunBodyFrame;
+
+    /// <summary>
+    /// Plan 1703: the primary vessel's centre of mass in the body frame. The head poses the parts rebased to it (<see cref="SimPresentationAdapter"/>), so a body-frame point
+    /// of the shade is drawn at its value minus this.
+    /// </summary>
+    public Vec3 PrimaryCentreOfMassBodyFrame =>
+        World.Vessels[PrimaryVesselIndex].AssemblyParts is { } parts && parts.Count > 0
+            ? CraftAssembly.AssemblyToBodyPosition(CraftAssembly.ComputeCom(parts))
+            : Vec3.Zero;
 
     /// <summary>Plan 1695: the tracked angle of a primary-vessel panel, which turns its sun-catching surface about its pivot (0 before the panel tracking exists).</summary>
     private double TrackedAngleOf(string partInstanceId) => _panelTracking?.Get(partInstanceId) is { } t ? t.CurrentAngleRadians : 0.0;

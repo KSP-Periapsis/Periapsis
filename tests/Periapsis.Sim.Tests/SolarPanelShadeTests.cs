@@ -209,6 +209,31 @@ public class SolarPanelShadeTests
         Assert.Contains("facing away", PartWindowModel.SunText(new SolarPanelExposure(0.0, false, null, true, 0.0, "Mk1 Pod")), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Plan 1703: one panel, the sun from twelve directions round it. A part on the far side of the panel from the sun never shades it; a part between the panel and the sun
+    /// always does. The directions are in the assembly frame, mostly +Y and tilted round the panel; each part stands 2 m out along the sun from the panel.
+    /// </summary>
+    [Fact]
+    public void Plan1703_a_part_behind_a_panel_never_shades_it_and_one_between_it_and_the_sun_always_does_from_every_direction()
+    {
+        for (var i = 0; i < 12; i++)
+        {
+            var angle = i * System.Math.PI / 6;
+            var away = new Vec3(System.Math.Cos(angle), System.Math.Sin(angle), 0.0);
+            var sunAssembly = new Vec3(0.2 * away.X, 1.0, 0.2 * away.Y).Normalized;
+            var sun = Body(sunAssembly.X, sunAssembly.Y, sunAssembly.Z);
+
+            var behind = new List<CraftAssemblyPart> { Part("panel", "solarPanel", Vec3.Zero), Part("tankA", "tank", -sunAssembly * 2.0) };
+            var snapshotBehind = Snapshot(behind, tracking: false, Inventory());
+            Assert.Empty(Shade(behind, snapshotBehind.VariableGenerators, sun));
+
+            var between = new List<CraftAssemblyPart> { Part("panel", "solarPanel", Vec3.Zero), Part("tankA", "tank", sunAssembly * 2.0) };
+            var snapshotBetween = Snapshot(between, tracking: false, Inventory());
+            var shade = SolarPanelShade.Compute(between, snapshotBetween.VariableGenerators, sun, Extents);
+            Assert.Equal("tankA", shade.Blocked["panel"]);
+        }
+    }
+
     // Plan 1695: the owner's 1x6 on an FL-100, the sun 10 degrees off the nose. The panel's part (bracket and stowed base) sits beside the tank; its sun-catching
     // surface is out on the arm, 1.55 m from the part's origin, and its nine samples are the centres of a 3 by 3 grid over that surface (index 4 the centre).
     private static readonly IReadOnlyDictionary<string, DragCube> ArmExtents = new Dictionary<string, DragCube>(StringComparer.Ordinal)

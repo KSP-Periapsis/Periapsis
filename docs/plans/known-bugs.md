@@ -33,7 +33,8 @@ No data file names a clip for crew and EVA (jetpack, footsteps; observation Q-29
 
 Owner, 2026-11-07: stop a burn with the map open, close the map a good while later (native resolution, no FSR, in orbit), and a flame is drawn for about half a second. Measured, `-harness map-plume` (pad, and `-site orbit` with a rails warp behind the map): the stock plume tubes, the heat glow and the stock smoke are right on the first frame after the close, on rails or in physics. A mod engine's own particle emitters (`ModelEmitterNodes`) did show it; that is the one cause found. If the flame is still seen on a craft with only stock engines, the cause is not in the nodes the harness reads (a picture-level effect, or the upscaler change at `DisplayApplier.SetTemporalSuspended` with FSR 2.2 on); needs the owner's craft and settings.
 
-### Unrun observation queue blocks several items above — [verified as a dependency]
+### A deployed solar panel's own shape is its stored (folded) pose, in the shade of other parts - [verified by the install, not reproduced in a craft]
+Plan 1703 moved the sun-catching surface to the deployed pose (`DeployedSurfacePose`). The part's shape (`PartHullPoints`, the box fallback) is still the model file's stored pose, so a deployed panel blocks other parts' rays where the folded panel is, and the panel is not blocked by a part that stands where its deployed face is. Needs the deployed pose in `Shapes` for panels (the same clip at its end, plus the tracked turn).
 
 `docs/observations/QUEUE.md` is entirely unrun — `docs/00-project-plan.md` §8 carries it as a live
 risk row (*"Behavioural observations not yet **run** … blocks attachRules / flowMode / stock aero

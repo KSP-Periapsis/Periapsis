@@ -409,6 +409,59 @@ public static class SolarPanelShade
         return n;
     }
 
+    /// <summary>
+    /// Plan 1703: one panel's rays as the shade casts them, for the head to draw (the harness overlay; nothing in the game reads it). <see cref="Origins"/> and <see cref="Ends"/> are
+    /// body-frame points; <see cref="HitPartIds"/> names the nearest part a ray meets (null: it reaches the sun, its end is <c>length</c> out).
+    /// </summary>
+    public readonly record struct PanelRayFan(string PartInstanceId, Vec3[] Origins, Vec3[] Ends, string?[] HitPartIds);
+
+    /// <summary>
+    /// Plan 1703: every panel's rays toward the sun, cast the way <see cref="Compute(IReadOnlyList{CraftAssemblyPart}, IReadOnlyList{EcVariableGenerator}, Vec3, Shapes, Func{string, double}?)"/>
+    /// casts them (the same origins, the same slab test), each ray kept to its nearest hit. For the debug overlay only.
+    /// </summary>
+    public static PanelRayFan[] DebugRays(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyList<EcVariableGenerator> generators, Vec3 sun, Shapes shapes,
+        Func<string, double>? trackingAngleOf, double length)
+    {
+        var index = new Dictionary<string, int>(parts.Count, StringComparer.Ordinal);
+        for (var i = 0; i < parts.Count; i++)
+            if (parts[i].PartInstanceId is { } id)
+                index[id] = i;
+        var fans = new List<PanelRayFan>(generators.Count);
+        Span<Vec3> origins = stackalloc Vec3[SamplesPerPanel];
+        for (var g = 0; g < generators.Count; g++)
+        {
+            var id = generators[g].PartInstanceId;
+            if (!index.TryGetValue(id, out var own))
+                continue;
+            var count = SurfaceOrigins(parts, own, generators[g], trackingAngleOf, origins, out _)
+                ? SamplesPerPanel
+                : SampleOrigins(shapes, own, sun, origins, out _);
+            var starts = new Vec3[count];
+            var ends = new Vec3[count];
+            var hits = new string?[count];
+            for (var s = 0; s < count; s++)
+            {
+                starts[s] = origins[s];
+                var nearest = double.MaxValue;
+                var nearestIndex = -1;
+                for (var j = 0; j < parts.Count; j++)
+                {
+                    if (j == own || !shapes.Valid(j))
+                        continue;
+                    if (RayHit(origins[s], sun, shapes, j) is { } t && t < nearest)
+                    {
+                        nearest = t;
+                        nearestIndex = j;
+                    }
+                }
+                ends[s] = origins[s] + sun * (nearestIndex >= 0 ? nearest : length);
+                hits[s] = nearestIndex >= 0 ? parts[nearestIndex].PartInstanceId : null;
+            }
+            fans.Add(new PanelRayFan(id, starts, ends, hits));
+        }
+        return fans.ToArray();
+    }
+
     /// <summary>Distance along the ray at which it enters part <paramref name="j"/>'s shape, or null when it misses it or starts inside it.</summary>
     public static double? RayHit(Vec3 origin, Vec3 dir, Shapes shapes, int j)
     {

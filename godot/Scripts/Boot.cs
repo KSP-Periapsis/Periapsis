@@ -68,6 +68,7 @@ public partial class Boot : Node3D
     private QuickSaveCheck? _quickCheck;
     private TickSmoothCheck? _tickSmooth;
     private PhysicsRateCheck? _rateCheck;
+    private ShadeRayCheck? _shadeRayCheck; // plan 1703: the solar-shade scenario (the panels' rays drawn and measured)
     private string _installRoot = "";
     private string _savesRoot = "";
     private ModSet? _loadedModsForSaves;
@@ -577,7 +578,7 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario && harnessScenario != Harness.NavballScenario
             && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
             && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.HudLayoutScenario && harnessScenario != Harness.AscentScenario
-            && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario
+            && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario && !ShadeRayCheck.IsScenario(harnessScenario)
             && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !AeroStressCheck.IsScenario(harnessScenario) && !WreckCheck.IsScenario(harnessScenario) && !CrashCheck.IsScenario(harnessScenario) &&!RoverTerrainCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !ScienceCheck.IsScenario(harnessScenario) && !KalCheck.IsScenario(harnessScenario) &&!VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !FuelFlowCheck.IsScenario(harnessScenario) && !CheatsCheck.IsScenario(harnessScenario) && !TransferCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !MapPlumeCheck.IsScenario(harnessScenario) && Periapsis.Sim.Presentation.Mods.ModHeads.FindScenario(harnessScenario) is null &&!Iva.IvaCheck.IsScenario(harnessScenario) && !SoundCheck.IsScenario(harnessScenario) && !PrecisionCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
         {
             GD.PushError($"-harness must be selftest, grasscolour, quicksave, tick-smooth, pad-idle, launch, asymmetric, terrain, bodylook, surface-objects, site, contacts, gimbal, wheels, deploy, chute, linked, variants, heat, navball, staging, warp, resources, kal, partwindow,messages, hud-layout, ascent, map, manoeuvre, plumes, smoke, rcs, mirror-parity, turns, wreck, crash, eva, docking, vessels, report, forces, surfaces, gimbal-sense, fuel-flow, glow, map-plume, sound, precision, asymmetric-physics, shadows, grass, gearlights, facility-animation, iva or atmosphere, got '{harness}'.");
@@ -1200,6 +1201,8 @@ public partial class Boot : Node3D
             _animCheck = new AnimationCheck(harnessScenario, _vessel, _session, () => _radialUp, SaveShot, outDir, _hud);
         if (harnessScenario == Harness.PartWindowScenario)
             _partWindowCheck = new PartWindowCheck(_session, _hud, _picker, _camera, _vessel, () => _radialUp, () => _harness!.FinishNow(), SaveShot, outDir, Log, _input);
+        if (ShadeRayCheck.IsScenario(harnessScenario))
+            _shadeRayCheck = new ShadeRayCheck(_session, () => _vessel?.Root, _camera, outDir, SaveShot, () => GetTree().Quit(_shadeRayCheck!.Failed ? 1 : 0), Log);
         if (harnessScenario == Harness.MessagesScenario)
             _messagesCheck = new MessagesCheck(_hud, _input, () => _harness!.FinishNow(), SaveShot, outDir);
         if (harnessScenario == Harness.HudLayoutScenario)
@@ -2280,6 +2283,7 @@ public partial class Boot : Node3D
             _messagesCheck?.DriveBeforeStep(_harness.SimSeconds);
             _hudLayoutCheck?.DriveBeforeStep(_harness.SimSeconds);
             _partWindowCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _shadeRayCheck?.DriveBeforeStep(_harness.SimSeconds);
             _ascentCheck?.DriveBeforeStep(_harness.SimSeconds);
             _effectsCheck?.DriveBeforeStep(_harness.SimSeconds);
             _mirrorCheck?.DriveBeforeStep(_harness.SimSeconds);
@@ -2336,6 +2340,7 @@ public partial class Boot : Node3D
             using (PerfLog.Begin("hud-update"))
                 UpdateHud(stepWarp, Harness.FixedStepSeconds);
             _partWindowCheck?.Sample(frame, _harness.SimSeconds);
+            _shadeRayCheck?.Sample(_harness.SimSeconds);
             _messagesCheck?.Sample(_harness.SimSeconds);
             _hudLayoutCheck?.Sample(_harness.SimSeconds);
             _ascentCheck?.Sample(_harness.SimSeconds);

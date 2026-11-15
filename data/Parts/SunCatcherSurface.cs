@@ -28,13 +28,20 @@ public static class SunCatcherSurface
     /// <summary>The surface's nine sample points and the pivot's origin, both in the model frame; the pivot is null when the model has no object of its name.</summary>
     public readonly record struct Surface(IReadOnlyList<(double X, double Y, double Z)> Samples, (double X, double Y, double Z)? Pivot);
 
+    /// <summary>
+    /// Plan 1703: a node's local transform at a pose other than its stored one, keyed by the node's path from the model root (the root is the empty path, its children
+    /// <c>name</c>, their children <c>name/child</c>). The sim gives the poses a deploy clip sets (the panel's deployed end); the stored pose is the one the model file holds.
+    /// </summary>
+    public readonly record struct NodePose((double X, double Y, double Z) Position, (double X, double Y, double Z, double W) Rotation, (double X, double Y, double Z) Scale);
+
     /// <summary>The panel table with each panel's sun-catching surface filled in (the same table when none has one).</summary>
-    public static IReadOnlyDictionary<string, SolarPanelEntry> WithSurfaces(IReadOnlyDictionary<string, SolarPanelEntry> table, IReadOnlyList<PartDefinition> parts, string installRoot)
+    public static IReadOnlyDictionary<string, SolarPanelEntry> WithSurfaces(IReadOnlyDictionary<string, SolarPanelEntry> table, IReadOnlyList<PartDefinition> parts, string installRoot,
+        Func<PartDefinition, ModelExtract, IReadOnlyDictionary<string, NodePose>?>? deployedPosesOf = null)
     {
         Dictionary<string, SolarPanelEntry>? result = null;
         foreach (var part in parts)
         {
-            if (!table.TryGetValue(part.JoinKey, out var entry) || Resolve(part, installRoot) is not { } surface)
+            if (!table.TryGetValue(part.JoinKey, out var entry) || Resolve(part, installRoot, deployedPosesOf) is not { } surface)
                 continue;
             result ??= new Dictionary<string, SolarPanelEntry>(table, StringComparer.Ordinal);
             result[part.JoinKey] = entry with { SunSamples = surface.Samples, PivotPoint = surface.Pivot };
@@ -43,7 +50,10 @@ public static class SunCatcherSurface
     }
 
     /// <summary>The surface of the part's solar panel module (its raycast transform, else its tracking pivot's subtree), or null when the model has no object of that name.</summary>
-    public static Surface? Resolve(PartDefinition part, string installRoot)
+    /// <param name="part">The solar panel part.</param>
+    /// <param name="installRoot">The reference install.</param>
+    /// <param name="deployedPosesOf">Plan 1703: the poses of the model's nodes when the panel is deployed (its deploy clip at the deployed end), by path; null (or no poses): the stored pose.</param>
+    public static Surface? Resolve(PartDefinition part, string installRoot, Func<PartDefinition, ModelExtract, IReadOnlyDictionary<string, NodePose>?>? deployedPosesOf = null)
     {
         ConfigNode? module = null;
         foreach (var node in part.SourceNode.Nodes)
@@ -81,11 +91,13 @@ public static class SunCatcherSurface
         if (extract.RootObject is not { } root)
             return null;
 
+        // Plan 1703: the deployed pose when the caller has one (the clip at its end), else the stored pose the file gives.
+        var poses = deployedPosesOf?.Invoke(part, extract);
         var target = Chain(root, raycastName);
         if (target is null)
             return null;
         var points = new List<double[]>();
-        GatherVertices(target[^1], points);
+        GatherVertices(target[^1], PathOf(target, target.Count - 1), points, poses);
         var samples = SampleGrid(points);
         if (samples is null)
             return null;
@@ -93,10 +105,10 @@ public static class SunCatcherSurface
         // The grid is in the target's frame: take it up the target's chain to the model root.
         var toRoot = new List<(double X, double Y, double Z)>(samples.Count);
         foreach (var s in samples)
-            toRoot.Add(ToRoot(target, s));
+            toRoot.Add(ToRoot(target, s, poses));
 
         var pivotChain = Chain(root, pivotName);
-        (double X, double Y, double Z)? pivot = pivotChain is null ? null : ToRoot(pivotChain, (0, 0, 0));
+        (double X, double Y, double Z)? pivot = pivotChain is null ? null : ToRoot(pivotChain, (0, 0, 0), poses);
         return new Surface(toRoot, pivot);
     }
 
@@ -116,28 +128,39 @@ public static class SunCatcherSurface
         return null;
     }
 
-    /// <summary>Every vertex under <paramref name="target"/>, in the target's own frame.</summary>
-    private static void GatherVertices(ObjectNode target, List<double[]> points)
+    /// <summary>The path of the chain's object at <paramref name="k"/> from the model root (the root itself is the empty path).</summary>
+    private static string PathOf(List<ObjectNode> chain, int k)
     {
-        foreach (var mesh in target.Meshes)
-            AddMesh(mesh, new List<ObjectNode>(), points);
-        var stack = new List<ObjectNode>();
-        foreach (var child in target.Children)
-            GatherBelow(child, stack, points);
+        var names = new List<string>(k);
+        for (var i = 1; i <= k; i++)
+            names.Add(chain[i].Name);
+        return string.Join("/", names);
     }
 
-    /// <summary>The vertices under <paramref name="node"/>; <paramref name="stack"/> holds the objects from the target's child down to its parent.</summary>
-    private static void GatherBelow(ObjectNode node, List<ObjectNode> stack, List<double[]> points)
+    private static string JoinPath(string prefix, string name) => prefix.Length == 0 ? name : prefix + "/" + name;
+
+    /// <summary>Every vertex under <paramref name="target"/> (at path <paramref name="targetPath"/>), in the target's own frame.</summary>
+    private static void GatherVertices(ObjectNode target, string targetPath, List<double[]> points, IReadOnlyDictionary<string, NodePose>? poses)
     {
-        stack.Add(node);
+        foreach (var mesh in target.Meshes)
+            AddMesh(mesh, new List<(ObjectNode Node, string Path)>(), points, poses);
+        var stack = new List<(ObjectNode Node, string Path)>();
+        foreach (var child in target.Children)
+            GatherBelow(child, JoinPath(targetPath, child.Name), stack, points, poses);
+    }
+
+    /// <summary>The vertices under <paramref name="node"/> (at <paramref name="path"/>); <paramref name="stack"/> holds the objects from the target's child down to its parent.</summary>
+    private static void GatherBelow(ObjectNode node, string path, List<(ObjectNode Node, string Path)> stack, List<double[]> points, IReadOnlyDictionary<string, NodePose>? poses)
+    {
+        stack.Add((node, path));
         foreach (var mesh in node.Meshes)
-            AddMesh(mesh, stack, points);
+            AddMesh(mesh, stack, points, poses);
         foreach (var child in node.Children)
-            GatherBelow(child, stack, points);
+            GatherBelow(child, JoinPath(path, child.Name), stack, points, poses);
         stack.RemoveAt(stack.Count - 1);
     }
 
-    private static void AddMesh(MeshData mesh, List<ObjectNode> stack, List<double[]> points)
+    private static void AddMesh(MeshData mesh, List<(ObjectNode Node, string Path)> stack, List<double[]> points, IReadOnlyDictionary<string, NodePose>? poses)
     {
         var v = mesh.Positions;
         for (var i = 0; i + 2 < v.Length; i += 3)
@@ -145,7 +168,7 @@ public static class SunCatcherSurface
             var p = ((double)v[i], (double)v[i + 1], (double)v[i + 2]);
             // From the mesh's own object up to the target's child (the first in the stack): the target's frame.
             for (var k = stack.Count - 1; k >= 0; k--)
-                p = Apply(stack[k], p);
+                p = Apply(stack[k].Node, stack[k].Path, p, poses);
             points.Add(new[] { p.Item1, p.Item2, p.Item3 });
         }
     }
@@ -189,16 +212,21 @@ public static class SunCatcherSurface
     }
 
     /// <summary>A point in the frame of the chain's last object, taken up to the root (the chain is root first).</summary>
-    private static (double X, double Y, double Z) ToRoot(List<ObjectNode> chain, (double X, double Y, double Z) p)
+    private static (double X, double Y, double Z) ToRoot(List<ObjectNode> chain, (double X, double Y, double Z) p, IReadOnlyDictionary<string, NodePose>? poses)
     {
         for (var k = chain.Count - 1; k >= 0; k--)
-            p = Apply(chain[k], p);
+            p = Apply(chain[k], PathOf(chain, k), p, poses);
         return p;
     }
 
-    /// <summary>One object's transform: a point in its own frame taken to its parent's frame (scale, then rotation, then translation).</summary>
-    private static (double X, double Y, double Z) Apply(ObjectNode node, (double X, double Y, double Z) p)
+    /// <summary>One object's transform: a point in its own frame taken to its parent's frame (scale, then rotation, then translation). A pose given for its path replaces the stored one.</summary>
+    private static (double X, double Y, double Z) Apply(ObjectNode node, string path, (double X, double Y, double Z) p, IReadOnlyDictionary<string, NodePose>? poses)
     {
+        if (poses is not null && poses.TryGetValue(path, out var pose))
+        {
+            var (px, py, pz) = Rotate(pose.Rotation, (p.X * pose.Scale.X, p.Y * pose.Scale.Y, p.Z * pose.Scale.Z));
+            return (px + pose.Position.X, py + pose.Position.Y, pz + pose.Position.Z);
+        }
         var s = node.Scale.Length >= 3 ? node.Scale : new float[] { 1f, 1f, 1f };
         var r = node.Rotation.Length >= 4 ? node.Rotation : new float[] { 0f, 0f, 0f, 1f };
         var t = node.Position.Length >= 3 ? node.Position : new float[] { 0f, 0f, 0f };

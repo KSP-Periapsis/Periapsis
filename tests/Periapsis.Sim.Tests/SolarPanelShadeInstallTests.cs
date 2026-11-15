@@ -144,4 +144,91 @@ public class SolarPanelShadeInstallTests
             Assert.Equal(1.0, withCover.ShareOf("panel2"), 9);
         }
     }
+
+    /// <summary>
+    /// Plan 1703: a panel is drawn at its deploy clip's end once extended, so its sun-catching surface is out from the mount. The model file's stored pose is the folded
+    /// one against the tank; a shade cast from that pose put its rays into whatever stood beside the tank (the owner's 22 % shaded by the RA-2).
+    /// </summary>
+    [InstallFact]
+    public void Plan1703_the_deployed_1x6_surface_lies_out_from_its_stored_pose()
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
+        var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        var part = cat.ByName[Panel];
+        var stored = Periapsis.Data.Parts.SunCatcherSurface.Resolve(part, root)!.Value;
+        var deployed = Periapsis.Data.Parts.SunCatcherSurface.Resolve(part, root, Periapsis.Sim.Presentation.DeployedSurfacePose.Of)!.Value;
+        Assert.Equal(SolarPanelShade.SamplesPerPanel, deployed.Samples.Count);
+        var moved = System.Math.Abs(deployed.Samples.Average(s => s.X) - stored.Samples.Average(s => s.X));
+        _out.WriteLine($"surface centre moved {moved:0.00} m from its stored pose; stored x {stored.Samples.Average(s => s.X):0.00}, deployed x {deployed.Samples.Average(s => s.X):0.00}");
+        Assert.True(moved > 0.5, $"the deployed surface moved {moved} m");
+    }
+
+    /// <summary>
+    /// Plan 1703, the owner's craft with the install's parts: four 1x6 panels round a tank (deployed, turned to the sun's side by the mirror placement), the RA-2 dish standing
+    /// where the folded panel's base is, under panel 0 on the side away from the sun. Every panel reads fully lit for the sun from the side away from the dish, and the
+    /// stored pose (what plan 1695 cast from) reads the dish in the way.
+    /// </summary>
+    [InstallFact]
+    public void Plan1703_four_deployed_1x6_panels_round_a_tank_are_all_lit_past_an_RA2_dish_on_the_side_away_from_the_sun()
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
+        var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        var (extents, hulls) = Shapes(root);
+        var dishDef = cat.ByName["RelayAntenna5"];
+        var dishKey = dishDef.JoinKey;
+        var hullAll = new Dictionary<string, Vec3d[]>(hulls, StringComparer.Ordinal);
+        foreach (var kv in PartHullPoints.Build(new[] { dishDef }, root))
+            hullAll[kv.Key] = kv.Value;
+        var cubes = Periapsis.Sim.Aero.VesselAeroSampler.ResolveByPartName(DragCubeSet.ParseFile(Path.Combine(root, "PartDatabase.cfg")));
+        var extentAll = new Dictionary<string, DragCube>(extents, StringComparer.Ordinal);
+        if (cubes.TryGetValue(dishKey, out var dishSet) && dishSet.Cubes.Count > 0)
+            extentAll[dishKey] = dishSet.Cubes[0];
+
+        var tankRadius = Range(hulls[Tank], p => p.X).Max;
+        var (pMin, pMax) = Range(hulls[Panel], p => p.X);
+        var panelFace = pMin + pMax >= 0 ? Quat.Identity : Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI);
+        var parts = new List<CraftAssemblyPart> { new("tank", Tank, new Pose(Vec3.Zero, Quat.Identity), MassKg: 1000.0) };
+        for (var k = 0; k < 4; k++)
+        {
+            var round = Quat.FromAxisAngle(Vec3.UnitY, k * System.Math.PI / 2);
+            parts.Add(new CraftAssemblyPart("panel" + k, Panel, new Pose(round.Rotate(new Vec3(tankRadius, 0, 0)), round * panelFace), MassKg: 10.0));
+        }
+        // The dish stands beside the folded panel's base (its stored sun-catching surface, just outside the dish's box), under the deployed panel 0 (the dish's top is below it),
+        // on the side away from the sun: a ray from the stored surface toward the upper right enters the dish, a ray from the deployed surface passes over it.
+        parts.Add(new CraftAssemblyPart("dish", dishKey, new Pose(new Vec3(1.0, 0.5, 0), Quat.Identity), MassKg: 20.0));
+
+        var inventory = new ResourceInventory(1.0, new[] { ResourceTank.Create(ResourceDefinition.ElectricCharge, 0, 1000, stage: 0, ecFlowMode: EcFlowMode.PoolOnly) });
+        var panelTable = new Dictionary<string, SolarPanelEntry>(StringComparer.Ordinal)
+        {
+            [Panel] = new SolarPanelEntry(GenerationRate: 1.0, IsDeployable: true, IsTracking: false, IsRetractable: false),
+        };
+        var deployedTable = Periapsis.Data.Parts.SunCatcherSurface.WithSurfaces(panelTable, new[] { cat.ByName[Panel] }, root, Periapsis.Sim.Presentation.DeployedSurfacePose.Of);
+        var storedTable = Periapsis.Data.Parts.SunCatcherSurface.WithSurfaces(panelTable, new[] { cat.ByName[Panel] }, root);
+        var deployed = ElectricalSystem.BuildSnapshot(parts, inventory, deployedTable, new Dictionary<string, GeneratorEntry>(), new Dictionary<string, CommandModuleEntry>(), new Dictionary<string, ReactionWheelEcEntry>());
+        var stored = ElectricalSystem.BuildSnapshot(parts, inventory, storedTable, new Dictionary<string, GeneratorEntry>(), new Dictionary<string, CommandModuleEntry>(), new Dictionary<string, ReactionWheelEcEntry>());
+        Assert.Equal(4, deployed.VariableGenerators.Count);
+
+        foreach (var sunAssembly in new[] { new Vec3(1, 1, 0), new Vec3(0.3, 1, -0.3), new Vec3(-0.6, 0.8, 0.2) })
+        {
+            var sun = CraftAssembly.AssemblyToBodyPosition(sunAssembly.Normalized);
+            var shade = SolarPanelShade.Compute(parts, deployed.VariableGenerators, sun, extentAll, null, hullAll, null);
+            var shares = Enumerable.Range(0, 4).Select(k => shade.ShareOf("panel" + k)).ToArray();
+            var storedShade = SolarPanelShade.Compute(parts, stored.VariableGenerators, sun, extentAll, null, hullAll, null);
+            var blockers = string.Join(", ", Enumerable.Range(0, 4).Select(k => $"panel{k}:{(shade.ShadedBy.TryGetValue("panel" + k, out var b1) ? b1 : shade.Blocked.TryGetValue("panel" + k, out var b2) ? b2 : "-")}"));
+            _out.WriteLine($"blockers {blockers}");
+            _out.WriteLine($"sun {sunAssembly}: deployed shares {string.Join(", ", shares.Select(s => s.ToString("0.00")))}; stored pose panel0 {storedShade.ShareOf("panel0"):0.00}" +
+                (storedShade.ShadedBy.TryGetValue("panel0", out var by) ? $" (by {by})" : string.Empty));
+            // A panel turned toward the sun must read fully lit. A panel facing away from it is dark already, and its inner face may look at the tank, so it is not asked.
+            for (var k = 0; k < 4; k++)
+            {
+                var facing = deployed.VariableGenerators.First(g => g.PartInstanceId == "panel" + k).NormalBodyFrame.Normalized;
+                if (Vec3.Dot(facing, sun) > 0.5)
+                    Assert.True(System.Math.Abs(shares[k] - 1.0) < 1e-9, $"sun {sunAssembly}: panel{k} faces the sun and reads {shares[k]}");
+            }
+        }
+        // The same sun from the upper right with the stored pose: the dish is in the way of the folded surface (what the owner saw).
+        var upperRight = CraftAssembly.AssemblyToBodyPosition(new Vec3(1, 1, 0).Normalized);
+        Assert.True(SolarPanelShade.Compute(parts, stored.VariableGenerators, upperRight, extentAll, null, hullAll, null).ShareOf("panel0") < 1.0,
+            "the stored pose should be shaded by the dish (plan 1695's cast)");
+    }
 }

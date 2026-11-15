@@ -1,0 +1,211 @@
+ship = Shade test: four OX-4L 1x6 panels round a tank, an RA-2 dish, and a tank set between panel 0 and the sun
+version = 1.12.5
+description = Plan 1703 harness craft (scenario solar-shade): as four-1x6-ra2.craft, with fuelTank_7 set between panel 0 and the upper-right sun, so panel 0 must read shaded by it. Run with -craft tools/shade/four-1x6-ra2-cover.craft.
+type = VAB
+size = 2,4,2
+
+PART
+{
+	part = mk1pod_v2_9
+	partName = Part
+	pos = 0,-1.6,0
+	attPos = 0,0,0
+	attPos0 = 0,-1.6,0
+	rot = 0,0,0,1
+	attRot = 0,0,0,1
+	attRot0 = 0,0,0,1
+	mir = 1,1,1
+	symMethod = None
+	autostrutMode = Off
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 0
+	modCost = 0
+	modMass = 0
+	modSize = 0,0,0
+	link = fuelTank_1
+}
+PART
+{
+	part = fuelTank_1
+	partName = Part
+	pos = 0,0,0
+	attPos = 0,0,0
+	attPos0 = 0,0,0
+	rot = 0,0,0,1
+	attRot = 0,0,0,1
+	attRot0 = 0,0,0,1
+	mir = 1,1,1
+	symMethod = Radial
+	autostrutMode = Off
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 0
+	modCost = 0
+	modMass = 0
+	modSize = 0,0,0
+	link = solarPanels4_2
+	link = solarPanels4_3
+	link = solarPanels4_4
+	link = solarPanels4_5
+	link = RelayAntenna5_6
+	link = fuelTank_7
+}
+PART
+{
+	part = solarPanels4_2
+	partName = Part
+	pos = 0.625,1.5,0
+	attPos = 0,0,0
+	attPos0 = 0.625,1.5,0
+	rot = 0,1,0,0
+	attRot = 0,0,0,1
+	attRot0 = 0,1,0,0
+	mir = 1,1,1
+	symMethod = Mirror
+	autostrutMode = Off
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 0
+	modCost = 0
+	modMass = 0
+	modSize = 0,0,0
+	link = fuelTank_1
+}
+PART
+{
+	part = solarPanels4_3
+	partName = Part
+	pos = 0,1.5,-0.625
+	attPos = 0,0,0
+	attPos0 = 0,1.5,-0.625
+	rot = 0,0.70710678,0,-0.70710678
+	attRot = 0,0,0,1
+	attRot0 = 0,0.70710678,0,-0.70710678
+	mir = 1,1,1
+	symMethod = Mirror
+	autostrutMode = Off
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 0
+	modCost = 0
+	modMass = 0
+	modSize = 0,0,0
+	link = fuelTank_1
+}
+PART
+{
+	part = solarPanels4_4
+	partName = Part
+	pos = -0.625,1.5,0
+	attPos = 0,0,0
+	attPos0 = -0.625,1.5,0
+	rot = 0,0,0,-1
+	attRot = 0,0,0,1
+	attRot0 = 0,0,0,-1
+	mir = 1,1,1
+	symMethod = Mirror
+	autostrutMode = Off
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 0
+	modCost = 0
+	modMass = 0
+	modSize = 0,0,0
+	link = fuelTank_1
+}
+PART
+{
+	part = solarPanels4_5
+	partName = Part
+	pos = 0,1.5,0.625
+	attPos = 0,0,0
+	attPos0 = 0,1.5,0.625
+	rot = 0,0.70710678,0,0.70710678
+	attRot = 0,0,0,1
+	attRot0 = 0,0.70710678,0,0.70710678
+	mir = 1,1,1
+	symMethod = Mirror
+	autostrutMode = Off
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 0
+	modCost = 0
+	modMass = 0
+	modSize = 0,0,0
+	link = fuelTank_1
+}
+PART
+{
+	part = RelayAntenna5_6
+	partName = Part
+	pos = 1,0.5,0
+	attPos = 0,0,0
+	attPos0 = 1,0.5,0
+	rot = 0,0,0,1
+	attRot = 0,0,0,1
+	attRot0 = 0,0,0,1
+	mir = 1,1,1
+	symMethod = None
+	autostrutMode = Off
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 0
+	modCost = 0
+	modMass = 0
+	modSize = 0,0,0
+	link = fuelTank_1
+}
+PART
+{
+	part = fuelTank_7
+	partName = Part
+	pos = 1.474,2.349,0
+	attPos = 0,0,0
+	attPos0 = 1.474,2.349,0
+	rot = 0,0,0,1
+	attRot = 0,0,0,1
+	attRot0 = 0,0,0,1
+	mir = 1,1,1
+	symMethod = None
+	autostrutMode = Off
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 0
+	modCost = 0
+	modMass = 0
+	modSize = 0,0,0
+	link = fuelTank_1
+}
