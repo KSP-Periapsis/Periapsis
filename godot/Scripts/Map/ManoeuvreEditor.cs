@@ -48,7 +48,9 @@ public sealed class ManoeuvreEditor
     private double _retimeShift;
     private bool _leftHeld;
     private readonly System.Collections.Generic.List<LapCandidate> _lapCandidates = new();
-    private readonly System.Collections.Generic.List<(PathHit Hit, int Index)> _lapHits = new();
+    private readonly System.Collections.Generic.List<(PathHit Hit, int Index, int Attractor, Vec3 Relative)> _lapHits = new();
+    private int _hitAttractorId = -1;
+    private Vec3 _hitRelative;
 
     public ManoeuvreEditor(MapView map, DemoFreePlaySession session, Action<string> log)
     {
@@ -60,8 +62,11 @@ public sealed class ManoeuvreEditor
     /// <summary>A node was placed by a click (the host opens the manoeuvre panel).</summary>
     public event Action? NodePlaced;
 
-    /// <summary>A click on an orbit path (plan 384): the time of the point and the pointer position (the host opens the path menu).</summary>
-    public event Action<double, Vector2>? PathClicked;
+    /// <summary>
+    /// A click on an orbit path (plan 384): the time of the point, the pointer position (the host opens the path menu), and the point's inertial position with the id of the
+    /// attractor its line is drawn about (plan 1698: the "Focus here" choice of the menu takes both).
+    /// </summary>
+    public event Action<double, Vector2, Vec3, int>? PathClicked;
 
     /// <summary>Plan 416: true when a body or another vessel (its dot, sphere or orbit line) is under a screen position; such a click is a target click, not a path click.</summary>
     public Func<Vector2, bool>? MarkerPicker { get; set; }
@@ -140,6 +145,8 @@ public sealed class ManoeuvreEditor
     {
         pathIndex = -1;
         hit = default;
+        _hitAttractorId = -1;
+        _hitRelative = Vec3.Zero;
         pixels = double.MaxValue;
         var camera = _map.Camera;
         var origin = camera.ProjectRayOrigin(screen);
@@ -165,14 +172,21 @@ public sealed class ManoeuvreEditor
             if (distance > limit)
                 continue;
             _lapCandidates.Add(new LapCandidate(candidate.Ut, distance));
-            _lapHits.Add((candidate, path.Index));
+            // The hit's position is in the map's display space; the inertial point (relative to the origin) is the same edge interpolated in the path's own metres.
+            var edgeStart = path.Points[candidate.Segment];
+            var edgeEnd = path.Points[candidate.Segment + 1];
+            var relative = path.Centre + (edgeStart.Relative + (edgeEnd.Relative - edgeStart.Relative) * candidate.T);
+            _lapHits.Add((candidate, path.Index, path.AttractorId, relative));
         }
         if (_lapCandidates.Count == 0)
             return false;
         // Plan 1655: laps drawn on top of each other are all under the click; a placement means the earliest still ahead (a retime keeps the nearest, on the path it follows).
         var chosen = onlyIndex < 0 ? OrbitLapRules.ChooseLap(_lapCandidates, _session.UniversalTime) : OrbitLapRules.ChooseLap(_lapCandidates, double.NegativeInfinity, 0.0);
         pixels = _lapCandidates[chosen].Pixels;
-        (hit, pathIndex) = _lapHits[chosen];
+        var lap = _lapHits[chosen];
+        (hit, pathIndex) = (lap.Hit, lap.Index);
+        _hitAttractorId = lap.Attractor;
+        _hitRelative = lap.Relative;
         return true;
     }
 
@@ -314,6 +328,7 @@ public sealed class ManoeuvreEditor
         // the path where it crosses a body's orbit line, but a dot or a sphere under the pointer is what the player aimed at.
         var markerPicked = MarkerPicker?.Invoke(position) ?? false;
         var onOwnPath = TryFindOnLines(position, -1, out _, out var hit, out _);
+        var attractor = _hitAttractorId;
         if (markerPicked && !onOwnPath)
         {
             MarkerClicked?.Invoke(position);
@@ -330,7 +345,7 @@ public sealed class ManoeuvreEditor
             return;
         }
         // Plan 384: a click on a path no longer places a node by itself: it asks for the popup (Warp here / Add manoeuvre node).
-        PathClicked?.Invoke(hit.Ut, position);
+        PathClicked?.Invoke(hit.Ut, position, MapFocusModel.Absolute(_map.LastSet.Origin, _hitRelative), attractor);
     }
 
     /// <summary>Adds a node at <paramref name="ut"/> (the popup option "Add manoeuvre node"; the placement a click used to do).</summary>

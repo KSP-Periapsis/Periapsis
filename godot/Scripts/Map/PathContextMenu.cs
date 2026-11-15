@@ -21,8 +21,12 @@ public sealed partial class PathContextMenu : PanelContainer
     /// <summary>"Add manoeuvre node" was chosen, with the time of the point.</summary>
     public event Action<double>? AddNodeChosen;
 
+    /// <summary>"Focus here" was chosen (plan 1698): the map frames the point the menu was opened on, with the attractor it is about (the host keeps both).</summary>
+    public event Action? FocusChosen;
+
     public Button WarpButton { get; }
     public Button AddNodeButton { get; }
+    public Button FocusButton { get; }
 
     /// <summary>The time of the point the menu is open for.</summary>
     public double Ut { get; private set; }
@@ -40,6 +44,8 @@ public sealed partial class PathContextMenu : PanelContainer
         WarpButton.Name = "WarpHere";
         AddNodeButton = UiKit.ActionButton(Txt.Get("#PERI_map_add_node"), Txt.Get("#PERI_map_add_node_tip"));
         AddNodeButton.Name = "AddNode";
+        FocusButton = UiKit.ActionButton(Txt.Get("#PERI_map_focus_here"), Txt.Get("#PERI_map_focus_here_tip"));
+        FocusButton.Name = "FocusHere";
         WarpButton.Pressed += () =>
         {
             Close();
@@ -50,8 +56,14 @@ public sealed partial class PathContextMenu : PanelContainer
             Close();
             AddNodeChosen?.Invoke(Ut);
         };
+        FocusButton.Pressed += () =>
+        {
+            Close();
+            FocusChosen?.Invoke();
+        };
         column.AddChild(WarpButton);
         column.AddChild(AddNodeButton);
+        column.AddChild(FocusButton);
         AddChild(column);
     }
 

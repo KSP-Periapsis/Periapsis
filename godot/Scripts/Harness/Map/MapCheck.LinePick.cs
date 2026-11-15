@@ -42,7 +42,7 @@ public sealed partial class MapCheck
             }
             case 141:
             {
-                _map.Editor.PathClicked += (_, _) => _lpLast = "path";
+                _map.Editor.PathClicked += (_, _, _, _) => _lpLast = "path";
                 _map.Editor.MarkerClicked += _ => _lpLast = "marker";
                 RunLinePickClicks();
                 _nextAt = t + 0.3;

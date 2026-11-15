@@ -119,6 +119,13 @@ public sealed partial class MapView : Node3D
 
     private const int StarFallbackFocus = -1;
 
+    // Plan 1698: the focus on a manoeuvre node (the selected one, followed through edits) or on a point of an orbit line (fixed to its attractor).
+    private bool _focusNode;
+    private int _focusNodeCount;
+    private Vec3 _nodeOrigin;
+    private MapFocusPoint? _focusPoint;
+    private MapFocusPoint? _pathPoint;
+
     /// <summary>The burn arrow's direction is where a step this fraction of the camera distance along the burn lands, on screen (geometry only; the arrow's length is the theme's).</summary>
     private const double ArrowProbeFraction = 0.02;
 
@@ -156,6 +163,12 @@ public sealed partial class MapView : Node3D
 
     /// <summary>The focused body, or -1 while a vessel or nothing is focused.</summary>
     public int FocusBodyId { get; private set; } = -1;
+
+    /// <summary>Plan 1698: the map is framed on the selected manoeuvre node (<see cref="FocusNode"/>).</summary>
+    public bool NodeFocusActive => _focusNode;
+
+    /// <summary>Plan 1698: the map is framed on a point of an orbit line (<see cref="FocusPathPoint"/>).</summary>
+    public bool PointFocusActive => _focusPoint is not null;
 
     /// <summary>The focused vessel's index, or -1 while a body or nothing is focused.</summary>
     public int FocusVesselIndex { get; private set; } = -1;
@@ -256,14 +269,26 @@ public sealed partial class MapView : Node3D
                 : double.PositiveInfinity;
             _menu.OpenAt(position, seconds);
         };
-        _editor.PathClicked += (ut, position) =>
+        _editor.PathClicked += (ut, position, absolute, attractor) =>
         {
             _menu.Close();
+            // Plan 1698: the point the menu's Focus here takes, held about its attractor as the point is now.
+            _pathPoint = attractor >= 0
+                ? new MapFocusPoint(attractor, MapFocusModel.OffsetFromAttractor(absolute, CentreOf(_session.World, attractor)), ut)
+                : null;
             var nodeRefusal = _session.ManeuverFacilityRefusal();
             _pathMenu.OpenAt(position, ut, _session.UniversalTime, nodeRefusal);
+            _pathMenu.FocusButton.Disabled = _pathPoint is null;
             // Plan 1514: a click on the path of a locked map posts no toast; the disabled button's tooltip says what it needs.
         };
         _editor.NodePlaced += () => NodePlaced?.Invoke();
+        // Plan 1698: Focus here on a node's popup frames the selected node (the popup selected it); on a path's popup it frames the point the click was on.
+        _menu.FocusChosen += () => FocusNode();
+        _pathMenu.FocusChosen += () =>
+        {
+            if (_pathPoint is { } point)
+                FocusPathPoint(point);
+        };
         CreateTargetMenu(); // Plan 416
         _canvas.AddChild(_overlay);
         AddChild(_canvas);
@@ -289,6 +314,7 @@ public sealed partial class MapView : Node3D
             return;
         FocusVesselIndex = index;
         FocusBodyId = -1;
+        ClearNodeAndPointFocus();
         _camera.OrbitMetres = MapCameraRules.MapEntryOrbitMetres(NearbyBodyRadius(world));
         AimOutwardFromVessel(index);
         SetActive(true);
@@ -417,6 +443,7 @@ public sealed partial class MapView : Node3D
     {
         FocusVesselIndex = -1;
         FocusBodyId = bodyId;
+        ClearNodeAndPointFocus();
         _lastBodyId = bodyId;
         _camera.OrbitMetres = MapCameraRules.ClampOrbitMetres(
             MapCameraRules.FocusBodyOrbitMetres(_camera.OrbitMetres, RadiusOf(_session.World, bodyId)),
@@ -430,6 +457,7 @@ public sealed partial class MapView : Node3D
             return;
         FocusVesselIndex = index;
         FocusBodyId = -1;
+        ClearNodeAndPointFocus();
         if (StationMode)
             Selected?.Invoke(index);
     }
@@ -439,6 +467,59 @@ public sealed partial class MapView : Node3D
     {
         FocusVesselIndex = -1;
         FocusBodyId = -1;
+        ClearNodeAndPointFocus();
+    }
+
+    /// <summary>
+    /// Plan 1698: frames the selected manoeuvre node. The map follows it while it stays selected (an edit keeps the selection on the node it moves). False, and nothing
+    /// changes, when no node is selected.
+    /// </summary>
+    public bool FocusNode()
+    {
+        var plan = _session.ManoeuvrePlan;
+        if (!MapFocusModel.NodeFocusHolds(plan.SelectedIndex, plan.Count))
+            return false;
+        FocusVesselIndex = -1;
+        FocusBodyId = -1;
+        _focusPoint = null;
+        _focusNode = true;
+        _focusNodeCount = plan.Count;
+        _nodeOrigin = _origin;
+        return true;
+    }
+
+    /// <summary>Plan 1698: frames a point of an orbit line; the point stays on its line (it rides with the attractor the line is drawn about).</summary>
+    public void FocusPathPoint(MapFocusPoint point)
+    {
+        FocusVesselIndex = -1;
+        FocusBodyId = -1;
+        _focusNode = false;
+        _focusPoint = point;
+        if (point.AttractorId >= 0)
+            _lastBodyId = point.AttractorId;
+    }
+
+    private void ClearNodeAndPointFocus()
+    {
+        _focusNode = false;
+        _focusPoint = null;
+    }
+
+    private static Vec3 CentreOf(Periapsis.Sim.World.World world, int bodyId) =>
+        world.BodyPositions.TryGetValue(bodyId, out var centre) ? centre : Vec3.Zero;
+
+    /// <summary>Plan 1698: a node focus ends when no node is selected, or when a node was removed (the selection then lands on a neighbour, which the focus must not take).</summary>
+    private void SyncNodeFocus()
+    {
+        if (!_focusNode)
+            return;
+        var plan = _session.ManoeuvrePlan;
+        if (!MapFocusModel.NodeFocusHolds(plan.SelectedIndex, plan.Count) || MapFocusModel.FocusLostToRemoval(_focusNodeCount, plan.Count))
+        {
+            ClearNodeAndPointFocus();
+            return;
+        }
+        _focusNodeCount = plan.Count;
     }
 
     /// <summary>Plan 382: of the bodies whose markers overlap <paramref name="bodyId"/>'s and are within reach of the click, the one with the largest radius (a parent rather than its moon).</summary>
@@ -721,6 +802,15 @@ public sealed partial class MapView : Node3D
         }
         if (FocusBodyId >= 0 && world.BodyPositions.TryGetValue(FocusBodyId, out var position))
             return position;
+        // Plan 1698: a point rides with its attractor; a node is where the last set drew it (its marker, about that set's origin).
+        if (_focusPoint is { } point)
+            return MapFocusModel.PointOrigin(point, CentreOf(world, point.AttractorId));
+        if (_focusNode)
+        {
+            if (MapFocusModel.TryNodeOrigin(_set.NodeMarkers, _session.ManoeuvrePlan.SelectedIndex, _set.Origin, out var nodeAt))
+                _nodeOrigin = nodeAt;
+            return _nodeOrigin;
+        }
         return _origin;
     }
 
@@ -733,6 +823,7 @@ public sealed partial class MapView : Node3D
             return;
         var t0 = Time.GetTicksUsec();
         var world = _session.World;
+        SyncNodeFocus();
         _origin = FocusInertial(world);
         var lodBody = LodBodyId(world);
         var lodRadius = RadiusOf(world, lodBody);
@@ -988,6 +1079,10 @@ public sealed partial class MapView : Node3D
     {
         if (FocusVesselIndex >= 0 && FocusVesselIndex < world.Vessels.Count)
             return world.Vessels[FocusVesselIndex].Vessel.Name ?? Periapsis.Data.Localization.OwnText.Get("#PERI_map_vessel_plain");
+        if (_focusNode)
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_map_focus_node_name", (_session.ManoeuvrePlan.SelectedIndex + 1).ToString());
+        if (_focusPoint is not null)
+            return Periapsis.Data.Localization.OwnText.Get("#PERI_map_focus_point_name");
         foreach (var body in world.Bodies)
         {
             if (body.Id == FocusBodyId)

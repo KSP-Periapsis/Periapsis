@@ -24,8 +24,12 @@ public sealed partial class NodeContextMenu : PanelContainer
     /// <summary>Edit node was chosen.</summary>
     public event Action? EditChosen;
 
+    /// <summary>Focus here was chosen (plan 1698): the map frames the node and follows it while it is the selected one.</summary>
+    public event Action? FocusChosen;
+
     public Button WarpButton { get; }
     public Button EditButton { get; }
+    public Button FocusButton { get; }
     public Button DeleteButton { get; }
 
     public NodeContextMenu()
@@ -39,6 +43,7 @@ public sealed partial class NodeContextMenu : PanelContainer
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.75f));
         WarpButton = Entry(column, Txt.Get("#PERI_map_warp_to_node"), Txt.Get("#PERI_map_warp_to_node_tip"),"WarpToNode", () => WarpChosen?.Invoke());
         EditButton = Entry(column, Txt.Get("#PERI_map_edit_node"), Txt.Get("#PERI_map_edit_node_tip"),"EditNode", () => EditChosen?.Invoke());
+        FocusButton = Entry(column, Txt.Get("#PERI_map_focus_here"), Txt.Get("#PERI_map_focus_here_tip"), "FocusHere", () => FocusChosen?.Invoke());
         DeleteButton = Entry(column, Txt.Get("#PERI_map_delete_node"), Txt.Get("#PERI_map_delete_node_tip"),"Delete", () => DeleteChosen?.Invoke());
         AddChild(column);
     }

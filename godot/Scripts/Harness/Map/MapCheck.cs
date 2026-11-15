@@ -230,6 +230,15 @@ public sealed partial class MapCheck
             case >= 160 and < 170:
                 NodeMenuDrive(t);
                 break;
+            case 0 when FocusHereOnly && t >= 1.0 - 1e-9:
+                // Plan 1698: Focus here alone.
+                _step = 450;
+                break;
+            case 0 when FocusHereOnly:
+                break;
+            case >= 450 and < 460:
+                FocusHereDrive(t);
+                break;
             case 0 when LockNoticeOnly && t >= 1.0 - 1e-9:
                 // Plan 1482: the lock notice alone.
                 _step = 300;

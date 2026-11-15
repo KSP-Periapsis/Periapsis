@@ -739,7 +739,7 @@ public sealed class ManoeuvreCheck
         _utC = _utB + periodPost * 0.7;
         var position = TwoBody.StateFromElements(Home().Mu, post, _utC).Position;
         _report["secondClickAt"] = new[] { ScreenOf(position).X, ScreenOf(position).Y };
-        _map.Editor.PathClicked += (ut, at) => Event($"path clicked at {ut:F1} ({at.X:F0},{at.Y:F0})", _nextAt);
+        _map.Editor.PathClicked += (ut, at, _, _) => Event($"path clicked at {ut:F1} ({at.X:F0},{at.Y:F0})", _nextAt);
         _map.Editor.MarkerClicked += at => Event($"marker clicked ({at.X:F0},{at.Y:F0})", _nextAt);
         _report["secondPreClick"] = new Dictionary<string, object?> { ["onOwnPathPx"] = _map.Editor.TryFindOnLines(ScreenOf(position), -1, out _, out _, out var px0) ? px0 : -1.0, ["pickTarget"] = _map.PickTarget(ScreenOf(position))?.ToString() };
         // The pointer arrives a frame before the click, as a hand does (the first node's click had the preview's motion before it).
