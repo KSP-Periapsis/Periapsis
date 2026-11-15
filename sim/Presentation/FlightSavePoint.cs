@@ -36,8 +36,9 @@ public static class FlightSavePoint
     /// <param name="session">The running session.</param>
     /// <param name="modeName">The head's world-mode name for the sidecar (<c>Flight</c>, <c>SpaceCenter</c>).</param>
     /// <param name="camera">The camera pose to keep beside the save; null writes no camera file.</param>
+    /// <param name="mods">Plan 1704: the mod set loaded now, written as the game's mod list; null leaves the list as it is.</param>
     public static string? Write(
-        GameFolder folder, string gameSlug, string savePointName, DemoFreePlaySession? session, string modeName, FlightCameraPose? camera)
+        GameFolder folder, string gameSlug, string savePointName, DemoFreePlaySession? session, string modeName, FlightCameraPose? camera, Periapsis.Data.Content.ModSet? mods = null)
     {
         if (string.IsNullOrEmpty(gameSlug)) return "No game slug.";
         if (string.IsNullOrEmpty(savePointName)) return "No save point name.";
@@ -49,7 +50,7 @@ public static class FlightSavePoint
             session.PrepareWorldForSave();
             var saveText = world.ToFlightSaveText();
             var meta = new GameSave(world.UniversalTime, world.Vessels.Count, modeName);
-            folder.WriteSavePoint(gameSlug, savePointName, saveText, meta, camera?.ToCfg());
+            folder.WriteSavePoint(gameSlug, savePointName, saveText, meta, camera?.ToCfg(), mods);
             return null;
         }
         catch (Exception ex)

@@ -73,6 +73,11 @@ public sealed class QuickSave
 
     private string Mode => ModeName?.Invoke() ?? FlightSavePoint.FlightMode;
 
+    /// <summary>Plan 1704: the mod set loaded in this process, which every save writes as the game's mod list (so a load with the same mods is not asked about); null leaves the list as it is.</summary>
+    public Func<Periapsis.Data.Content.ModSet?>? LoadedMods { get; set; }
+
+    private Periapsis.Data.Content.ModSet? Mods => LoadedMods?.Invoke();
+
     /// <summary>Plan 850: the UT of the last save this flight wrote (any kind), null until one is written.</summary>
     public double? LastSavedUt { get; set; }
 
@@ -102,7 +107,7 @@ public sealed class QuickSave
     public bool Autosave(string reason)
     {
         var session = _session();
-        var result = FlightSaveService.Autosave(_folder, ActiveGame, createSandboxIfNone: false, skipWhenNoVessels: false, session, _camera(), Mode);
+        var result = FlightSaveService.Autosave(_folder, ActiveGame, createSandboxIfNone: false, skipWhenNoVessels: false, session, _camera(), Mode, Mods);
         if (result.Outcome == FlightSaveOutcome.Failed)
             _log($"[Periapsis.Godot] Autosave ({reason}) failed: {result.Error}");
         if (!result.Saved)
@@ -134,7 +139,7 @@ public sealed class QuickSave
             return false;
         }
         var session = _session();
-        var result = FlightSaveService.Quicksave(_folder, ActiveGame, session, _camera(), Mode);
+        var result = FlightSaveService.Quicksave(_folder, ActiveGame, session, _camera(), Mode, Mods);
         if (result.Outcome == FlightSaveOutcome.Skipped)
             return false;
         ActiveGame = result.GameSlug;
@@ -161,7 +166,7 @@ public sealed class QuickSave
     /// <summary>Plan 532: the pause menu's "Save as": writes the save point named <paramref name="typed"/> into the active game. The result's message is the player's line.</summary>
     public FlightSaveResult NamedSave(string typed)
     {
-        var result = FlightSaveService.NamedSave(_folder, ActiveGame, typed, _session(), _camera(), Mode);
+        var result = FlightSaveService.NamedSave(_folder, ActiveGame, typed, _session(), _camera(), Mode, Mods);
         if (result.Message is not null)
             _message(result.Message);
         if (result.Outcome == FlightSaveOutcome.Failed)

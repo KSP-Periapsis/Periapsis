@@ -50,12 +50,13 @@ public static class FlightSaveService
     /// <param name="session">The running session.</param>
     /// <param name="camera">The camera pose to keep beside the save, or null.</param>
     /// <param name="modeName">The head's world-mode name for the sidecar.</param>
-    public static FlightSaveResult Quicksave(GameFolder folder, string? activeSlug, DemoFreePlaySession? session, FlightCameraPose? camera, string modeName = "Flight")
+    /// <param name="mods">Plan 1704: the mod set loaded now, recorded as the game's mod list.</param>
+    public static FlightSaveResult Quicksave(GameFolder folder, string? activeSlug, DemoFreePlaySession? session, FlightCameraPose? camera, string modeName = "Flight", Periapsis.Data.Content.ModSet? mods = null)
     {
         if (session?.World is null)
             return new FlightSaveResult(FlightSaveOutcome.Skipped, activeSlug, null, null);
         var slug = string.IsNullOrEmpty(activeSlug) ? folder.FindOrCreateSandbox() : activeSlug;
-        var error = FlightSavePoint.Write(folder, slug, GameFolder.QuicksaveName, session, modeName, camera);
+        var error = FlightSavePoint.Write(folder, slug, GameFolder.QuicksaveName, session, modeName, camera, mods);
         return error is null
             ? new FlightSaveResult(FlightSaveOutcome.Saved, slug, null, HudText.QuicksavedMessage)
             : new FlightSaveResult(FlightSaveOutcome.Failed, slug, error, HudText.QuicksaveFailedMessage(error));
@@ -71,7 +72,8 @@ public static class FlightSaveService
     /// <param name="session">The running session.</param>
     /// <param name="camera">The camera pose to keep beside the save, or null.</param>
     /// <param name="modeName">The head's world-mode name for the sidecar.</param>
-    public static FlightSaveResult NamedSave(GameFolder folder, string? activeSlug, string typedName, DemoFreePlaySession? session, FlightCameraPose? camera, string modeName = "Flight")
+    /// <param name="mods">Plan 1704: the mod set loaded now, recorded as the game's mod list.</param>
+    public static FlightSaveResult NamedSave(GameFolder folder, string? activeSlug, string typedName, DemoFreePlaySession? session, FlightCameraPose? camera, string modeName = "Flight", Periapsis.Data.Content.ModSet? mods = null)
     {
         if (session?.World is null || string.IsNullOrEmpty(activeSlug))
             return new FlightSaveResult(FlightSaveOutcome.Skipped, activeSlug, null, null);
@@ -80,7 +82,7 @@ public static class FlightSaveService
             return new FlightSaveResult(FlightSaveOutcome.Failed, activeSlug, "empty name", "Type a name to save under");
         if (SavePointNames.IsReserved(name))
             return new FlightSaveResult(FlightSaveOutcome.Failed, activeSlug, "reserved name", $"'{name}' is used by the game's own saves: pick another name");
-        var error = FlightSavePoint.Write(folder, activeSlug, name, session, modeName, camera);
+        var error = FlightSavePoint.Write(folder, activeSlug, name, session, modeName, camera, mods);
         return error is null
             ? new FlightSaveResult(FlightSaveOutcome.Saved, activeSlug, null, $"Saved as {name}")
             : new FlightSaveResult(FlightSaveOutcome.Failed, activeSlug, error, "Save failed: " + error);
@@ -102,8 +104,9 @@ public static class FlightSaveService
     /// <param name="session">The running session.</param>
     /// <param name="camera">The camera pose to keep beside the save, or null.</param>
     /// <param name="modeName">The head's world-mode name for the sidecar.</param>
+    /// <param name="mods">Plan 1704: the mod set loaded now, recorded as the game's mod list.</param>
     public static FlightSaveResult Autosave(
-        GameFolder folder, string? activeSlug, bool createSandboxIfNone, bool skipWhenNoVessels, DemoFreePlaySession? session, FlightCameraPose? camera, string modeName = "Flight")
+        GameFolder folder, string? activeSlug, bool createSandboxIfNone, bool skipWhenNoVessels, DemoFreePlaySession? session, FlightCameraPose? camera, string modeName = "Flight", Periapsis.Data.Content.ModSet? mods = null)
     {
         if (session?.World is null || (skipWhenNoVessels && session.VesselCount == 0))
             return new FlightSaveResult(FlightSaveOutcome.Skipped, activeSlug, null, null);
@@ -116,7 +119,7 @@ public static class FlightSaveService
         }
         // Plan 850: the previous autosave moves down one place first (the last three are kept).
         folder.RotateAutosaves(slug);
-        var error = FlightSavePoint.Write(folder, slug, GameFolder.PersistentName, session, modeName, camera);
+        var error = FlightSavePoint.Write(folder, slug, GameFolder.PersistentName, session, modeName, camera, mods);
         return error is null
             ? new FlightSaveResult(FlightSaveOutcome.Saved, slug, null, null)
             : new FlightSaveResult(FlightSaveOutcome.Failed, slug, error, null);

@@ -39,6 +39,32 @@ public class GameFolderTests : IDisposable
     }
 
     [Fact]
+    public void A_save_records_the_mods_loaded_now_so_a_load_with_them_is_not_asked_about()
+    {
+        // Plan 1704. Installed: ModAlpha, ModBeta, ModGamma. Set A = {Alpha, Beta}, set B = {Alpha, Gamma}.
+        var installed = new[] { "ModAlpha", "ModBeta", "ModGamma" };
+        var a = new Periapsis.Data.Content.ModSet(new[] { "ModAlpha", "ModBeta" });
+        var b = new Periapsis.Data.Content.ModSet(new[] { "ModAlpha", "ModGamma" });
+        var meta = new GameSave(10.0, 0, "Flight");
+        var slug = _folder.CreateGame("Grows its mods");
+
+        // Save with A loaded: the game's list is A, and loading with A is silent.
+        _folder.WriteSavePoint(slug, "first", "sfs", meta, null, a);
+        Assert.Equal(a, _folder.ReadMods(slug));
+        Assert.True(Periapsis.Data.Content.ModSetDiff.Compare(_folder.ReadMods(slug), installed, a).IsEmpty);
+
+        // Load with B (Load anyway), then save: the list becomes B, so loading with B is silent and loading with A is asked about.
+        _folder.WriteSavePoint(slug, "second", "sfs", meta, null, b);
+        Assert.Equal(b, _folder.ReadMods(slug));
+        Assert.True(Periapsis.Data.Content.ModSetDiff.Compare(_folder.ReadMods(slug), installed, b).IsEmpty);
+        Assert.False(Periapsis.Data.Content.ModSetDiff.Compare(_folder.ReadMods(slug), installed, a).IsEmpty);
+
+        // A save that names no set leaves the list as it is.
+        _folder.WriteSavePoint(slug, "third", "sfs", meta);
+        Assert.Equal(b, _folder.ReadMods(slug));
+    }
+
+    [Fact]
     public void The_hidden_parts_of_a_game_are_stored_in_its_folder_and_do_not_reach_another_game()
     {
         var slug = _folder.CreateGame("Hides");

@@ -449,9 +449,10 @@ public sealed class GameFolder
     }
 
     /// <summary>
-    /// Write a save point: the .sfs content, the sidecar metadata, and optionally the camera config.
+    /// Write a save point: the .sfs content, the sidecar metadata, and optionally the camera config. <paramref name="mods"/> (plan 1704), when given, becomes
+    /// the game's mod list (<c>mods.txt</c>): the set loaded now, so loading the game again with the same mods is not asked about. Null leaves the list as it is.
     /// </summary>
-    public void WriteSavePoint(string slug, string name, string sfsContent, GameSave meta, string? cameraCfg = null)
+    public void WriteSavePoint(string slug, string name, string sfsContent, GameSave meta, string? cameraCfg = null, Periapsis.Data.Content.ModSet? mods = null)
     {
         ValidateSavePointName(name);
         var gameDir = GameDirectoryPath(slug);
@@ -464,6 +465,9 @@ public sealed class GameFolder
 
         if (cameraCfg != null)
             WriteAtomic(Path.Combine(gameDir, name + ".camera.cfg"), cameraCfg);
+
+        if (mods != null)
+            mods.Write(gameDir);
 
         // Plan 814: the career state and the message log are per game, not per save point; a copy of each goes beside the save point so a load puts them back as they were.
         CopyIfExists(Path.Combine(gameDir, Periapsis.Sim.Career.CareerStore.FileName), Path.Combine(gameDir, name + CareerSnapshotExtension));

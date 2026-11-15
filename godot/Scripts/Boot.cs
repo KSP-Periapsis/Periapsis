@@ -70,6 +70,11 @@ public partial class Boot : Node3D
     private PhysicsRateCheck? _rateCheck;
     private string _installRoot = "";
     private string _savesRoot = "";
+    private ModSet? _loadedModsForSaves;
+
+    /// <summary>Plan 1704: the mod set this process loaded, as every save records it (the installed folders are read once).</summary>
+    private ModSet LoadedModsForSaves() =>
+        _loadedModsForSaves ??= ModSelection.LoadedOf(ModSet.InstalledFolders(Path.Combine(_installRoot, "GameData")));
     private FlightSessionBootstrapResult? _boot;
     private DemoFreePlaySession? _session;
     private FlightInput? _input;
@@ -1106,6 +1111,8 @@ public partial class Boot : Node3D
             ModeName = () => _hubActive || _savingFromHub ? FlightSavePoint.SpaceCentreMode : FlightSavePoint.FlightMode,
             // Plan 649: the picture of the view (no interface) that the load screens show beside the save point.
             Thumbnail = (slug, point) => ThumbnailCapture.Request(this, savesFolder.SavePointThumbnailPath(slug, point)),
+            // Plan 1704: every save records the mods loaded now as the game's list.
+            LoadedMods = LoadedModsForSaves,
         };
         // Plan 850: a flight entered from a save point has that point as its last save (loading it again, untouched, loses nothing).
         if (resumeContent is not null)
