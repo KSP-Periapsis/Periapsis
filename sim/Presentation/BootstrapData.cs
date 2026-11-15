@@ -245,6 +245,21 @@ public sealed class BootstrapData
         return new BodyData(stockBodies, text, infos);
     });
 
+    /// <summary>
+    /// Plan 1714: one warning per <c>.cfg</c> file that did not parse, with its file and the parser's message. Such a file is left out of every catalogue
+    /// (a broken file is reported, not tolerated). Capped like the patch skips.
+    /// </summary>
+    public static IReadOnlyList<string> UnparsedFileWarnings(ConfigDatabase database)
+    {
+        var failed = database.FailedFiles.ToList();
+        var lines = new List<string>();
+        foreach (var file in failed.Take(20))
+            lines.Add($"[Periapsis] Config file not loaded (parse error): {file.RelativePath}: {file.Error}");
+        if (failed.Count > 20)
+            lines.Add($"[Periapsis] Config file not loaded: {failed.Count - 20} more");
+        return lines;
+    }
+
     private static BootstrapRead<PartCatalogue> ReadParts(string gameData, Task<ConfigDatabase?> configs)
     {
         if (configs.GetAwaiter().GetResult() is not { } database)
@@ -256,6 +271,7 @@ public sealed class BootstrapData
             if (errors.Count > 0)
                 warnings.Add($"[Periapsis] Part catalogue errors: {errors.Count} files failed to parse");
             infos.Add($"[Periapsis] Config database: {database.Files.Count} cfg files, {database.FailedFiles.Count()} failed to parse, {database.PatchNodes.Count} patch statements");
+            warnings.AddRange(UnparsedFileWarnings(database));
             // Plan 660: the patch dialect is applied to that database at load; what it skipped is listed with file and line (never stops boot).
             infos.Add("[Periapsis] Patches: " + database.PatchReport.Summary());
             foreach (var skip in database.PatchReport.Skips.Take(20))
