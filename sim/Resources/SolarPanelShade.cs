@@ -129,7 +129,8 @@ public static class SolarPanelShade
     }
 
     /// <summary>
-    /// The body-frame shape of every part (see <see cref="Shapes"/>). Plan 1707: a part whose <paramref name="deployStates"/> entry is extended takes its hull from
+    /// The body-frame shape of every part (see <see cref="Shapes"/>). Plan 1707: a part whose <paramref name="deployStates"/> entry takes its deployed shape (plan 1710: extended, or past
+    /// the halfway point of its transition, <see cref="UsesDeployedShape(DeployState)"/>) takes its hull from
     /// <paramref name="deployedHulls"/> (the points of its model at the deployed end, <see cref="Data.Parts.PartHullPoints.BuildDeployed"/>) when it has one; a retracted
     /// part, or one with no deployed hull, takes <paramref name="hulls"/> (its stored pose).
     /// </summary>
@@ -149,7 +150,7 @@ public static class SolarPanelShade
             if (p.PartName is not { } name || (ignoredPartNames is not null && ignoredPartNames.Contains(name)))
                 continue;
             Vec3d[]? hullPoints = null;
-            if (deployedHulls is not null && IsExtended(p.PartInstanceId, deployStates) && SupportPointCache.TryHullOf(deployedHulls, p, out var deployedPoints) && deployedPoints.Length > 0)
+            if (deployedHulls is not null && UsesDeployedShape(p.PartInstanceId, deployStates) && SupportPointCache.TryHullOf(deployedHulls, p, out var deployedPoints) && deployedPoints.Length > 0)
                 hullPoints = deployedPoints;
             else if (SupportPointCache.TryHullOf(hulls, p, out var points) && points.Length > 0)
                 hullPoints = points;
@@ -222,11 +223,23 @@ public static class SolarPanelShade
         return Compute(parts, generators, sunDirectionBodyFrame, BuildShapes(parts, extents, ignoredPartNames, hulls, deployStates, deployedHulls), trackingAngleOf);
     }
 
-    /// <summary>Plan 1707: true when the part with instance id <paramref name="instanceId"/> is fully extended in <paramref name="deployStates"/>.</summary>
-    public static bool IsExtended(string instanceId, IReadOnlyDictionary<string, DeployState>? deployStates) =>
-        deployStates is not null && deployStates.TryGetValue(instanceId, out var state) && state.IsExtended;
+    /// <summary>
+    /// Plan 1710: the share of a deploy transition after which a part's shape is its deployed one. The switch comes at the halfway point, so a part in motion takes the shape
+    /// it is nearer to, and its shape is rebuilt once per transition, not per step.
+    /// </summary>
+    public const double DeployedShapeFraction = 0.5;
 
-    /// <summary>Plan 1707: the indices in <paramref name="parts"/> of the parts that have a deployed hull (the deployable panels; none when there is no deployed hull table).</summary>
+    /// <summary>
+    /// Plan 1707, generalised by plan 1710: true when the part with instance id <paramref name="instanceId"/> takes its deployed shape in <paramref name="deployStates"/>, that is when
+    /// it is extended or past the halfway point of its transition (<see cref="DeployState.FractionTowardExtended"/>). Any deployable part: panels, antennas, radiators, legs, bay doors.
+    /// </summary>
+    public static bool UsesDeployedShape(string instanceId, IReadOnlyDictionary<string, DeployState>? deployStates) =>
+        deployStates is not null && deployStates.TryGetValue(instanceId, out var state) && UsesDeployedShape(state);
+
+    /// <summary>Plan 1710: <see cref="UsesDeployedShape(string, IReadOnlyDictionary{string, DeployState}?)"/> for one state.</summary>
+    public static bool UsesDeployedShape(DeployState state) => state.FractionTowardExtended >= DeployedShapeFraction;
+
+    /// <summary>Plan 1707, generalised by plan 1710: the indices in <paramref name="parts"/> of the parts that have a deployed hull (any deployable part; none without a deployed hull table).</summary>
     public static int[] DeployablePartIndices(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyDictionary<string, Vec3d[]>? deployedHulls)
     {
         if (deployedHulls is null || deployedHulls.Count == 0)
@@ -594,7 +607,7 @@ public sealed class SolarPanelShadeCache
         var listChanged = !ReferenceEquals(_parts, parts) || !ReferenceEquals(_generators, generators);
         var moved = Vec3.Dot(_sun, sunDirectionBodyFrame) < System.Math.Cos(DirectionToleranceRadians);
         var turned = AnglesMoved(generators, trackingAngleOf);
-        // Plan 1707: a deployable panel that has settled into or out of its deployed pose changes its shape; that is measured at once (a discrete change, not a drift).
+        // Plan 1707, 1710: a deployable part that crossed the halfway point of its transition changes its shape; that is measured at once (a discrete change, not a drift).
         var deployedMoved = !structure && !listChanged && DeployedMoved(deployStates);
         if (!structure && !deployedMoved && ((!listChanged && !moved && !turned) || _sinceSeconds < IntervalSeconds))
             return _result;
@@ -607,7 +620,7 @@ public sealed class SolarPanelShadeCache
             _deployable = SolarPanelShade.DeployablePartIndices(parts, deployedHulls);
             _deployedFlags = new bool[_deployable.Length];
             for (var k = 0; k < _deployable.Length; k++)
-                _deployedFlags[k] = SolarPanelShade.IsExtended(parts[_deployable[k]].PartInstanceId, deployStates);
+                _deployedFlags[k] = SolarPanelShade.UsesDeployedShape(parts[_deployable[k]].PartInstanceId, deployStates);
         }
         _generators = generators;
         _result = SolarPanelShade.Compute(parts, generators, sunDirectionBodyFrame, _shapes, trackingAngleOf);
@@ -625,7 +638,7 @@ public sealed class SolarPanelShadeCache
         if (_deployable.Length == 0 || _parts is null)
             return false;
         for (var k = 0; k < _deployable.Length; k++)
-            if (SolarPanelShade.IsExtended(_parts[_deployable[k]].PartInstanceId, deployStates) != _deployedFlags[k])
+            if (SolarPanelShade.UsesDeployedShape(_parts[_deployable[k]].PartInstanceId, deployStates) != _deployedFlags[k])
                 return true;
         return false;
     }

@@ -453,4 +453,65 @@ public class SolarPanelShadeTests
         Assert.True(cache.Update(parts, generators, sun, 0.0, Extents, null, stored, null, extended, deployed).Blocked.ContainsKey("panelB"), "A settled into its deployed pose");
         Assert.False(cache.Update(parts, generators, sun, 0.0, Extents, null, stored, null, retracted, deployed).Blocked.ContainsKey("panelB"), "and back to folded");
     }
+
+    /// <summary>
+    /// Plan 1710: any deployable part (here an antenna, not a panel) blocks a panel from its deployed shape while it is extended, and from its folded shape while it is retracted.
+    /// </summary>
+    [Fact]
+    public void Plan1710_a_deployed_antenna_blocks_a_panel_from_its_deployed_shape_and_a_folded_one_does_not()
+    {
+        var parts = new List<CraftAssemblyPart> { Part("panelB", "solarPanel", Vec3.Zero), Part("dish", "longAntenna", new Vec3(0, 0, 4)) };
+        var sun = Body(0, 1, 0);
+        var generators = Snapshot(parts, tracking: false, Inventory()).VariableGenerators;
+        // The antenna's folded hull is far from the sun's path; its deployed hull lies over panel B (the same place as the plate of plan 1707).
+        var stored = new Dictionary<string, Vec3d[]>(StringComparer.Ordinal)
+        {
+            ["solarPanel"] = Corners(-1, 1, -0.1, 0.1, -1, 1),
+            ["longAntenna"] = Corners(-0.2, 0.2, 0.5, 1.5, 3, 4),
+        };
+        var deployed = new Dictionary<string, Vec3d[]>(StringComparer.Ordinal)
+        {
+            ["longAntenna"] = Corners(-1, 1, 0.5, 1.5, -5, -3),
+        };
+        var extended = new Dictionary<string, DeployState>(StringComparer.Ordinal) { ["dish"] = new DeployState(DeployPhase.Extended, 1.0) };
+        var retracted = new Dictionary<string, DeployState>(StringComparer.Ordinal) { ["dish"] = new DeployState(DeployPhase.Retracted, 0.0) };
+
+        Assert.Equal("dish", SolarPanelShade.Compute(parts, generators, sun, Extents, null, stored, null, extended, deployed).Blocked["panelB"]);
+        Assert.False(SolarPanelShade.Compute(parts, generators, sun, Extents, null, stored, null, retracted, deployed).Blocked.ContainsKey("panelB"), "folded: the stored hull is out of the way");
+        Assert.False(SolarPanelShade.Compute(parts, generators, sun, Extents, null, stored, null, extended, null).Blocked.ContainsKey("panelB"), "no deployed hull: the stored one stays");
+    }
+
+    /// <summary>
+    /// Plan 1710: a part in motion takes its deployed shape from the halfway point of its transition, not from its end: an extending part before the halfway point has its folded
+    /// shape, a retracting one its deployed shape until it has passed the halfway point.
+    /// </summary>
+    [Fact]
+    public void Plan1710_the_shape_switches_at_the_halfway_point_of_a_transition()
+    {
+        var parts = new List<CraftAssemblyPart> { Part("panelB", "solarPanel", Vec3.Zero), Part("panelA", "solarPanel", new Vec3(0, 0, 4)) };
+        var sun = Body(0, 1, 0);
+        var generators = Snapshot(parts, tracking: false, Inventory()).VariableGenerators;
+        var stored = new Dictionary<string, Vec3d[]>(StringComparer.Ordinal) { ["solarPanel"] = Corners(-1, 1, -0.1, 0.1, -1, 1) };
+        var deployed = new Dictionary<string, Vec3d[]>(StringComparer.Ordinal) { ["solarPanel"] = Corners(-1, 1, 0.5, 1.5, -5, -3) };
+
+        bool BlockedAt(DeployState a) =>
+            SolarPanelShade.Compute(parts, generators, sun, Extents, null, stored, null, new Dictionary<string, DeployState>(StringComparer.Ordinal) { ["panelA"] = a }, deployed)
+                .Blocked.ContainsKey("panelB");
+
+        Assert.False(BlockedAt(new DeployState(DeployPhase.Extending, 0.4)), "extending, before the halfway point: folded");
+        Assert.True(BlockedAt(new DeployState(DeployPhase.Extending, 0.6)), "extending, past the halfway point: deployed");
+        Assert.True(BlockedAt(new DeployState(DeployPhase.Retracting, 0.4)), "retracting, before the halfway point: still deployed");
+        Assert.False(BlockedAt(new DeployState(DeployPhase.Retracting, 0.6)), "retracting, past the halfway point: folded");
+
+        // The cache rebuilds once when the part crosses the halfway point, and not on the steps in between.
+        var cache = new SolarPanelShadeCache();
+        Assert.False(cache.Update(parts, generators, sun, 0.0, Extents, null, stored, null, Single("panelA", new DeployState(DeployPhase.Extending, 0.4)), deployed).Blocked.ContainsKey("panelB"));
+        var measured = cache.Measurements;
+        Assert.False(cache.Update(parts, generators, sun, 0.0, Extents, null, stored, null, Single("panelA", new DeployState(DeployPhase.Extending, 0.45)), deployed).Blocked.ContainsKey("panelB"));
+        Assert.Equal(measured, cache.Measurements);
+        Assert.True(cache.Update(parts, generators, sun, 0.0, Extents, null, stored, null, Single("panelA", new DeployState(DeployPhase.Extending, 0.55)), deployed).Blocked.ContainsKey("panelB"), "past the halfway point at once");
+    }
+
+    private static Dictionary<string, DeployState> Single(string id, DeployState state) =>
+        new(StringComparer.Ordinal) { [id] = state };
 }

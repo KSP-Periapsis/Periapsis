@@ -250,4 +250,21 @@ public class SolarPanelShadeInstallTests
         _out.WriteLine($"hull centre x: stored {storedCentre:0.00} m, deployed {deployedCentre:0.00} m ({deployed.Length} support points)");
         Assert.True(System.Math.Abs(deployedCentre - storedCentre) > 0.5, $"the deployed hull moved {System.Math.Abs(deployedCentre - storedCentre)} m from the stored one");
     }
+
+    /// <summary>Plan 1710: the RA-2 relay antenna (stock part "longAntenna") has a deployed hull that lies out from its stored one, so it shades a panel from there when extended.</summary>
+    [InstallFact]
+    public void Plan1710_the_deployed_RA2_antenna_hull_lies_out_from_its_stored_hull()
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
+        var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        var part = cat.ByName["longAntenna"];
+        Assert.True(Periapsis.Data.Parts.DeployAnimationData.TryParse(part, out _), "the antenna has a deploy clip");
+        var stored = PartHullPoints.Build(new[] { part }, root)[part.JoinKey];
+        var deployed = PartHullPoints.BuildDeployed(new[] { part }, root, Periapsis.Sim.Presentation.DeployedSurfacePose.Of);
+        Assert.True(deployed.TryGetValue(part.JoinKey, out var deployedPoints) && deployedPoints.Length > 0, "the antenna has a deployed hull");
+        var storedCentre = stored.Average(p => p.Y);
+        var deployedCentre = deployedPoints.Average(p => p.Y);
+        _out.WriteLine($"hull centre y: stored {storedCentre:0.00} m, deployed {deployedCentre:0.00} m ({deployedPoints.Length} support points)");
+        Assert.True(System.Math.Abs(deployedCentre - storedCentre) > 0.1, $"the deployed hull moved {System.Math.Abs(deployedCentre - storedCentre)} m from the stored one");
+    }
 }
