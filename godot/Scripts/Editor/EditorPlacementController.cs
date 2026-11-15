@@ -19,7 +19,7 @@ namespace Periapsis.GodotHead;
 /// the surface hit's refinement, the symmetry copies, the commit with its branch and copies.
 /// <para>Keys: left click places, a still right click or Escape cancels (a part picked off the craft goes back where it was), a drop on the catalogue deletes it, W/S, A/D, Q/E
 /// turn it a quarter (Shift: half) about the world's X, Z and Y (about the surface normal and in the surface frame once it lies on a hull), and a left click on a placed part
-/// picks it, with everything attached beneath it, off the craft (Shift: a copy, the original stays). With the Move or Rotate tool (plan 276) a click on a connected part selects it for the
+/// picks it, with everything attached beneath it, off the craft (Shift: a copy, the original stays; Alt, plan 1717: any part of the craft takes the whole craft, as the root does). With the Move or Rotate tool (plan 276) a click on a connected part selects it for the
 /// offset gizmo (<see cref="EditorGizmo"/>, which takes the press when it lands on a handle) and a click on a parked one still picks it off; a still right click on a part with nothing in hand asks for the part window
 /// (<see cref="PartWindowRequested"/>).</para>
 /// </summary>
@@ -1046,8 +1046,9 @@ public sealed partial class EditorPlacementController : Node
     /// <summary>
     /// Picks the placed part under the cursor, with everything attached beneath it, into the hand: the other members of its symmetry set are deleted
     /// (one copy is kept), and a cancel puts the branch back. With <paramref name="duplicate"/> the branch is copied and the original stays.
+    /// <paramref name="wholeCraft"/> (plan 1717, Alt) takes a part connected to the root the way the root is taken: the whole craft, moved by its root, with the grip on the point clicked.
     /// </summary>
-    public bool PickOff(bool duplicate)
+    public bool PickOff(bool duplicate, bool wholeCraft = false)
     {
         if (Placing || SurfaceHitUnderCursor(includeParked: true) is not { } hit)
             return false;
@@ -1055,6 +1056,8 @@ public sealed partial class EditorPlacementController : Node
         if (hit.Index >= draft.Entries.Count)
             return false;
         var entry = draft.Entries[hit.Index];
+        if (wholeCraft && !duplicate && draft.IsConnectedToRoot(entry.EntryId) && draft.RootEntryId is { } rootId && draft.TryGetEntry(rootId, out var root))
+            entry = root; // plan 1717: from here the root's own pick (its part, its tree, its pose); the grip still holds the point that was clicked
         // Plan 633 (owner choice): a click on any part of a loose (not connected to the root) assembly takes the whole assembly, from its top part down.
         // A copy (Shift) of a part of a loose assembly is that one part only (owner, 2026-11-01); a copy of an attached part keeps the branch beneath it, as the original's copy does.
         var looseSingleCopy = duplicate && !draft.IsConnectedToRoot(entry.EntryId);
@@ -1203,7 +1206,7 @@ public sealed partial class EditorPlacementController : Node
             else if (Placing)
                 Commit();
             else
-                IdleClick(press.ShiftPressed);
+                IdleClick(press.ShiftPressed, press.AltPressed);
             return;
         }
         if (@event is not InputEventKey { Pressed: true, Echo: false } key || !KeysEnabled)
@@ -1269,7 +1272,7 @@ public sealed partial class EditorPlacementController : Node
         Hover();
     }
 
-    private void IdleClick(bool shift)
+    private void IdleClick(bool shift, bool alt)
     {
         var draft = _draft();
         var tool = draft.HangarTool;
@@ -1300,19 +1303,21 @@ public sealed partial class EditorPlacementController : Node
         }
         _lastClickMs = now;
         _lastClickEntry = entry.EntryId;
-        if (shift && tool == EditorHangarTool.Place)
+        // Plan 1717: the rule is EditorPickRule (Shift the copy; Alt on a part of the craft takes the whole craft as the root does; the Move and Rotate tools select).
+        var pick = EditorPickRule.ClickPick(placeTool: tool == EditorHangarTool.Place, hasGizmo: Gizmo is not null, connectedToRoot: draft.IsConnectedToRoot(entry.EntryId),
+            isRoot: string.Equals(entry.EntryId, draft.RootEntryId, StringComparison.Ordinal), shift, alt);
+        if (pick == EditorClickPick.Copy)
         {
             PickOff(duplicate: true);
             return;
         }
-        // The Place tool, or a part not connected to the root (parked): pick it off. Otherwise select it for the gizmo.
-        if (tool == EditorHangarTool.Place || !draft.IsConnectedToRoot(entry.EntryId) || Gizmo is null)
+        if (pick == EditorClickPick.Select)
         {
-            Gizmo?.ClearSelection();
-            PickOff(duplicate: false);
+            Gizmo!.Select(entry.EntryId);
             return;
         }
-        Gizmo.Select(entry.EntryId);
+        Gizmo?.ClearSelection();
+        PickOff(duplicate: false, wholeCraft: pick == EditorClickPick.WholeCraft);
     }
 
     /// <summary>A short line on the part in hand (the status line shows it): its name, the symmetry it will make, what it is snapped to.</summary>

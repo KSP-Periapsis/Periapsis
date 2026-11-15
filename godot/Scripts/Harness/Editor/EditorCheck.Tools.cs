@@ -148,6 +148,7 @@ public sealed partial class EditorCheck
         AddToolsSaveOver();
         AddToolsNameField();
         AddToolsAllowRoot();
+        AddToolsAltPick();
         Do(Finish);
     }
 
@@ -260,6 +261,113 @@ public sealed partial class EditorCheck
         });
         Wait(0.2);
         Do(() => Check(Editor.Draft.Entries.Count == 1 && Editor.Draft.Entries[0].PartName == "Mark1Cockpit", "a command pod must still go on as the first part"));
+    }
+
+    /// <summary>
+    /// Plan 1717: Alt with a click on a part of the craft (not the root) takes the whole craft, as the root does. A command pod, a fuel tank and a second tank under it; the lower tank is
+    /// clicked first without Alt (a branch of one comes into the hand, Escape puts it back), then with Alt, dragged and put down. Every part moves by the same offset, and keeps its id,
+    /// parent, symmetry group, stage and place relative to the root.
+    /// </summary>
+    private void AddToolsAltPick()
+    {
+        ResetHangar("Mark1Cockpit");
+        Place("altpick top", "fuelTank", () => NodeWorld(0, "node_stack_bottom") - NodeLocal(Editor.PartCatalogue, "fuelTank", "node_stack_top"), () => Front);
+        Place("altpick under", "fuelTank", () => NodeWorld(1, "node_stack_bottom") - NodeLocal(Editor.PartCatalogue, "fuelTank", "node_stack_top"), () => Front);
+        Do(() =>
+        {
+            Check(Editor.Draft.Entries.Count == 3 && Entry(2).ParentEntryId == Entry(1).EntryId && Editor.Draft.IsConnectedToRoot(Entry(2).EntryId), "the altpick setup must stack two tanks under the pod");
+            Editor.Placement.Cancel();
+            Editor.Scene.Camera.ClearFreeView();
+            _toolsState = Editor.Draft.CaptureState();
+            _toolsSnapshot = Editor.Draft.Entries.ToArray();
+            Aim(Centre(BoundsOf(2)), Front);
+        });
+        Wait(0.3);
+        // Control: a plain click on the lower tank takes that branch alone; Escape puts it back.
+        Do(() => ClickAim());
+        Wait(0.3);
+        Do(() =>
+        {
+            Check(Editor.Placement.Placing && !Editor.Placement.HoldingWholeCraft && Editor.Placement.Hand?.Name == "fuelTank", "a plain click on an attached part must take its branch, not the craft");
+            Check(Editor.Scene.Ghosts.Count == 1, $"the branch of the lower tank is one part, the ghost has {Editor.Scene.Ghosts.Count}");
+            PressKey(Key.Escape);
+        });
+        Wait(1.0); // past the double-click window, so the next click is a pick and not a centring
+        Do(() =>
+        {
+            Check(!Editor.Placement.Placing && Editor.Draft.MatchesState(_toolsState!), "Escape must put the branch back exactly");
+            Aim(Centre(BoundsOf(2)), Front);
+        });
+        Wait(0.3);
+        // Alt-click the same tank: the whole craft comes into the hand, held where it was taken.
+        Do(() => AltClickAim());
+        Wait(0.3);
+        Do(() =>
+        {
+            var placement = Editor.Placement;
+            Check(placement.HoldingWholeCraft && placement.Placing, "an Alt-click on a part of the craft must take the whole craft into the hand");
+            Check(Editor.Draft.MatchesState(_toolsState!), "taking the craft by a part must leave the draft as it is (no part detached)");
+            Check(Editor.Scene.Ghosts.Count == _toolsSnapshot.Length, $"the ghost must be the whole craft ({Editor.Scene.Ghosts.Count} of {_toolsSnapshot.Length} parts)");
+            var held = placement.HeldRootPosition!.Value;
+            NearPose("taking the craft by a part must not move it", _toolsSnapshot[0].AssemblyPose.Position, held, 1e-3, Check);
+            _toolsCursor = placement.Cursor;
+        });
+
+        // The pointer moves: the craft follows it, and the grip point stays under the pointer.
+        Do(() => PushCursor(_toolsCursor + new Vector2(150, -70)));
+        Wait(0.25);
+        Do(() =>
+        {
+            var placement = Editor.Placement;
+            var error = (Pixel(placement.GripPoint!.Value) - placement.Cursor).Length();
+            var moved = (placement.HeldRootPosition!.Value - _toolsSnapshot[0].AssemblyPose.Position).Magnitude;
+            _tools["altPick"] = new { gripPixelError = error, movedMetres = moved };
+            Check(error < 2f, $"the grip point must stay under the pointer, it is {error:F2} px away");
+            Check(moved > 0.3, $"the craft must follow the pointer, it moved {moved:F3} m");
+            Shot("editor-alt-pick-lifted.png");
+        });
+        Wait(0.2);
+        // Put down with a plain click, as the root's whole-craft move is.
+        Do(() =>
+        {
+            Editor.Placement.Hover();
+            FlowCheckInput.Click(View, Editor.Placement.Cursor);
+        });
+        Wait(0.3);
+        Do(() =>
+        {
+            Check(!Editor.Placement.Placing, "the click must put the craft down");
+            var now = Editor.Draft.Entries;
+            Check(now.Count == _toolsSnapshot.Length, $"the craft must keep its {_toolsSnapshot.Length} parts, it has {now.Count}");
+            var first = now[0].AssemblyPose.Position - _toolsSnapshot[0].AssemblyPose.Position;
+            Check(first.Magnitude > 0.3, $"the craft must have moved, the root moved {first.Magnitude:F3} m");
+            for (var i = 0; i < _toolsSnapshot.Length; i++)
+            {
+                var a = _toolsSnapshot[i];
+                var b = now[i];
+                Check(a.EntryId == b.EntryId && a.ParentEntryId == b.ParentEntryId && a.SymmetryGroupId == b.SymmetryGroupId && a.Stage == b.Stage && a.ParentNodeKey == b.ParentNodeKey,
+                    $"part {i} ({a.PartName}) must keep its id, parent, nodes, symmetry group and stage");
+                var offset = (b.AssemblyPose.Position - a.AssemblyPose.Position) - first;
+                Check(offset.Magnitude < 1e-6, $"part {i} ({a.PartName}) must move by the same offset as the root, it is off by {offset.Magnitude:E2} m");
+                var relativeBefore = _toolsSnapshot[0].AssemblyPose.Inverse.Compose(a.AssemblyPose);
+                var relativeAfter = now[0].AssemblyPose.Inverse.Compose(b.AssemblyPose);
+                Check((relativeBefore.Position - relativeAfter.Position).Magnitude < 1e-6, $"part {i} ({a.PartName}) must keep its place relative to the root");
+                Check(Editor.Draft.IsConnectedToRoot(b.EntryId), $"part {i} ({a.PartName}) must still be connected to the root");
+            }
+            var hidden = Enumerable.Range(0, Editor.Scene.PlacedCount).Count(i => Editor.Scene.HolderAt(i) is { Visible: false });
+            Check(hidden == 0, $"every part must be drawn again after the craft is put down ({hidden} hidden)");
+            _tools["altPickPutDown"] = new { parts = now.Count, movedMetres = first.Magnitude };
+            Shot("editor-alt-pick-put-down.png");
+        });
+    }
+
+    /// <summary>Alt held with a left click on the aim target (plan 1717): the press and the release carry AltPressed, as a keyboard's Alt does.</summary>
+    private void AltClickAim()
+    {
+        var screen = Editor.Scene.Camera.UnprojectPosition(Editor.Scene.Frames.ToGodot(_aimTarget));
+        FlowCheckInput.Motion(View, screen);
+        View.PushInput(new InputEventMouseButton { Position = screen, GlobalPosition = screen, ButtonIndex = MouseButton.Left, Pressed = true, AltPressed = true, ButtonMask = MouseButtonMask.Left });
+        View.PushInput(new InputEventMouseButton { Position = screen, GlobalPosition = screen, ButtonIndex = MouseButton.Left, Pressed = false, AltPressed = true });
     }
 
     private static bool Close(Color a, Color b) => Math.Abs(a.R - b.R) < 0.02f && Math.Abs(a.G - b.G) < 0.02f && Math.Abs(a.B - b.B) < 0.02f;
