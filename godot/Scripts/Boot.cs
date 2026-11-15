@@ -1202,7 +1202,8 @@ public partial class Boot : Node3D
         if (harnessScenario == Harness.PartWindowScenario)
             _partWindowCheck = new PartWindowCheck(_session, _hud, _picker, _camera, _vessel, () => _radialUp, () => _harness!.FinishNow(), SaveShot, outDir, Log, _input);
         if (ShadeRayCheck.IsScenario(harnessScenario))
-            _shadeRayCheck = new ShadeRayCheck(_session, () => _vessel?.Root, _camera, outDir, SaveShot, () => GetTree().Quit(_shadeRayCheck!.Failed ? 1 : 0), Log);
+            _shadeRayCheck = new ShadeRayCheck(_session, () => _vessel?.Root, _camera, () => _sun?.DirectionToSun ?? Vector3.Up,
+                visible => { if (_hud is not null) _hud.Visible = visible; }, outDir, SaveShot, () => GetTree().Quit(_shadeRayCheck!.Failed ? 1 : 0), Log);
         if (harnessScenario == Harness.MessagesScenario)
             _messagesCheck = new MessagesCheck(_hud, _input, () => _harness!.FinishNow(), SaveShot, outDir);
         if (harnessScenario == Harness.HudLayoutScenario)
@@ -1539,6 +1540,8 @@ public partial class Boot : Node3D
             PoseNodes(frame, delta);
         using (PerfLog.Begin("effects"))
             UpdateEffects(delta, warp, paused: false);
+        using (PerfLog.Begin("solar-rays")) // plan 1715: the debug window's toggle (nothing while off)
+            UpdateSolarRays(delta);
         using (PerfLog.Begin("sound"))
             _sound?.Update(frame, _vessel!, _session, silent: warp > 1.0 + 1e-9);
         // Plan 504: the install's space ambience bed in a flight in vacuum (none in the air, where the wind plays).
@@ -2309,7 +2312,7 @@ public partial class Boot : Node3D
             _manoeuvreCheck?.DriveBeforeStep(_harness.SimSeconds);
             // The warp scenario steps at the rate the bar clicks set (the same rate the player's step runs at), the ascent at the rate its warp keys
             // gave; every other scenario at 1.
-            var stepWarp = _warpCheck?.Rate ?? _ascentCheck?.Rate ?? _manoeuvreCheck?.Rate ?? _mapCheck?.Rate ?? _mapPlumeCheck?.Rate ??_effectsCheck?.Rate ?? _evaCheck?.Rate ?? _landingCheck?.Rate ?? 1.0;
+            var stepWarp = _warpCheck?.Rate ?? _ascentCheck?.Rate ?? _manoeuvreCheck?.Rate ?? _mapCheck?.Rate ?? _mapPlumeCheck?.Rate ??_effectsCheck?.Rate ?? _evaCheck?.Rate ?? _landingCheck?.Rate ?? _shadeRayCheck?.Warp ?? 1.0; // plan 1715: the solar-shade scenario warps out of the planet's shadow
             // Plan 277: the smoke scenario holds the session still for its pause and warp phases; the scenario clock and the frame still run.
             // Plan 286: an open flight report stops the sim as it does in the player's loop.
             if ((_effectsCheck?.StepSession ?? true) && _report is null)

@@ -34,7 +34,9 @@ public sealed record DebugActions(
     DebugCareerActions? Career = null,
     Func<IReadOnlyList<string>>? CommNet = null,
     DebugFacilityActions? Facilities = null,
-    Periapsis.Sim.Presentation.CheatOptions? Cheats = null);
+    Periapsis.Sim.Presentation.CheatOptions? Cheats = null,
+    Func<bool>? SolarRaysOn = null,
+    Action<bool>? SetSolarRays = null);
 
 /// <summary>Plan 736: the debug window's building levels (any game mode): each building's name and level, and the setter that writes the level and rebuilds the space centre.</summary>
 /// <param name="List">The nine buildings: roster node name, display name, current level (1 to 3).</param>
@@ -287,6 +289,12 @@ public sealed partial class DebugWindow : DraggablePanel
             column.AddChild(_cheatElectricity);
             column.AddChild(_cheatPropellant);
             column.AddChild(_cheatHeat);
+            // Plan 1715: a display toggle, not a cheat: the flight draws each solar panel's shade rays while it is on (SolarRayOverlay; nothing is drawn while off).
+            if (_actions.SetSolarRays is { } setSolarRays)
+            {
+                _solarRays = CheatBox("ShowSolarRays", "#PERI_cheat_solar_rays", "#PERI_cheat_solar_rays_tip", _actions.SolarRaysOn?.Invoke() == true, setSolarRays);
+                column.AddChild(_solarRays);
+            }
             column.AddChild(UiKit.HorizontalDivider());
         }
 
@@ -357,6 +365,7 @@ public sealed partial class DebugWindow : DraggablePanel
     private CheckBox? _cheatElectricity;
     private CheckBox? _cheatPropellant;
     private CheckBox? _cheatHeat;
+    private CheckBox? _solarRays;
 
     /// <summary>Plan 1679: the three cheat checkboxes (electricity, propellant, no heating), or null when the window offers no cheats.</summary>
     public (CheckBox Electricity, CheckBox Propellant, CheckBox NoHeating)? CheatBoxes =>

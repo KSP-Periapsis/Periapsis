@@ -17,8 +17,11 @@ namespace Periapsis.GodotHead;
 /// The <c>solar-shade</c> scenario (plan 1703): a craft in orbit (<c>-site orbit</c>, <c>-craft</c> the test craft in <c>tools/shade</c>) turned so the sun lies in a set of
 /// directions in the craft's own frame, one after another. For each direction it reads every panel's share of the sun from the session (the answer the power uses) and the
 /// share the rays it draws say (<see cref="Periapsis.Sim.Resources.SolarPanelShade.DebugRays"/>, the same rays), and writes <c>harness-solar-shade.json</c> and a screenshot
-/// <c>shade-&lt;case&gt;.png</c>. The overlay is drawn only by this scenario: every panel's nine rays toward the sun, green where they reach it, red where a part
-/// stops them, and a yellow cross on the part that stops them.
+/// <c>shade-&lt;case&gt;.png</c>. The overlay is <see cref="SolarRayOverlay"/> (the same drawing as the flight's "Show solar rays" toggle, plan 1715).
+/// <para>
+/// Plan 1715: the pictures are taken in daylight. The scenario fails when the craft is in the planet's shadow or in its penumbra at a reading (a night picture shows
+/// nothing), each panel's EC/s is written beside its share, the HUD is hidden, and the camera stands on the sun's side of the craft so the sun lights the face it shows.
+/// </para>
 /// <para>
 /// The sun's body direction is set by turning the craft (<see cref="DemoFreePlaySession.SetPrimaryAttitude"/>): the new attitude is the old one times the turn that takes the
 /// wanted body direction to the one the session has now, so the sun lands where asked. The actual star still lights the craft from its own place, and the craft is turned
@@ -43,23 +46,23 @@ public sealed class ShadeRayCheck
     /// <summary>When the panels are told to extend (harness seconds); the deploy takes a few seconds, the first case waits for it.</summary>
     private const double DeploySeconds = 0.5;
 
+    /// <summary>
+    /// Plan 1715: the rails warp that takes the craft out of the planet's shadow (the start of the default orbit is in it: the 1703 pictures were taken there, at
+    /// night). The warp runs until the sun is in full view, and it is held to <see cref="DaylightGiveUpSeconds"/> of harness time.
+    /// </summary>
+    private const double DaylightWarp = 200.0;
+    private const double DaylightGiveUpSeconds = 8.0;
+
     /// <summary>The stock 1x6 panel's part name (the craft files of this scenario carry four).</summary>
     private const string PanelPartName = "solarPanels4";
 
+    /// <summary>Below this share of the sun the craft is in the planet's penumbra and the scenario fails (plan 1715: a picture must be in full daylight).</summary>
+    private const double DaylightShare = 0.999;
+
+    /// <summary>How far the camera stands from the craft's middle (metres), on the sun's side.</summary>
+    private const double CameraDistance = 6.5;
+
     private bool _deployed;
-
-    /// <summary>The length of a ray drawn when nothing stops it (metres).</summary>
-    private const double RayLength = 3.0;
-
-    /// <summary>Half the width of a drawn ray (metres): four lines a ray, so it reads at normal quality on the picture.</summary>
-    private const double RayHalfWidth = 0.025;
-
-    /// <summary>Half the length of a yellow marker cross on a part that stops a ray (metres).</summary>
-    private const double MarkerHalf = 0.12;
-
-    private static readonly Color Clear = new(0.2f, 1.0f, 0.3f);
-    private static readonly Color Blocked = new(1.0f, 0.15f, 0.1f);
-    private static readonly Color Marker = new(1.0f, 0.9f, 0.1f);
 
     /// <summary>One direction of the sun in the craft's assembly frame, and what it should show.</summary>
     public readonly record struct SunCase(string Name, Vec3 SunAssembly, bool ExpectAllClear);
@@ -78,19 +81,17 @@ public sealed class ShadeRayCheck
     private readonly DemoFreePlaySession _session;
     private readonly Func<Node3D?> _vesselRoot;
     private readonly OrbitCamera _camera;
+    private readonly Func<Vector3> _sunDirection;
+    private readonly Action<bool> _setHudVisible;
     private readonly string _outDir;
     private readonly Action<string> _saveShot;
     private readonly Action _finish;
     private readonly Action<string> _log;
     private readonly List<Dictionary<string, object?>> _report = new();
     private readonly List<string> _failures = new();
-    private readonly ImmediateMesh _mesh = new();
-    private readonly StandardMaterial3D _material = new()
-    {
-        ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-        VertexColorUseAsAlbedo = true,
-    };
-    private readonly MeshInstance3D _overlay;
+    private readonly SolarRayOverlay _rays = new();
+    private bool _hudHidden;
+
     /// <summary>The case the sun was last turned to (-1: none yet).</summary>
     private int _turnedFor = -1;
 
@@ -104,16 +105,19 @@ public sealed class ShadeRayCheck
     public bool Failed => _failures.Count > 0;
 
     /// <param name="vesselRoot">The primary vessel's root node, looked up each frame: the head rebuilds the vessel's nodes at a stage press or a site change, and a freed root is not drawn in.</param>
-    public ShadeRayCheck(DemoFreePlaySession session, Func<Node3D?> vesselRoot, OrbitCamera camera, string outDir, Action<string> saveShot, Action finish, Action<string> log)
+    /// <param name="sunDirection">The direction to the sun in the flight scene's world (the light's own), which the camera stands on the side of.</param>
+    /// <param name="setHudVisible">Shows or hides the flight HUD (plan 1715: the pictures are taken without it).</param>
+    public ShadeRayCheck(DemoFreePlaySession session, Func<Node3D?> vesselRoot, OrbitCamera camera, Func<Vector3> sunDirection, Action<bool> setHudVisible, string outDir, Action<string> saveShot, Action finish, Action<string> log)
     {
         _session = session;
         _vesselRoot = vesselRoot;
         _camera = camera;
+        _sunDirection = sunDirection;
+        _setHudVisible = setHudVisible;
         _outDir = outDir;
         _saveShot = saveShot;
         _finish = finish;
         _log = log;
-        _overlay = new MeshInstance3D { Mesh = _mesh, Name = "SolarShadeRays" };
     }
 
     /// <summary>The vessel root the overlay hangs under, or null when there is none (then nothing is drawn). The overlay follows the root when the head builds a new one.</summary>
@@ -122,19 +126,43 @@ public sealed class ShadeRayCheck
         var root = _vesselRoot();
         if (root is null || !GodotObject.IsInstanceValid(root))
             return null;
-        if (!ReferenceEquals(_overlay.GetParent(), root))
-        {
-            _overlay.GetParent()?.RemoveChild(_overlay);
-            root.AddChild(_overlay);
-        }
+        _rays.AttachTo(root);
         return root;
     }
 
     public static bool IsScenario(string? scenario) => scenario == Scenario;
 
-    /// <summary>Turns the craft to the case's sun direction when its case starts (before the step, as the other checks do).</summary>
+    /// <summary>The time warp the harness steps the flight at this frame (1 once the craft is in daylight; the rails warp while it is not).</summary>
+    public double Warp { get; private set; } = 1.0;
+
+    private bool _daylight;
+
+    /// <summary>
+    /// Turns the craft to the case's sun direction when its case starts (before the step, as the other checks do). Before the first case, warps the flight
+    /// until the craft is out of the planet's shadow (plan 1715).
+    /// </summary>
     public void DriveBeforeStep(double t)
     {
+        if (!_daylight && t >= DeploySeconds)
+        {
+            if (!_session.LastEcInShadow && _session.LastEcSunShare >= DaylightShare)
+            {
+                _daylight = true;
+                Warp = 1.0;
+                _log($"[Periapsis.Godot] solar-shade: in daylight (sun share {_session.LastEcSunShare:0.000}) at harness {t:0.0} s");
+            }
+            else if (t >= DaylightGiveUpSeconds)
+            {
+                _daylight = true;
+                Warp = 1.0;
+                _failures.Add($"the craft did not come out of the planet's shadow by {t:0.0} s (sun share {_session.LastEcSunShare:0.000})");
+            }
+            else
+            {
+                Warp = DaylightWarp;
+                return;
+            }
+        }
         if (!_deployed && t >= DeploySeconds)
         {
             // The panels are extended and then track the sun (the owner's state; a stowed panel is drawn and shaded from another place).
@@ -178,10 +206,15 @@ public sealed class ShadeRayCheck
         }
 
         var root = CurrentRoot();
-        var fans = _session.PanelShadeRays(RayLength);
+        var fans = _session.PanelShadeRays(SolarRayOverlay.RayLength);
         if (root is null)
             return;
-        Redraw(fans);
+        if (!_hudHidden)
+        {
+            _setHudVisible(false);
+            _hudHidden = true;
+        }
+        _rays.Draw(fans, _session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts, _session.PrimaryCentreOfMassBodyFrame);
         PlaceCamera(root);
         if (_measured || t < FirstCaseSeconds + _case * CaseSeconds + SettleSeconds)
             return;
@@ -202,22 +235,30 @@ public sealed class ShadeRayCheck
 
     private void Measure(SunCase sunCase, IReadOnlyList<SolarPanelShade.PanelRayFan> fans)
     {
+        var sunShare = _session.LastEcSunShare;
+        var inShadow = _session.LastEcInShadow;
+        if (inShadow || sunShare < DaylightShare)
+            _failures.Add($"{sunCase.Name}: the craft is in the planet's shadow (sun share {sunShare:0.000}, occluder body {_session.LastEcOccluderBodyId?.ToString() ?? "none"}): the picture would be dark");
         var names = _session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts?
             .Where(p => p.PartInstanceId is not null)
             .ToDictionary(p => p.PartInstanceId!, p => p.PartName ?? "?", StringComparer.Ordinal) ?? new Dictionary<string, string>();
         var panels = new List<Dictionary<string, object?>>();
+        var totalEc = 0.0;
         foreach (var fan in fans)
         {
             var clear = fan.HitPartIds.Count(h => h is null);
             var fanShare = (double)clear / fan.HitPartIds.Length;
             var simShare = _session.ShadedPanels.ContainsKey(fan.PartInstanceId) ? 0.0
                 : _session.PartlyShadedPanels.TryGetValue(fan.PartInstanceId, out var lit) ? lit : 1.0;
+            var ecPerSecond = _session.GetSolarPanelExposure(DemoFreePlaySession.PrimaryVesselIndex, fan.PartInstanceId) is { } exposure ? exposure.EcPerSecond : 0.0;
+            totalEc += ecPerSecond;
             var blockers = fan.HitPartIds.Where(h => h is not null).Select(h => names.TryGetValue(h!, out var n) ? n + " " + h : h!).Distinct().ToArray();
             panels.Add(new Dictionary<string, object?>
             {
                 ["panel"] = names.TryGetValue(fan.PartInstanceId, out var pn) ? pn + " " + fan.PartInstanceId : fan.PartInstanceId,
                 ["simShare"] = System.Math.Round(simShare, 3),
                 ["rayShare"] = System.Math.Round(fanShare, 3),
+                ["ecPerSecond"] = System.Math.Round(ecPerSecond, 4),
                 ["raysClear"] = clear,
                 ["rays"] = fan.HitPartIds.Length,
                 ["blockers"] = blockers,
@@ -233,10 +274,14 @@ public sealed class ShadeRayCheck
             ["sunAssembly"] = new[] { sunCase.SunAssembly.X, sunCase.SunAssembly.Y, sunCase.SunAssembly.Z },
             ["sunBodyNow"] = Show(_session.SunDirectionBodyFrame.Normalized),
             ["expectAllClear"] = sunCase.ExpectAllClear,
+            ["ecInShadow"] = inShadow,
+            ["sunShare"] = System.Math.Round(sunShare, 4),
+            ["occluderBodyId"] = _session.LastEcOccluderBodyId,
+            ["totalEcPerSecond"] = System.Math.Round(totalEc, 4),
             ["panels"] = panels,
         });
-        _log("[Periapsis.Godot] solar-shade: " + sunCase.Name + ": " + string.Join(" ", panels.Select(p => $"{p["simShare"]:0.00}"))
-            + $"; root {CurrentRoot()?.GlobalPosition}, camera {_camera.GlobalPosition}, fans {fans.Count}, overlay visible {_overlay.IsVisibleInTree()}, surfaces {_mesh.GetSurfaceCount()}");
+        _log("[Periapsis.Godot] solar-shade: " + sunCase.Name + ": " + string.Join(" ", panels.Select(p => $"{p["simShare"]:0.00} {p["ecPerSecond"]:0.000} EC/s"))
+            + $"; sun share {sunShare:0.000}, in shadow {inShadow}; root {CurrentRoot()?.GlobalPosition}, camera {_camera.GlobalPosition}, fans {fans.Count}, overlay drawn {_rays.Drawn}");
     }
 
     private void Finish()
@@ -252,59 +297,15 @@ public sealed class ShadeRayCheck
         _finish();
     }
 
-    /// <summary>The overlay: each ray, green when clear, red when a part stops it; a yellow cross on each part a ray meets.</summary>
-    private void Redraw(IReadOnlyList<SolarPanelShade.PanelRayFan> fans)
-    {
-        var com = _session.PrimaryCentreOfMassBodyFrame;
-        var parts = _session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts;
-        _mesh.ClearSurfaces();
-        _mesh.SurfaceBegin(Mesh.PrimitiveType.Lines, _material);
-        var hit = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var fan in fans)
-            for (var s = 0; s < fan.Origins.Length; s++)
-            {
-                var stopped = fan.HitPartIds[s] is not null;
-                var colour = stopped ? Blocked : Clear;
-                Ray(fan.Origins[s], fan.Ends[s], colour, com);
-                if (fan.HitPartIds[s] is { } id)
-                    hit.Add(id);
-            }
-        if (parts is not null)
-            foreach (var part in parts)
-            {
-                if (part.PartInstanceId is not { } id || !hit.Contains(id))
-                    continue;
-                var at = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Position);
-                Ray(at + new Vec3(MarkerHalf, 0, 0), at - new Vec3(MarkerHalf, 0, 0), Marker, com);
-                Ray(at + new Vec3(0, MarkerHalf, 0), at - new Vec3(0, MarkerHalf, 0), Marker, com);
-                Ray(at + new Vec3(0, 0, MarkerHalf), at - new Vec3(0, 0, MarkerHalf), Marker, com);
-            }
-        _mesh.SurfaceEnd();
-    }
-
-    /// <summary>A segment drawn as four lines round its axis, so it is a few pixels wide on the picture.</summary>
-    private void Ray(Vec3 a, Vec3 b, Color colour, Vec3 com)
-    {
-        var d = (b - a).Normalized;
-        var across = Vec3.Cross(d, System.Math.Abs(d.Z) < 0.9 ? Vec3.UnitZ : Vec3.UnitX).Normalized;
-        var up = Vec3.Cross(d, across).Normalized;
-        foreach (var offset in new[] { across * RayHalfWidth, up * RayHalfWidth, across * -RayHalfWidth, up * -RayHalfWidth })
-            Line(a + offset, b + offset, colour, com);
-    }
-
-    private void Line(Vec3 a, Vec3 b, Color colour, Vec3 com)
-    {
-        _mesh.SurfaceSetColor(colour);
-        _mesh.SurfaceAddVertex(GodotFrames.Position(a - com));
-        _mesh.SurfaceSetColor(colour);
-        _mesh.SurfaceAddVertex(GodotFrames.Position(b - com));
-    }
-
-    /// <summary>Frames the craft from the side and a little above, its middle at the centre of the picture, at a distance the craft's panels fill.</summary>
+    /// <summary>
+    /// Frames the craft from the side of the sun: the camera stands between the craft and the sun, a little above, so the face the sun lights is the one it sees.
+    /// The craft's middle is at the centre of the picture.
+    /// </summary>
     private void PlaceCamera(Node3D root)
     {
-        var target = root.GlobalPosition + new Vector3(0, 0.6f, 0);
-        var eye = target + new Vector3(2.6f, 1.6f, 5.2f);
+        var target = root.GlobalPosition + new Vector3(0, 0.3f, 0);
+        var toSun = _sunDirection().Normalized();
+        var eye = target + toSun * (float)CameraDistance + new Vector3(0, 0.5f, 0);
         _camera.SetFreeView(eye, target, Vector3.Up);
         _camera.UpdateOrbit(Vector3.Zero);
     }

@@ -20,6 +20,39 @@ public partial class Boot
     private DebugWindow? _debugWindow;
     private CanvasLayer? _debugLayer;
 
+    /// <summary>Plan 1715: the debug window's "Show solar rays" toggle. Session only (not saved); off, the flight computes and draws nothing for it.</summary>
+    private bool _showSolarRays;
+    private SolarRayOverlay? _solarRayOverlay;
+    private double _solarRayClock;
+
+    /// <summary>Plan 1715: the rays are redrawn this often (seconds of real time); the panels turn slowly, so 10 Hz reads as live.</summary>
+    private const double SolarRayRedrawSeconds = 0.1;
+
+    /// <summary>
+    /// Plan 1715: draws each solar panel's shade rays on the active craft while the debug window's toggle is on (the same drawing as the harness's solar-shade
+    /// scenario). Off, it only checks the flag, and clears the rays once when they were drawn.
+    /// </summary>
+    private void UpdateSolarRays(double delta)
+    {
+        if (!_showSolarRays || _session is null || _hubActive || _session.Frozen || _vessel?.Root is not { } root || !GodotObject.IsInstanceValid(root)
+            || _session.World.Vessels.Count <= DemoFreePlaySession.PrimaryVesselIndex)
+        {
+            if (_solarRayOverlay is { Drawn: true } drawn && GodotObject.IsInstanceValid(drawn.Node))
+                drawn.Clear();
+            return;
+        }
+        _solarRayClock -= delta;
+        if (_solarRayClock > 0.0)
+            return;
+        _solarRayClock = SolarRayRedrawSeconds;
+        if (_solarRayOverlay is { } old && !GodotObject.IsInstanceValid(old.Node))
+            _solarRayOverlay = null; // its root was freed (a new craft): a new overlay under the new root
+        _solarRayOverlay ??= new SolarRayOverlay();
+        _solarRayOverlay.AttachTo(root);
+        _solarRayOverlay.Draw(_session.PanelShadeRays(SolarRayOverlay.RayLength), _session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts,
+            _session.PrimaryCentreOfMassBodyFrame);
+    }
+
     /// <summary>The debug window, or null while it is closed.</summary>
     public DebugWindow? OpenDebugWindow => _debugWindow;
 
@@ -65,7 +98,9 @@ public partial class Boot
                     () => Periapsis.Sim.Career.FacilityBuildings.All.Select(b => (b, HubFacilityRules.DisplayName(b), levels.LevelOf(b))).ToList(),
                     (building, level) => levels.DebugSetLevel(building, level))
                 : null,
-            session.Cheats));
+            session.Cheats,
+            SolarRaysOn: () => _showSolarRays,
+            SetSolarRays: on => _showSolarRays = on));
         _debugWindow.CloseRequested += CloseDebug;
         _debugLayer.AddChild(_debugWindow);
         if (_debugWindow.Moved)
