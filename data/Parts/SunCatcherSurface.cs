@@ -28,7 +28,7 @@ public static class SunCatcherSurface
     /// <summary>The tracking pivot of a deployable panel with no <c>pivotName</c> (docs/21 section 6.1, [P]).</summary>
     public const string DefaultPivotName = "sunPivot";
 
-    /// <summary>The surface's nine sample points and the pivot's origin, both in the model frame; the pivot is null when the model has no object of its name.</summary>
+    /// <summary>The surface's nine sample points and the pivot's origin, both in the part frame (the frame the support points are in, plan 1720); the pivot is null when the model has no object of its name.</summary>
     public readonly record struct Surface(IReadOnlyList<(double X, double Y, double Z)> Samples, (double X, double Y, double Z)? Pivot);
 
     /// <summary>
@@ -91,28 +91,72 @@ public static class SunCatcherSurface
         {
             return null;
         }
-        if (extract.RootObject is not { } root)
+        if (extract.RootObject is null)
             return null;
 
-        // Plan 1703: the deployed pose when the caller has one (the clip at its end), else the stored pose the file gives.
+        // Plan 1703: the deployed pose when the caller has one (the clip at its end), else the stored pose the file gives. Plan 1720: the poses belong to the
+        // part's first model only; the blocks the part draws beside it keep their stored poses.
         var poses = deployedPosesOf?.Invoke(part, extract);
-        var target = Chain(root, raycastName);
-        if (target is null)
-            return null;
-        var points = new List<double[]>();
-        GatherVertices(target[^1], PathOf(target, target.Count - 1), points, poses);
-        var samples = SampleGrid(points);
-        if (samples is null)
-            return null;
+        foreach (var block in PlacedBlocks(part, installRoot, extract))
+        {
+            var blockPoses = block.IsFirst ? poses : null;
+            var target = Chain(block.Root, raycastName);
+            if (target is null)
+                continue;
+            var points = new List<double[]>();
+            GatherVertices(target[^1], PathOf(target, target.Count - 1), points, blockPoses);
+            var samples = SampleGrid(points);
+            if (samples is null)
+                return null;
 
-        // The grid is in the target's frame: take it up the target's chain to the model root.
-        var toRoot = new List<(double X, double Y, double Z)>(samples.Count);
-        foreach (var s in samples)
-            toRoot.Add(ToRoot(target, s, poses));
+            // The grid is in the target's frame: take it up the target's chain to the model root, then to the part (the block's placement).
+            var toPart = new List<(double X, double Y, double Z)>(samples.Count);
+            foreach (var s in samples)
+                toPart.Add(ToRoot(target, s, blockPoses, block.Start));
 
-        var pivotChain = Chain(root, pivotName);
-        (double X, double Y, double Z)? pivot = pivotChain is null ? null : ToRoot(pivotChain, (0, 0, 0), poses);
-        return new Surface(toRoot, pivot);
+            var pivotChain = Chain(block.Root, pivotName);
+            (double X, double Y, double Z)? pivot = pivotChain is null ? null : ToRoot(pivotChain, (0, 0, 0), blockPoses, block.Start);
+            return new Surface(toPart, pivot);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Plan 1720: where a model block sits in the part frame, the transform the drawn model gets from its <c>MODEL</c> block (position, rotation, and scale times the part's model
+    /// scale; the same placement <see cref="PartMeshBounds.BlockSet"/> and the support points use). The model root's own position is not part of it (the root is placed by the block).
+    /// </summary>
+    private readonly record struct Start((double X, double Y, double Z) Position, (double X, double Y, double Z, double W) Rotation, (double X, double Y, double Z) Scale)
+    {
+        /// <summary>A point of the block's model frame, in the part frame: scale, then rotation, then translation.</summary>
+        public (double X, double Y, double Z) Apply((double X, double Y, double Z) p)
+        {
+            var (rx, ry, rz) = Rotate((Rotation.X, Rotation.Y, Rotation.Z, Rotation.W), (p.X * Scale.X, p.Y * Scale.Y, p.Z * Scale.Z));
+            return (rx + Position.X, ry + Position.Y, rz + Position.Z);
+        }
+    }
+
+    /// <summary>One model the part draws: its root object, its placement, and whether it is the part's first model (the one deployed poses are read from).</summary>
+    private readonly record struct PlacedBlock(ObjectNode Root, Start Start, bool IsFirst);
+
+    /// <summary>
+    /// Plan 1720: the models a part draws, each with its placement. A part with one model block and no placement of its own gets the model at the origin (the part's model scale
+    /// only, and the block's position line when it has one, as the support points read it); a part drawn from several blocks, or turned by its block, gets each block at its own place.
+    /// </summary>
+    private static List<PlacedBlock> PlacedBlocks(PartDefinition part, string installRoot, ModelExtract first)
+    {
+        var result = new List<PlacedBlock>();
+        var set = PartMeshBounds.BlockSet.Of(first, part, installRoot);
+        if (set is null)
+        {
+            var (x, y, z) = PartModelBlockPosition.Read(part);
+            var s = part.ModelScale;
+            result.Add(new PlacedBlock(first.RootObject!, new Start((x, y, z), (0, 0, 0, 1), (s, s, s)), true));
+            return result;
+        }
+        foreach (var block in set.Blocks)
+            if (block.Extract.RootObject is { } root)
+                result.Add(new PlacedBlock(root, new Start(block.Position, block.Rotation, block.Scale), ReferenceEquals(block.Extract, first)));
+        return result;
     }
 
     /// <summary>The chain of objects from the root down to the first object of this name, root first; null when there is none.</summary>
@@ -155,6 +199,9 @@ public static class SunCatcherSurface
     /// <summary>The vertices under <paramref name="node"/> (at <paramref name="path"/>); <paramref name="stack"/> holds the objects from the target's child down to its parent.</summary>
     private static void GatherBelow(ObjectNode node, string path, List<(ObjectNode Node, string Path)> stack, List<double[]> points, IReadOnlyDictionary<string, NodePose>? poses)
     {
+        // Plan 1720: an inactive object is not drawn, so its vertices are not the panel's face (the walk of PartMeshBounds skips it the same way).
+        if (!node.IsActive)
+            return;
         stack.Add((node, path));
         foreach (var mesh in node.Meshes)
             AddMesh(mesh, stack, points, poses);
@@ -165,6 +212,9 @@ public static class SunCatcherSurface
 
     private static void AddMesh(MeshData mesh, List<(ObjectNode Node, string Path)> stack, List<double[]> points, IReadOnlyDictionary<string, NodePose>? poses)
     {
+        // Plan 1720: a collision mesh is not drawn (the walk of PartMeshBounds skips it too).
+        if (mesh.IsCollision)
+            return;
         var v = mesh.Positions;
         for (var i = 0; i + 2 < v.Length; i += 3)
         {
@@ -215,25 +265,30 @@ public static class SunCatcherSurface
         return result;
     }
 
-    /// <summary>A point in the frame of the chain's last object, taken up to the root (the chain is root first).</summary>
-    private static (double X, double Y, double Z) ToRoot(List<ObjectNode> chain, (double X, double Y, double Z) p, IReadOnlyDictionary<string, NodePose>? poses)
+    /// <summary>A point in the frame of the chain's last object, taken up to the part frame (the chain is root first; the block's placement last).</summary>
+    private static (double X, double Y, double Z) ToRoot(List<ObjectNode> chain, (double X, double Y, double Z) p, IReadOnlyDictionary<string, NodePose>? poses, Start start)
     {
         for (var k = chain.Count - 1; k >= 0; k--)
             p = Apply(chain[k], PathOf(chain, k), p, poses);
-        return p;
+        return start.Apply(p);
     }
 
-    /// <summary>One object's transform: a point in its own frame taken to its parent's frame (scale, then rotation, then translation). A pose given for its path replaces the stored one.</summary>
+    /// <summary>
+    /// One object's transform: a point in its own frame taken to its parent's frame (scale, then rotation, then translation). A pose given for its path replaces the stored one.
+    /// Plan 1720: the model root's own position is not applied (the loader zeroes it, as <see cref="PartMeshBounds"/> walks the drawn model): a model file's root can carry a
+    /// translation (ReStock's 1x6 panel does, 0.5 m), which the drawn panel does not have. Its rotation and scale are kept.
+    /// </summary>
     private static (double X, double Y, double Z) Apply(ObjectNode node, string path, (double X, double Y, double Z) p, IReadOnlyDictionary<string, NodePose>? poses)
     {
+        var isRoot = path.Length == 0;
         if (poses is not null && poses.TryGetValue(path, out var pose))
         {
             var (px, py, pz) = Rotate(pose.Rotation, (p.X * pose.Scale.X, p.Y * pose.Scale.Y, p.Z * pose.Scale.Z));
-            return (px + pose.Position.X, py + pose.Position.Y, pz + pose.Position.Z);
+            return isRoot ? (px, py, pz) : (px + pose.Position.X, py + pose.Position.Y, pz + pose.Position.Z);
         }
         var s = node.Scale.Length >= 3 ? node.Scale : new float[] { 1f, 1f, 1f };
         var r = node.Rotation.Length >= 4 ? node.Rotation : new float[] { 0f, 0f, 0f, 1f };
-        var t = node.Position.Length >= 3 ? node.Position : new float[] { 0f, 0f, 0f };
+        var t = node.Position.Length >= 3 && !isRoot ? node.Position : new float[] { 0f, 0f, 0f };
         var (rx, ry, rz) = Rotate(((double)r[0], (double)r[1], (double)r[2], (double)r[3]), (p.X * s[0], p.Y * s[1], p.Z * s[2]));
         return (rx + t[0], ry + t[1], rz + t[2]);
     }

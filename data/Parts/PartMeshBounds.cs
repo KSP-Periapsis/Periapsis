@@ -212,6 +212,36 @@ public static class PartMeshBounds
     }
 
     /// <summary>
+    /// Plan 1720: <see cref="ForEachTriangle"/> with the nodes at <paramref name="poses"/> walked at those poses (a deployable's deployed end): the faces of a deployed panel
+    /// as the head draws it, for a check that a sample point lies on the drawn face.
+    /// </summary>
+    public static void ForEachTrianglePosed(ModelExtract extract, Func<string, bool>? objectActive, IReadOnlyDictionary<string, SunCatcherSurface.NodePose> poses,
+        Action<(double X, double Y, double Z), (double X, double Y, double Z), (double X, double Y, double Z)> visit)
+    {
+        WalkRenderMeshes(extract, objectActive, (mesh, rot, pos, scale) =>
+        {
+            var p = mesh.Positions;
+            var vertexCount = p.Length / 3;
+            var carried = new (double X, double Y, double Z)[vertexCount];
+            for (var v = 0; v < vertexCount; v++)
+            {
+                var w = Add(pos, Rotate(rot, (p[v * 3] * scale.x, p[v * 3 + 1] * scale.y, p[v * 3 + 2] * scale.z)));
+                carried[v] = (w.x, w.y, w.z);
+            }
+            foreach (var submesh in mesh.Submeshes)
+            {
+                var ix = submesh.Indices;
+                for (var i = 0; i + 2 < ix.Length; i += 3)
+                {
+                    if (ix[i] < 0 || ix[i + 1] < 0 || ix[i + 2] < 0 || ix[i] >= vertexCount || ix[i + 1] >= vertexCount || ix[i + 2] >= vertexCount)
+                        continue;
+                    visit(carried[ix[i]], carried[ix[i + 1]], carried[ix[i + 2]]);
+                }
+            }
+        }, poses: poses);
+    }
+
+    /// <summary>
     /// Plan 1010: the model blocks of a part that are drawn together (every <c>MODEL</c> block: the first, with its own placement, and the later ones, <see cref="PartModelBlocks.Extras"/>), each with the
     /// transform that takes its model frame to the part frame at the part's model scale. Null when the part has one block with no placement of its own, or <paramref name="installRoot"/> is null:
     /// the caller then keeps the plain single-model path (the position-only rule of plan 890).
