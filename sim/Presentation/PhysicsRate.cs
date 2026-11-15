@@ -43,6 +43,9 @@ public enum PhysicsRateReason
 
     /// <summary>A part's deploy clip is advancing: an antenna, panel, radiator, leg, bay or any other animation (plan 1543). At 10 Hz its pose would step.</summary>
     PartAnimation = 512,
+
+    /// <summary>An engine is producing thrust (<see cref="PhysicsRateInputs.ThrustActive"/>). A steady burn changes nothing from one tick to the next, so without this reason the rate would drop to low after the hold and the readouts would step (plan 1696).</summary>
+    Thrust = 1024,
 }
 
 /// <summary>What the session knows about the primary vessel at the start of a frame (plan 1494). Plain values, so the choice is a pure function.</summary>
@@ -57,6 +60,7 @@ public enum PhysicsRateReason
 /// <param name="HoverActive">A hover controller is holding.</param>
 /// <param name="RoboticsMoving">A servo moved or a rotor spins in the last step (plan 1495).</param>
 /// <param name="PartAnimating">A deploy clip advanced in the last step (plan 1543).</param>
+/// <param name="ThrustActive">An engine produced thrust in the last step (plan 1696): a steady burn holds the high rate for as long as it lasts.</param>
 public readonly record struct PhysicsRateInputs(
     bool SurfaceContact = false,
     bool NearSurface = false,
@@ -68,7 +72,8 @@ public readonly record struct PhysicsRateInputs(
     bool EngineChanging = false,
     bool HoverActive = false,
     bool RoboticsMoving = false,
-    bool PartAnimating = false)
+    bool PartAnimating = false,
+    bool ThrustActive = false)
 {
     /// <summary>Empty space, nothing happening. (<c>new PhysicsRateInputs()</c> and <c>default</c> are not this: a struct's own default puts a craft at 0 m.)</summary>
     public static PhysicsRateInputs Quiet => new(SurfaceContact: false);
@@ -110,6 +115,8 @@ public static class PhysicsRateSelector
             reasons |= PhysicsRateReason.Robotics;
         if (inputs.PartAnimating)
             reasons |= PhysicsRateReason.PartAnimation;
+        if (inputs.ThrustActive)
+            reasons |= PhysicsRateReason.Thrust;
         return reasons;
     }
 

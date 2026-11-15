@@ -3646,7 +3646,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var lapStep = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         // Plan 1485: a step taken outside StepFrame (rails, the hub, a test) leaves no earlier pose to blend with.
         if (!_stepInsideFrame)
+        {
             _poseBlend.Invalidate();
+            _hudBefore = null; // plan 1696: the HUD's earlier state goes with the pose's
+        }
         if (!_inRailsStepFrame)
             _railsFrameDriven = false; // plan 1578: a step taken by hand ends the head's rails-warp gating of upkeep
         RefreshSasAvailability();

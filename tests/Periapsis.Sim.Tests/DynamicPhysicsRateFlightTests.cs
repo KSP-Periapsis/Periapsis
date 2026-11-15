@@ -93,7 +93,9 @@ public class DynamicPhysicsRateFlightTests
         Assert.Equal(30.0, session.PhysicsRateHz, 1e-9);
         Assert.True(session.PhysicsRateReasons.HasFlag(PhysicsRateReason.EngineSpool));
         // With the throttle left where it is, the reason ends (the engine here does not spool) and the hold runs out.
-        Frames(session, 4.0);
+        // The throttle comes back to zero: the engine stops producing thrust (plan 1696: a burn is a reason of its own), the spool runs down, then the hold runs out.
+        session.SetControls(session.CurrentControls with { Throttle = 0.0 });
+        Frames(session, 10.0);
         Assert.Equal(10.0, session.PhysicsRateHz, 1e-9);
         session.SetControls(session.CurrentControls with { StageRequested = true });
         session.StepFrame(1.0 / Fps, 1.0);
@@ -274,12 +276,12 @@ public class DynamicPhysicsRateFlightTests
     }
 
     [Fact]
-    public void A_long_vacuum_burn_at_the_low_rate_ends_within_ten_percent_of_a_fixed_50_hz_run()
+    public void A_long_vacuum_burn_holds_the_high_rate_and_ends_within_ten_percent_of_a_fixed_50_hz_run()
     {
         var fixedRun = Burn(50.0, 50.0, 25.0);
         var dynamicRun = Burn(30.0, 10.0, 25.0);
-        // The burn really ran at the low rate for most of its length (the hold is 3 s, the throttle is constant).
-        Assert.Equal(10.0, dynamicRun.MinHz, 1e-9);
+        // Plan 1696: a steady burn is a reason for the high rate for its whole length (the thrust reason), so the dynamic run never drops to the low rate.
+        Assert.Equal(30.0, dynamicRun.MinHz, 1e-9);
         Assert.Equal(50.0, fixedRun.MinHz, 1e-9);
         // The same real time gave the same sim time within one low tick.
         Assert.InRange(System.Math.Abs(fixedRun.Ut - dynamicRun.Ut), 0.0, 0.1 + 1e-6);

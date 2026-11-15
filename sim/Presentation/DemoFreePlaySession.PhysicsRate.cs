@@ -96,7 +96,9 @@ public sealed partial class DemoFreePlaySession
             EngineChanging: engineChanging,
             HoverActive: HoverEngineActive(),
             RoboticsMoving: _servoMovedInStep || _rotorSpinningInStep,
-            PartAnimating: _deployMovingInStep);
+            PartAnimating: _deployMovingInStep,
+            // Plan 1696: an engine that gave thrust in the last step (the flag the burn's own readouts read; one comparison, no part scan).
+            ThrustActive: IsThrusting);
     }
 
     private static bool AnyRcsFiring(double[]? duty)

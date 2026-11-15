@@ -2681,7 +2681,8 @@ public partial class Boot : Node3D
         // Plan 1599: each part of the HUD update is its own guard. An exception in one (a node whose orbit the maths refused) is logged once and must not stop
         // the frame: the keys, the pause menu and the message timers run after it.
         FlightHudSnapshot? snapshot = null;
-        GuardHud("hud.snapshot", () => snapshot = _session.BuildFlightHudSnapshot());
+        // Plan 1696: the readouts are drawn between the last two ticks, as the picture is (the plain snapshot when no blend is in force).
+        GuardHud("hud.snapshot", () => snapshot = _session.BuildFlightHudSnapshotBlended());
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.build-snapshot", ref lap);
         if (snapshot is { } hud)
         {
@@ -2695,7 +2696,7 @@ public partial class Boot : Node3D
                     navballView.TickCounter = _session.PhysicsTicksTotal;
                 }
                 // The resource summary is built only while the panel is open: it is only needed to draw it.
-                _hud.Refresh(hud, _session.CurrentStage, _session.UniversalTime, warp,
+                _hud.Refresh(hud, _session.CurrentStage, _session.RenderUniversalTime, warp,
                     _hud.ResourcesOpen ? _session.BuildResourceSummary() : null, _input?.RefusedRate);
             });
         }

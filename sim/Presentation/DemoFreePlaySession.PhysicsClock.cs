@@ -44,7 +44,40 @@ public sealed partial class DemoFreePlaySession
     public bool InterpolateRender { get; set; }
 
     /// <summary>Forgets the earlier pose: the next frame draws the current state whole (a teleport the head or a mode knows of).</summary>
-    public void InvalidatePoseBlend() => _poseBlend.Invalidate();
+    public void InvalidatePoseBlend()
+    {
+        _poseBlend.Invalidate();
+        _hudBefore = null;
+    }
+
+    /// <summary>
+    /// Plan 1696: the HUD snapshot of the state before the last tick, and the universal time it was taken at. Taken in <see cref="StepFrame"/> with the pose
+    /// (<see cref="InterpolateRender"/> only), so the HUD's continuous readouts can be drawn between the same two ticks as the picture.
+    /// </summary>
+    private FlightHudSnapshot? _hudBefore;
+    private double _hudBeforeUt;
+
+    /// <summary>
+    /// Plan 1696: the HUD snapshot drawn at <see cref="RenderBlendAlpha"/> between the last two ticks (<see cref="FlightHudBlend"/>): the altitudes, speeds, apsides and the
+    /// burn's remaining Δv and countdown move smoothly at a low physics rate. The plain snapshot when no blend is in force (rails warp, a frame with no tick before it,
+    /// a step taken by hand, a reset).
+    /// </summary>
+    public FlightHudSnapshot? BuildFlightHudSnapshotBlended()
+    {
+        var current = BuildFlightHudSnapshot();
+        if (current is not { } later || _hudBefore is not { } earlier || _renderBlendAlpha is not { } alpha)
+            return current;
+        return FlightHudBlend.Blend(earlier, later, alpha);
+    }
+
+    /// <summary>
+    /// Plan 1696: the universal time the HUD draws, between the last two ticks at <see cref="RenderBlendAlpha"/> (the time a readout shows follows the picture); equal to
+    /// <see cref="DemoFreePlaySession.UniversalTime"/> when no blend is in force.
+    /// </summary>
+    public double RenderUniversalTime =>
+        _hudBefore is not null && _renderBlendAlpha is { } alpha && World.UniversalTime > _hudBeforeUt
+            ? _hudBeforeUt + (World.UniversalTime - _hudBeforeUt) * System.Math.Clamp(alpha, 0.0, 1.0)
+            : World.UniversalTime;
 
     /// <summary>The accumulator of this session (read-only view for the debug line, the warp indicator and tests).</summary>
     public PhysicsClock PhysicsClock => _physicsClock;
@@ -126,6 +159,7 @@ public sealed partial class DemoFreePlaySession
         _physicsClock = new PhysicsClock(1.0 / high, 1.0 / high);
         _clockInPhysics = false;
         _renderBlendAlpha = null;
+        _hudBefore = null;
         ResetRateTracking();
     }
 
@@ -140,6 +174,7 @@ public sealed partial class DemoFreePlaySession
         _railsFrameDriven = false;
         _renderBlendAlpha = null;
         _poseBlend.Invalidate();
+        _hudBefore = null;
         _smoothedRan = 0.0;
         _smoothedReal = 0.0;
     }
@@ -164,6 +199,7 @@ public sealed partial class DemoFreePlaySession
                 _clockInPhysics = false;
             }
             _renderBlendAlpha = null;
+            _hudBefore = null;
             _railsFrameDriven = true;
             _railsRealClock += realDeltaSeconds;
             PhysicsTicksLastFrame = 1;
@@ -201,7 +237,12 @@ public sealed partial class DemoFreePlaySession
             {
                 // The state before the last tick of the frame is the earlier end of the blend the picture shows until the next tick.
                 if (InterpolateRender && i == frame.Ticks - 1)
+                {
                     _poseBlend.Capture(World, EffectiveAttitude, PrimaryVesselIndex);
+                    // Plan 1696: the HUD's readouts take the same earlier state, so they move between the same two ticks as the picture.
+                    _hudBefore = BuildFlightHudSnapshot();
+                    _hudBeforeUt = World.UniversalTime;
+                }
                 Step(frame.TickSeconds, warpRate);
             }
         }

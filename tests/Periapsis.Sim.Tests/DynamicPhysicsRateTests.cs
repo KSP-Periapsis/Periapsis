@@ -28,10 +28,12 @@ public class DynamicPhysicsRateTests
     [InlineData(nameof(PhysicsRateInputs.HoverActive), PhysicsRateReason.Hover)]
     [InlineData(nameof(PhysicsRateInputs.RoboticsMoving), PhysicsRateReason.Robotics)]
     [InlineData(nameof(PhysicsRateInputs.PartAnimating), PhysicsRateReason.PartAnimation)]
+    [InlineData(nameof(PhysicsRateInputs.ThrustActive), PhysicsRateReason.Thrust)]
     public void Each_trigger_alone_gives_its_reason(string flag, PhysicsRateReason expected)
     {
         var inputs = flag switch
         {
+            nameof(PhysicsRateInputs.ThrustActive) => new PhysicsRateInputs(ThrustActive: true),
             nameof(PhysicsRateInputs.SurfaceContact) => new PhysicsRateInputs(SurfaceContact: true),
             nameof(PhysicsRateInputs.NearSurface) => new PhysicsRateInputs(NearSurface: true),
             nameof(PhysicsRateInputs.InAtmosphere) => new PhysicsRateInputs(InAtmosphere: true),
@@ -100,6 +102,22 @@ public class DynamicPhysicsRateTests
         Assert.Equal(10.0, governor.Update(0.1, PhysicsRateReason.None), 1e-9);
         Assert.Equal(1, governor.TransitionCount);
         Assert.Equal(PhysicsRateReason.None, governor.Transitions[0].Reasons);
+    }
+
+    [Fact]
+    public void A_steady_burn_holds_the_high_rate_for_as_long_as_it_lasts()
+    {
+        // Plan 1696: a full burn changes nothing from tick to tick, so only the thrust reason keeps the rate up: 20 s of burn, then the 3 s hold.
+        var governor = new PhysicsRateGovernor(30.0, 10.0);
+        var burning = PhysicsRateSelector.Reasons(new PhysicsRateInputs(ThrustActive: true));
+        for (var i = 0; i < 200; i++)
+            Assert.Equal(30.0, governor.Update(0.1, burning), 1e-9);
+        Assert.Equal(0, governor.TransitionCount);
+        Assert.Equal(PhysicsRateReason.Thrust, governor.LastReasons);
+        // The burn ends: the rate drops only after the hold.
+        for (var i = 0; i < 29; i++)
+            Assert.Equal(30.0, governor.Update(0.1, PhysicsRateSelector.Reasons(PhysicsRateInputs.Quiet)), 1e-9);
+        Assert.Equal(10.0, governor.Update(0.1, PhysicsRateSelector.Reasons(PhysicsRateInputs.Quiet)), 1e-9);
     }
 
     [Fact]
