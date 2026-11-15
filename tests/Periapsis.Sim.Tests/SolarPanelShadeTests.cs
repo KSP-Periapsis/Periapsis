@@ -412,4 +412,45 @@ public class SolarPanelShadeTests
         Assert.True(SolarPanelShade.Compute(corner, cornerSnap.VariableGenerators, Body(0, 1, 0), Extents, null, tankAsBox).Blocked.ContainsKey("panel"), "the box stops it");
         Assert.Equal(1.0, SolarPanelShade.Compute(corner, cornerSnap.VariableGenerators, Body(0, 1, 0), Extents, null, small).ShareOf("panel"), 9);
     }
+
+    private static Vec3d[] Corners(double x0, double x1, double y0, double y1, double z0, double z1) =>
+        new[] { new Vec3d(x0, y0, z0), new Vec3d(x1, y0, z0), new Vec3d(x0, y1, z0), new Vec3d(x1, y1, z0), new Vec3d(x0, y0, z1), new Vec3d(x1, y0, z1), new Vec3d(x0, y1, z1), new Vec3d(x1, y1, z1) };
+
+    /// <summary>
+    /// Plan 1707: a deployable panel blocks other panels from its deployed shape while it is extended and from its folded shape while it is retracted. Panel B sits at the
+    /// origin; panel A, 4 m away, has its folded hull out of B's way and its deployed hull (a plate over B, between B and the sun above). A extended: B is shaded by A.
+    /// Retracted, or with no deployed hull, B is lit. A cache that sees A settle into its deployed pose measures again at once, without a sun move or an interval.
+    /// </summary>
+    [Fact]
+    public void Plan1707_a_deployed_panel_shades_the_panel_behind_it_from_its_deployed_hull_and_a_folded_one_does_not()
+    {
+        var parts = new List<CraftAssemblyPart> { Part("panelB", "solarPanel", Vec3.Zero), Part("panelA", "solarPanel", new Vec3(0, 0, 4)) };
+        var sun = Body(0, 1, 0);
+        var generators = Snapshot(parts, tracking: false, Inventory()).VariableGenerators;
+        var stored = new Dictionary<string, Vec3d[]>(StringComparer.Ordinal) { ["solarPanel"] = Corners(-1, 1, -0.1, 0.1, -1, 1) };
+        // The deployed plate: 0.5 to 1.5 m above panel A's origin, over B (A's origin is z = 4, so the plate is at z -1 to 1 in the assembly).
+        var deployed = new Dictionary<string, Vec3d[]>(StringComparer.Ordinal) { ["solarPanel"] = Corners(-1, 1, 0.5, 1.5, -5, -3) };
+        var extended = new Dictionary<string, DeployState>(StringComparer.Ordinal)
+        {
+            ["panelA"] = new DeployState(DeployPhase.Extended, 1.0),
+            ["panelB"] = new DeployState(DeployPhase.Retracted, 0.0),
+        };
+        var retracted = new Dictionary<string, DeployState>(StringComparer.Ordinal)
+        {
+            ["panelA"] = new DeployState(DeployPhase.Retracted, 0.0),
+            ["panelB"] = new DeployState(DeployPhase.Retracted, 0.0),
+        };
+
+        var deployedShade = SolarPanelShade.Compute(parts, generators, sun, Extents, null, stored, null, extended, deployed);
+        Assert.Equal("panelA", deployedShade.Blocked["panelB"]);
+        Assert.False(SolarPanelShade.Compute(parts, generators, sun, Extents, null, stored, null, retracted, deployed).Blocked.ContainsKey("panelB"), "folded: the stored hull is out of the way");
+        Assert.False(SolarPanelShade.Compute(parts, generators, sun, Extents, null, stored, null, extended, null).Blocked.ContainsKey("panelB"), "no deployed hull: the stored one stays");
+        Assert.False(deployedShade.Blocked.ContainsKey("panelA"), "a panel is never shaded by its own part");
+
+        // The cache: the same list, sun and interval; only A's state changes, so the shape is measured again at once.
+        var cache = new SolarPanelShadeCache();
+        Assert.False(cache.Update(parts, generators, sun, 0.0, Extents, null, stored, null, retracted, deployed).Blocked.ContainsKey("panelB"));
+        Assert.True(cache.Update(parts, generators, sun, 0.0, Extents, null, stored, null, extended, deployed).Blocked.ContainsKey("panelB"), "A settled into its deployed pose");
+        Assert.False(cache.Update(parts, generators, sun, 0.0, Extents, null, stored, null, retracted, deployed).Blocked.ContainsKey("panelB"), "and back to folded");
+    }
 }

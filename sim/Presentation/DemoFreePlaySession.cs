@@ -597,6 +597,8 @@ public sealed partial class DemoFreePlaySession
     private readonly IReadOnlyDictionary<string, Data.Parts.DragCube>? _partExtentsByPartName;
     /// <summary>Plan 541: the points of each part's drawn mesh the hull contact rests on (set by <see cref="Create"/> from the part models; null: the part boxes' corners).</summary>
     private IReadOnlyDictionary<string, Data.Geometry.Vec3d[]>? _partHullPoints;
+    /// <summary>Plan 1707: the hull points of each solar panel at its deployed end, by part key (null: the stored hull is the only one).</summary>
+    private IReadOnlyDictionary<string, Data.Geometry.Vec3d[]>? _panelDeployedHulls;
 
     /// <summary>Plan 1481: the hull planes of the last ground-contact step, reused while the craft stands still.</summary>
     private readonly GroundContactDynamics.HullPlaneCache _hullPlaneCache = new();
@@ -3024,6 +3026,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         IReadOnlyDictionary<string, Data.Parts.PartAirlock>? airlocksByPartName = null;
         IReadOnlyDictionary<string, Data.Robotics.RoboticJointGeometry>? roboticGeometryByPartName = null;
         IReadOnlyDictionary<string, Data.Geometry.Vec3d[]>? hullPointsByPartName = null;
+        IReadOnlyDictionary<string, Data.Geometry.Vec3d[]>? panelDeployedHullsByPartName = null;
 
         string? rcsResolutionFailure = null;
         if (externalPartCatalogue is { } catalogue && catalogue.Parts.Count > 0)
@@ -3101,6 +3104,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 solarPanelsByPartName = Data.Parts.PanelTransformFan.WithFans(solarPanelsByPartName, catalogue.Parts, solarInstallRoot);
             if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } surfaceInstallRoot)
                 solarPanelsByPartName = Data.Parts.SunCatcherSurface.WithSurfaces(solarPanelsByPartName, catalogue.Parts, surfaceInstallRoot, DeployedSurfacePose.Of);
+            // Plan 1707: a solar panel's hull at its deployed end (the shade takes it as a blocker while the panel is extended), built once here.
+            if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } hullInstallRoot && solarPanelsByPartName is { Count: > 0 })
+                panelDeployedHullsByPartName = Data.Parts.PartHullPoints.BuildDeployed(
+                    catalogue.Parts.Where(part => solarPanelsByPartName.ContainsKey(part.JoinKey)).ToList(), hullInstallRoot, DeployedSurfacePose.Of);
             batteriesByPartName = Data.Parts.BatteryData.BuildByPartName(catalogue.Parts);
             ecConsumersByPartName = Data.Parts.EcConsumerData.BuildByPartName(catalogue.Parts);
             generatorsByPartName = Data.Parts.GeneratorData.BuildByPartName(catalogue.Parts);
@@ -3273,6 +3280,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             session.NoteMissingParts(leftOut.Report, leftOut.Name); // plan 663
         session.CreateTimings = string.Join(", ", createLaps) + " ms";
         session._partHullPoints = hullPointsByPartName;
+        session._panelDeployedHulls = panelDeployedHullsByPartName;
         session._laddersByPartName = laddersByPartName;
         session._airlocksByPartName = airlocksByPartName;
         session._roboticGeometryByPartName = roboticGeometryByPartName;
@@ -10227,7 +10235,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         using var scope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ec.panel-shade");
         _lastSunBodyFrame = sunDir;
         return entry.AssemblyParts is { } parts && _ecSnapshot is { } snapshot
-            ? _panelShade.Update(parts, snapshot.VariableGenerators, sunDir, deltaTime, _partExtentsByPartName, _launchClampPartNames, _partHullPoints, TrackedAngleOf)
+            ? _panelShade.Update(parts, snapshot.VariableGenerators, sunDir, deltaTime, _partExtentsByPartName, _launchClampPartNames, _partHullPoints, TrackedAngleOf,
+                entry.DeployStates, _panelDeployedHulls)
             : SolarPanelShade.Clear;
     }
 
@@ -10243,7 +10252,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var entry = World.Vessels[PrimaryVesselIndex];
         if (entry.AssemblyParts is not { } parts || _ecSnapshot is not { } snapshot || snapshot.VariableGenerators.Count == 0)
             return Array.Empty<SolarPanelShade.PanelRayFan>();
-        var shapes = SolarPanelShade.BuildShapes(parts, _partExtentsByPartName, _launchClampPartNames, _partHullPoints);
+        var shapes = SolarPanelShade.BuildShapes(parts, _partExtentsByPartName, _launchClampPartNames, _partHullPoints, entry.DeployStates, _panelDeployedHulls);
         return SolarPanelShade.DebugRays(parts, snapshot.VariableGenerators, _lastSunBodyFrame, shapes, TrackedAngleOf, length);
     }
 
@@ -10697,7 +10706,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             {
                 if (snapshot.VariableGenerators.Count > 0 && entry.AssemblyParts.Count > 1 && (_partExtentsByPartName is not null || _partHullPoints is not null))
                 {
-                    catchUpShapes ??= SolarPanelShade.BuildShapes(entry.AssemblyParts, _partExtentsByPartName, _launchClampPartNames, _partHullPoints);
+                    catchUpShapes ??= SolarPanelShade.BuildShapes(entry.AssemblyParts, _partExtentsByPartName, _launchClampPartNames, _partHullPoints, entry.DeployStates, _panelDeployedHulls);
                     catchUpShade = SolarPanelShade.Compute(entry.AssemblyParts, snapshot.VariableGenerators, sunDir, catchUpShapes);
                 }
                 catchUpShadeSun = sunDir;

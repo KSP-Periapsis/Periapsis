@@ -66,6 +66,49 @@ public static class PartHullPoints
         return result;
     }
 
+    /// <summary>
+    /// Plan 1707: the support points of each part of <paramref name="parts"/> at its deployed end, keyed by <see cref="PartDefinition.JoinKey"/>: the model's render meshes walked at the poses
+    /// <paramref name="posesOf"/> gives (null for a part it does not pose, which keeps its stored hull). A part with several MODEL blocks is absent (its stored hull stays).
+    /// The shade takes these for a deployed panel as a blocker; the ground contact keeps the stored points.
+    /// </summary>
+    public static IReadOnlyDictionary<string, Vec3d[]> BuildDeployed(IReadOnlyList<PartDefinition> parts, string installRoot, Func<PartDefinition, ModelExtract, IReadOnlyDictionary<string, SunCatcherSurface.NodePose>?> posesOf)
+    {
+        Guard.ThrowIfNull(parts);
+        Guard.ThrowIfNull(posesOf);
+        var result = new Dictionary<string, Vec3d[]>(StringComparer.Ordinal);
+        if (string.IsNullOrEmpty(installRoot))
+            return result;
+        foreach (var part in parts)
+        {
+            if (PartMeshBounds.ModelPath(part, installRoot) is not { } path || !File.Exists(path))
+                continue;
+            ModelExtract? extract;
+            try { extract = ModelExtractCache.ExtractFile(path); }
+            catch { continue; }
+            if (extract?.RootObject is null || posesOf(part, extract) is not { Count: > 0 } poses)
+                continue;
+            var variants = PartVariantsData.ReadPart(part);
+            Func<string, bool>? defaultActive = variants is null && part.B9HiddenTransforms.Count == 0 ? null : name => PartVariantsData.IsObjectActive(part, null, name);
+            if (FromModelPosed(extract, part, poses, defaultActive, installRoot) is { } points)
+                result[part.JoinKey] = points;
+        }
+        return result;
+    }
+
+    /// <summary>Plan 1707: <see cref="FromModel(ModelExtract, PartDefinition, Func{string, bool}?, string?)"/> with the nodes at <paramref name="poses"/> walked at those poses; null for a part with several MODEL blocks.</summary>
+    private static Vec3d[]? FromModelPosed(ModelExtract extract, PartDefinition part, IReadOnlyDictionary<string, SunCatcherSurface.NodePose> poses, Func<string, bool>? objectActive, string installRoot)
+    {
+        if (PartMeshBounds.BlockSet.Of(extract, part, installRoot) is not null)
+            return null;
+        var points = Points((active, visit) => PartMeshBounds.ForEachVertexPosed(extract, active, poses, visit), objectActive, part.ModelScale);
+        var (x, y, z) = PartModelBlockPosition.Read(part);
+        if (points is null || (x == 0 && y == 0 && z == 0))
+            return points;
+        for (var i = 0; i < points.Length; i++)
+            points[i] = new Vec3d(points[i].X + x, points[i].Y + y, points[i].Z + z);
+        return points;
+    }
+
     private static List<(string Key, Vec3d[] Points)>? BuildPart(PartDefinition part, string installRoot)
     {
         var result = new List<(string Key, Vec3d[] Points)>();

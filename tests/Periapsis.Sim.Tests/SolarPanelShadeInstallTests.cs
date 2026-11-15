@@ -231,4 +231,23 @@ public class SolarPanelShadeInstallTests
         Assert.True(SolarPanelShade.Compute(parts, stored.VariableGenerators, upperRight, extentAll, null, hullAll, null).ShareOf("panel0") < 1.0,
             "the stored pose should be shaded by the dish (plan 1695's cast)");
     }
+
+    /// <summary>
+    /// Plan 1707: the deployed hull of the stock 1x6 (its deploy clip at the end, walked over the model's nodes) lies out from the folded one, where the sun-catching surface
+    /// moved (plan 1703). A deployed panel's shape is the one that blocks other panels; the folded hull stays for a retracted one.
+    /// </summary>
+    [InstallFact]
+    public void Plan1707_the_deployed_1x6_hull_lies_out_from_its_stored_hull()
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
+        var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        var part = cat.ByName[Panel];
+        var stored = PartHullPoints.Build(new[] { part }, root)[part.JoinKey];
+        var deployed = PartHullPoints.BuildDeployed(new[] { part }, root, Periapsis.Sim.Presentation.DeployedSurfacePose.Of)[part.JoinKey];
+        Assert.NotEmpty(deployed);
+        var storedCentre = stored.Average(p => p.X);
+        var deployedCentre = deployed.Average(p => p.X);
+        _out.WriteLine($"hull centre x: stored {storedCentre:0.00} m, deployed {deployedCentre:0.00} m ({deployed.Length} support points)");
+        Assert.True(System.Math.Abs(deployedCentre - storedCentre) > 0.5, $"the deployed hull moved {System.Math.Abs(deployedCentre - storedCentre)} m from the stored one");
+    }
 }

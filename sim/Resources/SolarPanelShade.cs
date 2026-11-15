@@ -128,10 +128,14 @@ public static class SolarPanelShade
         public bool Valid(int i) => Count[i] > 0;
     }
 
-    /// <summary>The body-frame shape of every part (see <see cref="Shapes"/>).</summary>
+    /// <summary>
+    /// The body-frame shape of every part (see <see cref="Shapes"/>). Plan 1707: a part whose <paramref name="deployStates"/> entry is extended takes its hull from
+    /// <paramref name="deployedHulls"/> (the points of its model at the deployed end, <see cref="Data.Parts.PartHullPoints.BuildDeployed"/>) when it has one; a retracted
+    /// part, or one with no deployed hull, takes <paramref name="hulls"/> (its stored pose).
+    /// </summary>
     [MethodImpl((MethodImplOptions)512)]
     public static Shapes BuildShapes(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyDictionary<string, DragCube>? extents, ISet<string>? ignoredPartNames,
-        IReadOnlyDictionary<string, Vec3d[]>? hulls = null)
+        IReadOnlyDictionary<string, Vec3d[]>? hulls = null, IReadOnlyDictionary<string, DeployState>? deployStates = null, IReadOnlyDictionary<string, Vec3d[]>? deployedHulls = null)
     {
         var shapes = new Shapes(parts.Count, parts.Count * LocalAxes.Length);
         var at = 0;
@@ -144,9 +148,14 @@ public static class SolarPanelShade
             shapes.Start[i] = at;
             if (p.PartName is not { } name || (ignoredPartNames is not null && ignoredPartNames.Contains(name)))
                 continue;
-            if (SupportPointCache.TryHullOf(hulls, p, out var points) && points.Length > 0)
+            Vec3d[]? hullPoints = null;
+            if (deployedHulls is not null && IsExtended(p.PartInstanceId, deployStates) && SupportPointCache.TryHullOf(deployedHulls, p, out var deployedPoints) && deployedPoints.Length > 0)
+                hullPoints = deployedPoints;
+            else if (SupportPointCache.TryHullOf(hulls, p, out var points) && points.Length > 0)
+                hullPoints = points;
+            if (hullPoints is not null)
             {
-                var local = SlabsOf(points);
+                var local = SlabsOf(hullPoints);
                 // A flipped part's point F·p along axis a is p along F·a (F is a reflection along one axis, its own inverse and transpose). The map to the body frame is linear,
                 // so each axis is the same mix of the three mapped basis vectors as of the unit ones.
                 var bx = CraftAssembly.AssemblyToBodyPosition(rot.Rotate(p.Flipped(Vec3.UnitX)));
@@ -205,11 +214,28 @@ public static class SolarPanelShade
     /// <param name="hulls">Mesh hull points by part key (<see cref="PartHullPoints"/>); null: boxes only.</param>
     /// <param name="trackingAngleOf">Plan 1695: the tracked angle (radians) of a panel by its instance id, which turns its sun-catching surface about its pivot; null: every panel at angle 0.</param>
     public static ShadeResult Compute(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyList<EcVariableGenerator> generators, Vec3 sunDirectionBodyFrame,
-        IReadOnlyDictionary<string, DragCube>? extents, ISet<string>? ignoredPartNames = null, IReadOnlyDictionary<string, Vec3d[]>? hulls = null, Func<string, double>? trackingAngleOf = null)
+        IReadOnlyDictionary<string, DragCube>? extents, ISet<string>? ignoredPartNames = null, IReadOnlyDictionary<string, Vec3d[]>? hulls = null, Func<string, double>? trackingAngleOf = null,
+        IReadOnlyDictionary<string, DeployState>? deployStates = null, IReadOnlyDictionary<string, Vec3d[]>? deployedHulls = null)
     {
         if (generators.Count == 0 || parts.Count < 2 || (extents is null && hulls is null))
             return Clear;
-        return Compute(parts, generators, sunDirectionBodyFrame, BuildShapes(parts, extents, ignoredPartNames, hulls), trackingAngleOf);
+        return Compute(parts, generators, sunDirectionBodyFrame, BuildShapes(parts, extents, ignoredPartNames, hulls, deployStates, deployedHulls), trackingAngleOf);
+    }
+
+    /// <summary>Plan 1707: true when the part with instance id <paramref name="instanceId"/> is fully extended in <paramref name="deployStates"/>.</summary>
+    public static bool IsExtended(string instanceId, IReadOnlyDictionary<string, DeployState>? deployStates) =>
+        deployStates is not null && deployStates.TryGetValue(instanceId, out var state) && state.IsExtended;
+
+    /// <summary>Plan 1707: the indices in <paramref name="parts"/> of the parts that have a deployed hull (the deployable panels; none when there is no deployed hull table).</summary>
+    public static int[] DeployablePartIndices(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyDictionary<string, Vec3d[]>? deployedHulls)
+    {
+        if (deployedHulls is null || deployedHulls.Count == 0)
+            return Array.Empty<int>();
+        var result = new List<int>();
+        for (var i = 0; i < parts.Count; i++)
+            if (SupportPointCache.TryHullOf(deployedHulls, parts[i], out var points) && points.Length > 0)
+                result.Add(i);
+        return result.ToArray();
     }
 
     [MethodImpl((MethodImplOptions)512)]
@@ -526,6 +552,10 @@ public sealed class SolarPanelShadeCache
     /// <summary>Plan 1695: the tracked angle of each panel at the last measurement (empty when no angles were given).</summary>
     private double[] _angles = Array.Empty<double>();
 
+    /// <summary>Plan 1707: the parts with a deployed hull at the last shape build, and whether each was extended then (the shape table is built again when one changes).</summary>
+    private int[] _deployable = Array.Empty<int>();
+    private bool[] _deployedFlags = Array.Empty<bool>();
+
     /// <summary>How many times the rays were cast (harness and tests).</summary>
     public int Measurements { get; private set; }
 
@@ -549,7 +579,8 @@ public sealed class SolarPanelShadeCache
     /// since the last measurement counts as a moved sun (its surface moved), so a panel that swings into a part while the sun holds still is measured again.
     /// </summary>
     public SolarPanelShade.ShadeResult Update(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyList<EcVariableGenerator> generators, Vec3 sunDirectionBodyFrame, double deltaSeconds,
-        IReadOnlyDictionary<string, DragCube>? extents, ISet<string>? ignoredPartNames, IReadOnlyDictionary<string, Vec3d[]>? hulls = null, Func<string, double>? trackingAngleOf = null)
+        IReadOnlyDictionary<string, DragCube>? extents, ISet<string>? ignoredPartNames, IReadOnlyDictionary<string, Vec3d[]>? hulls = null, Func<string, double>? trackingAngleOf = null,
+        IReadOnlyDictionary<string, DeployState>? deployStates = null, IReadOnlyDictionary<string, Vec3d[]>? deployedHulls = null)
     {
         if (generators.Count == 0 || (extents is null && hulls is null))
         {
@@ -563,14 +594,20 @@ public sealed class SolarPanelShadeCache
         var listChanged = !ReferenceEquals(_parts, parts) || !ReferenceEquals(_generators, generators);
         var moved = Vec3.Dot(_sun, sunDirectionBodyFrame) < System.Math.Cos(DirectionToleranceRadians);
         var turned = AnglesMoved(generators, trackingAngleOf);
-        if (!structure && ((!listChanged && !moved && !turned) || _sinceSeconds < IntervalSeconds))
+        // Plan 1707: a deployable panel that has settled into or out of its deployed pose changes its shape; that is measured at once (a discrete change, not a drift).
+        var deployedMoved = !structure && !listChanged && DeployedMoved(deployStates);
+        if (!structure && !deployedMoved && ((!listChanged && !moved && !turned) || _sinceSeconds < IntervalSeconds))
             return _result;
 
-        if (structure || _shapes is null || !ReferenceEquals(_parts, parts))
+        if (structure || deployedMoved || _shapes is null || !ReferenceEquals(_parts, parts))
         {
-            _shapes = SolarPanelShade.BuildShapes(parts, extents, ignoredPartNames, hulls);
+            _shapes = SolarPanelShade.BuildShapes(parts, extents, ignoredPartNames, hulls, deployStates, deployedHulls);
             _parts = parts;
             _extents = extents;
+            _deployable = SolarPanelShade.DeployablePartIndices(parts, deployedHulls);
+            _deployedFlags = new bool[_deployable.Length];
+            for (var k = 0; k < _deployable.Length; k++)
+                _deployedFlags[k] = SolarPanelShade.IsExtended(parts[_deployable[k]].PartInstanceId, deployStates);
         }
         _generators = generators;
         _result = SolarPanelShade.Compute(parts, generators, sunDirectionBodyFrame, _shapes, trackingAngleOf);
@@ -580,6 +617,17 @@ public sealed class SolarPanelShadeCache
         _measured = true;
         Measurements++;
         return _result;
+    }
+
+    /// <summary>Plan 1707: true when a deployable panel's extended state differs from the one its shape was built with (the list is the same one: the indices are its own).</summary>
+    private bool DeployedMoved(IReadOnlyDictionary<string, DeployState>? deployStates)
+    {
+        if (_deployable.Length == 0 || _parts is null)
+            return false;
+        for (var k = 0; k < _deployable.Length; k++)
+            if (SolarPanelShade.IsExtended(_parts[_deployable[k]].PartInstanceId, deployStates) != _deployedFlags[k])
+                return true;
+        return false;
     }
 
     /// <summary>Plan 1695: true when a tracking panel has turned more than <see cref="DirectionToleranceRadians"/> since the last measurement.</summary>

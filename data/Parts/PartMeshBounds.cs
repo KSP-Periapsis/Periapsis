@@ -305,23 +305,29 @@ public static class PartMeshBounds
         Func<string, bool>? objectActive,
         Action<MeshData, (double x, double y, double z, double w), (double x, double y, double z), (double x, double y, double z)> onMesh,
         ((double X, double Y, double Z) Position, (double x, double y, double z, double w) Rotation, (double x, double y, double z) Scale)? start = null,
-        bool checkRoot = false)
+        bool checkRoot = false,
+        IReadOnlyDictionary<string, SunCatcherSurface.NodePose>? poses = null)
     {
         if (extract.RootObject is not { } root)
             return;
         var s = start ?? ((0, 0, 0), (0, 0, 0, 1), (1, 1, 1));
-        Walk(root, s.Rotation, s.Position, s.Scale, true);
+        Walk(root, s.Rotation, s.Position, s.Scale, true, string.Empty);
 
-        void Walk(ObjectNode node, (double x, double y, double z, double w) parentRot, (double x, double y, double z) parentPos, (double x, double y, double z) parentScale, bool isRoot)
+        // Plan 1707: a node whose path (from the model root) is in poses is walked at that pose (a deployable's deployed end), any other node at its stored one.
+        void Walk(ObjectNode node, (double x, double y, double z, double w) parentRot, (double x, double y, double z) parentPos, (double x, double y, double z) parentScale, bool isRoot, string path)
         {
             if (!node.IsActive || ((!isRoot || checkRoot) && objectActive is not null && !objectActive(node.Name)))
                 return;
-            var rot = Multiply(parentRot, Rotation(node));
+            var posed = poses is not null && poses.TryGetValue(path, out var pose) ? pose : (SunCatcherSurface.NodePose?)null;
+            var localRot = posed is { } q ? (q.Rotation.X, q.Rotation.Y, q.Rotation.Z, q.Rotation.W) : Rotation(node);
+            var rot = Multiply(parentRot, localRot);
+            var localPos = posed is { } p ? (p.Position.X, p.Position.Y, p.Position.Z) : (At(node.Position, 0), At(node.Position, 1), At(node.Position, 2));
             // The model root's own position is scene junk and the loader zeroes it (as the ladder and RCS readers do); its rotation and scale are kept.
             var pos = isRoot
                 ? parentPos
-                : Add(parentPos, Rotate(parentRot, (At(node.Position, 0) * parentScale.x, At(node.Position, 1) * parentScale.y, At(node.Position, 2) * parentScale.z)));
-            var scale = (x: parentScale.x * At(node.Scale, 0, 1), y: parentScale.y * At(node.Scale, 1, 1), z: parentScale.z * At(node.Scale, 2, 1));
+                : Add(parentPos, Rotate(parentRot, (localPos.Item1 * parentScale.x, localPos.Item2 * parentScale.y, localPos.Item3 * parentScale.z)));
+            var localScale = posed is { } r ? (r.Scale.X, r.Scale.Y, r.Scale.Z) : (At(node.Scale, 0, 1), At(node.Scale, 1, 1), At(node.Scale, 2, 1));
+            var scale = (x: parentScale.x * localScale.Item1, y: parentScale.y * localScale.Item2, z: parentScale.z * localScale.Item3);
             foreach (var mesh in node.Meshes)
             {
                 if (mesh.IsCollision)
@@ -329,8 +335,25 @@ public static class PartMeshBounds
                 onMesh(mesh, rot, pos, scale);
             }
             foreach (var child in node.Children)
-                Walk(child, rot, pos, scale, false);
+                Walk(child, rot, pos, scale, false, path.Length == 0 ? child.Name : path + "/" + child.Name);
         }
+    }
+
+    /// <summary>
+    /// Plan 1707: <see cref="ForEachVertex"/> with the nodes at <paramref name="poses"/> (by path from the model root, <see cref="SunCatcherSurface.NodePose"/>) walked at those poses:
+    /// the vertices of a deployable panel at its deployed end.
+    /// </summary>
+    public static void ForEachVertexPosed(ModelExtract extract, Func<string, bool>? objectActive, IReadOnlyDictionary<string, SunCatcherSurface.NodePose> poses, Action<double, double, double> visit)
+    {
+        WalkRenderMeshes(extract, objectActive, (mesh, rot, pos, scale) =>
+        {
+            var p = mesh.Positions;
+            for (var i = 0; i + 2 < p.Length; i += 3)
+            {
+                var w = Add(pos, Rotate(rot, (p[i] * scale.x, p[i + 1] * scale.y, p[i + 2] * scale.z)));
+                visit(w.x, w.y, w.z);
+            }
+        }, poses: poses);
     }
 
     private static double At(float[] v, int i, double fallback = 0) => v.Length > i ? v[i] : fallback;
