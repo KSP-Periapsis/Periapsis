@@ -62,7 +62,7 @@ PART
 {
 	part = solarPanels4_2
 	partName = Part
-	pos = 0.625,1.5,0
+	pos = 0.625,0,0
 	attPos = 0,0,0
 	attPos0 = 0.625,1.5,0
 	rot = 0,1,0,0
@@ -87,7 +87,7 @@ PART
 {
 	part = solarPanels4_3
 	partName = Part
-	pos = 0,1.5,-0.625
+	pos = 0,0,-0.625
 	attPos = 0,0,0
 	attPos0 = 0,1.5,-0.625
 	rot = 0,0.70710678,0,-0.70710678
@@ -112,7 +112,7 @@ PART
 {
 	part = solarPanels4_4
 	partName = Part
-	pos = -0.625,1.5,0
+	pos = -0.625,0,0
 	attPos = 0,0,0
 	attPos0 = -0.625,1.5,0
 	rot = 0,0,0,-1
@@ -137,7 +137,7 @@ PART
 {
 	part = solarPanels4_5
 	partName = Part
-	pos = 0,1.5,0.625
+	pos = 0,0,0.625
 	attPos = 0,0,0
 	attPos0 = 0,1.5,0.625
 	rot = 0,0.70710678,0,0.70710678
@@ -162,9 +162,9 @@ PART
 {
 	part = RelayAntenna5_6
 	partName = Part
-	pos = 1,0.5,0
+	pos = 0,0.981725,0
 	attPos = 0,0,0
-	attPos0 = 1,0.5,0
+	attPos0 = 0,0.981725,0
 	rot = 0,0,0,1
 	attRot = 0,0,0,1
 	attRot0 = 0,0,0,1

@@ -32,8 +32,8 @@ public static class SolarPanelShade
     /// <summary>Rays cast per panel (a 3 x 3 grid over its face).</summary>
     public const int SamplesPerPanel = 9;
 
-    /// <summary>The grid's reach across the panel face, as a share of its half extent (the outer rays sit a little inside the edge).</summary>
-    public const double SampleReach = 0.8;
+    /// <summary>The grid's reach across the panel face, as a share of its half extent (the outer rays sit a little inside the edge). Plan 1718: 0.9, so the grid spans 90 % of each side (was 0.8).</summary>
+    public const double SampleReach = 0.9;
 
     /// <summary>Plan 1695: the index of the grid's centre in a panel's nine sun-catching samples (<see cref="Data.Parts.SunCatcherSurface"/> writes the grid cell by cell, the centre fifth).</summary>
     public const int SurfaceCentreIndex = 4;
@@ -421,15 +421,16 @@ public static class SolarPanelShade
             return 1;
         }
         var at = shapes.Start[panel];
-        // The box axis most along the sun is the face's normal; the other two span it.
+        // Plan 1718: the face is the two LARGEST box sides; its normal is the thinnest axis, whatever the sun does. The old choice (the axis most along the sun) spanned
+        // the thickness and the width of a panel that is edge-on to the sun, so its nine origins bunched along one edge. The grid spans the face, not the sun's view of it.
         var normal = 0;
-        var best = -1.0;
+        var thinnest = double.MaxValue;
         for (var k = 0; k < 3; k++)
         {
-            var d = System.Math.Abs(Vec3.Dot(shapes.Axis[at + k], sun));
-            if (d > best)
+            var width = shapes.Hi[at + k] - shapes.Lo[at + k];
+            if (width < thinnest)
             {
-                best = d;
+                thinnest = width;
                 normal = k;
             }
         }

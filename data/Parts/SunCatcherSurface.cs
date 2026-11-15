@@ -16,6 +16,9 @@ namespace Periapsis.Data.Parts;
 /// </summary>
 public static class SunCatcherSurface
 {
+    /// <summary>Plan 1718: the outer sample points of the grid, as a share of the half side (the grid spans 0.9 of each side, the rays stay off the edge).</summary>
+    public const double SampleSpread = 0.9;
+
     /// <summary>The module key naming the transform the shade ray starts from.</summary>
     public const string KeyRaycastTransformName = "raycastTransformName";
 
@@ -197,8 +200,9 @@ public static class SunCatcherSurface
         if (size[v] <= 1e-9)
             return null;
         var mid = new[] { (min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5, (min[2] + max[2]) * 0.5 };
-        // Centres of three equal cells over each side: -2/3, 0 and +2/3 of the half side.
-        double[] offsets = { -2.0 / 3.0, 0.0, 2.0 / 3.0 };
+        // Plan 1718: spread over the face, not clustered in its middle. Three cells over a side reach only two thirds of it (the centres at -1/3 and +1/3 of the
+        // side), so an edge-on panel cast from a strip inside its edges. The outer points sit at SampleSpread of the half side (0.9 of the side across).
+        double[] offsets = { -SampleSpread, 0.0, SampleSpread };
         var result = new List<(double X, double Y, double Z)>(9);
         foreach (var fu in offsets)
             foreach (var fv in offsets)

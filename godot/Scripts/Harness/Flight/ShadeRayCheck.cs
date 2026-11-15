@@ -59,6 +59,12 @@ public sealed class ShadeRayCheck
     /// <summary>Below this share of the sun the craft is in the planet's penumbra and the scenario fails (plan 1715: a picture must be in full daylight).</summary>
     private const double DaylightShare = 0.999;
 
+    /// <summary>Plan 1718: how far a drawn ray may lean from the sun (degrees).</summary>
+    private const double ParallelDegrees = 0.5;
+
+    private static double AngleDegrees(Vector3 a, Vector3 b) =>
+        System.Math.Acos(System.Math.Clamp(a.Dot(b), -1.0, 1.0)) * 180.0 / System.Math.PI;
+
     /// <summary>How far the camera stands from the craft's middle (metres), on the sun's side.</summary>
     private const double CameraDistance = 6.5;
 
@@ -73,9 +79,11 @@ public sealed class ShadeRayCheck
     /// </summary>
     public static readonly IReadOnlyList<SunCase> Cases = new[]
     {
-        new SunCase("upper-right", new Vec3(0.7, 0.7, 0.0), ExpectAllClear: true),
-        new SunCase("overhead", new Vec3(0.3, 1.0, -0.3), ExpectAllClear: true),
-        new SunCase("far-side", new Vec3(-0.6, 0.8, 0.2), ExpectAllClear: true),
+        // Plan 1718: the panels now sit at the tank's middle height (flush on its skin, as the stock panels sit on their part), not above it, so the tank itself
+        // shades the inner part of a panel whose far side faces the sun. No case expects every panel clear any more; the readings are checked against the drawn rays.
+        new SunCase("upper-right", new Vec3(0.7, 0.7, 0.0), ExpectAllClear: false),
+        new SunCase("overhead", new Vec3(0.3, 1.0, -0.3), ExpectAllClear: false),
+        new SunCase("far-side", new Vec3(-0.6, 0.8, 0.2), ExpectAllClear: false),
     };
 
     private readonly DemoFreePlaySession _session;
@@ -244,6 +252,25 @@ public sealed class ShadeRayCheck
             .ToDictionary(p => p.PartInstanceId!, p => p.PartName ?? "?", StringComparer.Ordinal) ?? new Dictionary<string, string>();
         var panels = new List<Dictionary<string, object?>>();
         var totalEc = 0.0;
+        // Plan 1718: the drawn rays as the picture shows them. Each ray's drawn direction (the head's map of its body-frame direction) and the same ray in the world
+        // (the craft root's rotation applied) are compared with the sun: the body-frame sun and the scene's light. Every ray runs parallel to it within 0.5 degrees.
+        var bodySunDrawn = GodotFrames.Direction(_session.SunDirectionBodyFrame.Normalized);
+        var rootBasis = CurrentRoot()?.GlobalTransform.Basis ?? Basis.Identity;
+        var lightDirection = _sunDirection().Normalized();
+        var worstBody = 0.0;
+        var worstLight = 0.0;
+        var rayCount = 0;
+        foreach (var fan in fans)
+            for (var s = 0; s < fan.Origins.Length; s++)
+            {
+                var drawn = GodotFrames.Direction(fan.Ends[s] - fan.Origins[s]).Normalized();
+                worstBody = System.Math.Max(worstBody, AngleDegrees(drawn, bodySunDrawn));
+                worstLight = System.Math.Max(worstLight, AngleDegrees((rootBasis * drawn).Normalized(), lightDirection));
+                rayCount++;
+            }
+        if (rayCount > 0 && (worstBody > ParallelDegrees || worstLight > ParallelDegrees))
+            _failures.Add($"{sunCase.Name}: the drawn rays are not parallel to the sun: worst {worstBody:0.00} degrees from the body sun, {worstLight:0.00} from the light");
+        _report.Add(new Dictionary<string, object?> { ["case"] = sunCase.Name + " drawn rays", ["rays"] = rayCount, ["worstDegreesFromBodySun"] = System.Math.Round(worstBody, 4), ["worstDegreesFromLight"] = System.Math.Round(worstLight, 4) });
         foreach (var fan in fans)
         {
             var clear = fan.HitPartIds.Count(h => h is null);
@@ -304,8 +331,14 @@ public sealed class ShadeRayCheck
     private void PlaceCamera(Node3D root)
     {
         var target = root.GlobalPosition + new Vector3(0, 0.3f, 0);
+        // Plan 1718: the camera stands to the SIDE of the sun, not on its side. With the sun behind the camera the parallel rays converge in perspective and read as
+        // fanning out; square to the sun they read parallel. The side is the horizontal direction perpendicular to the sun.
         var toSun = _sunDirection().Normalized();
-        var eye = target + toSun * (float)CameraDistance + new Vector3(0, 0.5f, 0);
+        var side = toSun.Cross(Vector3.Up);
+        if (side.LengthSquared() < 1e-6f)
+            side = toSun.Cross(Vector3.Right);
+        side = side.Normalized();
+        var eye = target + side * (float)CameraDistance + new Vector3(0, 0.5f, 0);
         _camera.SetFreeView(eye, target, Vector3.Up);
         _camera.UpdateOrbit(Vector3.Zero);
     }

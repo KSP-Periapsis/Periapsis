@@ -514,4 +514,88 @@ public class SolarPanelShadeTests
 
     private static Dictionary<string, DeployState> Single(string id, DeployState state) =>
         new(StringComparer.Ordinal) { [id] = state };
+
+    /// <summary>Plan 1718: a flat 1 m by 6 m panel, 2 cm thick, as a box shape (its long side along the assembly Z).</summary>
+    private static readonly IReadOnlyDictionary<string, DragCube> FlatExtents = new Dictionary<string, DragCube>(StringComparer.Ordinal)
+    {
+        ["flat"] = Box(1.0, 0.02, 6.0),
+    };
+
+    /// <summary>
+    /// Plan 1718: the nine ray origins of a panel cover its face (at least 80 % of its length and its width, measured on its own axes) and lie on the face plane
+    /// (within 2 cm), whether the sun is square to the face or edge-on to it. The old grid took the axis most along the sun as the face normal, so an edge-on panel's
+    /// origins spanned its width and its thickness and bunched along one edge.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0, 0.0, 1.0)]
+    [InlineData(0.0, 1.0, 0.0)]
+    [InlineData(1.0, 0.0, 0.0)]
+    public void Plan1718_the_ray_origins_of_a_panel_cover_its_face_and_lie_on_it_whatever_the_sun_does(double sx, double sy, double sz)
+    {
+        var parts = new List<CraftAssemblyPart> { Part("panel", "flat", Vec3.Zero) };
+        var shapes = SolarPanelShade.BuildShapes(parts, FlatExtents, null);
+        var sun = Body(sx, sy, sz);
+        Span<Vec3> origins = stackalloc Vec3[SolarPanelShade.SamplesPerPanel];
+        var count = SolarPanelShade.SampleOrigins(shapes, 0, sun, origins, out _);
+        Assert.Equal(SolarPanelShade.SamplesPerPanel, count);
+
+        var at = shapes.Start[0];
+        var centre = shapes.Centre[0];
+        // The thinnest of the panel's three axes is its normal: every origin is on the face plane through the centre.
+        var normal = 0;
+        for (var k = 1; k < 3; k++)
+            if (shapes.Hi[at + k] - shapes.Lo[at + k] < shapes.Hi[at + normal] - shapes.Lo[at + normal])
+                normal = k;
+        for (var i = 0; i < count; i++)
+            Assert.True(System.Math.Abs(Vec3.Dot(origins[i] - centre, shapes.Axis[at + normal])) <= 0.02, $"origin {i} is off the face plane");
+
+        for (var k = 0; k < 3; k++)
+        {
+            if (k == normal)
+                continue;
+            var lo = double.MaxValue;
+            var hi = double.MinValue;
+            for (var i = 0; i < count; i++)
+            {
+                var d = Vec3.Dot(origins[i] - centre, shapes.Axis[at + k]);
+                lo = System.Math.Min(lo, d);
+                hi = System.Math.Max(hi, d);
+            }
+            var side = shapes.Hi[at + k] - shapes.Lo[at + k];
+            Assert.True((hi - lo) >= 0.8 * side - 1e-9,
+                $"the origins span {(hi - lo) / side:0.00} of the side {k} (sun {sx},{sy},{sz}); at least 0.80 is needed");
+        }
+    }
+
+    /// <summary>
+    /// Plan 1718: every ray the overlay draws (<see cref="SolarPanelShade.DebugRays"/>, the rays the shade is cast with) runs parallel to the sun within 0.5 degrees, in
+    /// the body frame. The head maps the body frame to the drawn one with a linear map (<c>GodotFrames.Position</c>), which keeps parallel lines parallel.
+    /// </summary>
+    [Fact]
+    public void Plan1718_every_drawn_shade_ray_is_parallel_to_the_sun_within_half_a_degree()
+    {
+        var parts = new List<CraftAssemblyPart>
+        {
+            Part("tank", "tank", Vec3.Zero),
+            Part("p0", "solarPanel", new Vec3(1.2, 0, 0)),
+            Part("p1", "solarPanel", new Vec3(-1.2, 0, 0)),
+            Part("p2", "solarPanel", new Vec3(0, 0, 1.2)),
+            Part("p3", "solarPanel", new Vec3(0, 0, -1.2)),
+        };
+        var snapshot = Snapshot(parts, tracking: false, Inventory());
+        var sun = Body(0.7, 0.7, 0.2);
+        var shapes = SolarPanelShade.BuildShapes(parts, Extents, null);
+        var fans = SolarPanelShade.DebugRays(parts, snapshot.VariableGenerators, sun, shapes, null, 3.0);
+        Assert.Equal(4, fans.Length);
+        var cos = System.Math.Cos(0.5 * System.Math.PI / 180.0);
+        var rays = 0;
+        foreach (var fan in fans)
+            for (var s = 0; s < fan.Origins.Length; s++)
+            {
+                var dir = (fan.Ends[s] - fan.Origins[s]).Normalized;
+                Assert.True(Vec3.Dot(dir, sun) >= cos, $"panel {fan.PartInstanceId} ray {s} is {System.Math.Acos(System.Math.Min(1.0, Vec3.Dot(dir, sun))) * 180.0 / System.Math.PI:0.00} degrees off the sun");
+                rays++;
+            }
+        Assert.Equal(36, rays);
+    }
 }
