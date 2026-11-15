@@ -169,4 +169,8 @@ public readonly record struct SolarPanelEntry(
     /// <summary>True when the panel has a retractable stow state.</summary>
     bool IsRetractable,
     /// <summary>Plan 1397: forwards of a curved panel's transforms in the model frame (<see cref="PanelTransformFan"/>); the output is the mean of the sun cosines over them. Null for every other panel.</summary>
-    IReadOnlyList<(double X, double Y, double Z)>? PanelForwards = null);
+    IReadOnlyList<(double X, double Y, double Z)>? PanelForwards = null,
+    /// <summary>Plan 1695: the nine points of the sun-catching surface (the module's raycast transform, a 3 by 3 grid) in the model frame, at the tracking angle 0; null when the part names none (<see cref="SunCatcherSurface"/>).</summary>
+    IReadOnlyList<(double X, double Y, double Z)>? SunSamples = null,
+    /// <summary>Plan 1695: the tracking pivot's origin in the model frame, or null (the shade then turns the surface about its own centre).</summary>
+    (double X, double Y, double Z)? PivotPoint = null);

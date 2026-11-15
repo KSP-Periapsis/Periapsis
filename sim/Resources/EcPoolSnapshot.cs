@@ -34,7 +34,11 @@ public readonly record struct EcVariableGenerator(
     /// <summary>Plan 1397: a curved panel's transform forwards in the part's model frame (null for other panels).</summary>
     Vec3[]? FanLocal = null,
     /// <summary>Plan 1397: <see cref="FanLocal"/> in the vessel body frame; the output is the mean over them of the clamped sun cosine.</summary>
-    Vec3[]? FanBodyFrame = null);
+    Vec3[]? FanBodyFrame = null,
+    /// <summary>Plan 1695: the sun-catching surface's sample points in the part frame, at the tracking angle 0 (<see cref="SolarPanelEntry.SunSamples"/>); null when the panel names none (the shade then casts from the part's box centre).</summary>
+    Vec3[]? SunSamplesLocal = null,
+    /// <summary>Plan 1695: the tracking pivot's origin in the part frame; null when the surface turns about its own centre.</summary>
+    Vec3? PivotLocal = null);
 
 /// <summary>
 /// Engine alternator in the EC pool snapshot (plan 076 Block F).
@@ -151,6 +155,17 @@ public sealed class EcPoolSnapshot
         ConstantDrawRate = constantDrawRate;
         VariableGenerators = variableGenerators;
         VariableConsumers = variableConsumers;
+    }
+
+    /// <summary>Plan 1695: the sun-catching samples as part-frame vectors, or null when the panel names none.</summary>
+    private static Vec3[]? SunSamplesInPart(IReadOnlyList<(double X, double Y, double Z)>? samples)
+    {
+        if (samples is null || samples.Count == 0)
+            return null;
+        var local = new Vec3[samples.Count];
+        for (var i = 0; i < local.Length; i++)
+            local[i] = new Vec3(samples[i].X, samples[i].Y, samples[i].Z);
+        return local;
     }
 
     /// <summary>Plan 1397: a fan's directions in the body frame, by the rule a fixed panel's facing takes (mirrored, not turned).</summary>
@@ -385,7 +400,9 @@ public sealed class EcPoolSnapshot
                 trackingAxisBody,
                 solar.IsDeployable,
                 fanLocal,
-                FanToBody(fanLocal, part.LocalPose.Rotation)));
+                FanToBody(fanLocal, part.LocalPose.Rotation),
+                SunSamplesInPart(solar.SunSamples),
+                solar.PivotPoint is { } pivot ? new Vec3(pivot.X, pivot.Y, pivot.Z) : null));
         }
 
         // 5. Variable consumers (reaction wheels).

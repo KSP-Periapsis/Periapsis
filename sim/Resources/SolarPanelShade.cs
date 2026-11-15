@@ -35,16 +35,25 @@ public static class SolarPanelShade
     /// <summary>The grid's reach across the panel face, as a share of its half extent (the outer rays sit a little inside the edge).</summary>
     public const double SampleReach = 0.8;
 
+    /// <summary>Plan 1695: the index of the grid's centre in a panel's nine sun-catching samples (<see cref="Data.Parts.SunCatcherSurface"/> writes the grid cell by cell, the centre fifth).</summary>
+    public const int SurfaceCentreIndex = 4;
+
     /// <summary>No panel is shaded.</summary>
     public static readonly IReadOnlyDictionary<string, string> None = new Dictionary<string, string>(StringComparer.Ordinal);
 
     private static readonly IReadOnlyDictionary<string, double> NoShare = new Dictionary<string, double>(StringComparer.Ordinal);
 
-    /// <summary>Nothing shaded.</summary>
-    public static readonly ShadeResult Clear = new(None, NoShare);
+    /// <summary>Plan 1695: the part that shades the most rays of each partly lit panel.</summary>
+    private static readonly IReadOnlyDictionary<string, string> NoShadedBy = new Dictionary<string, string>(StringComparer.Ordinal);
 
-    /// <summary>The shade of a craft's panels: the fully blocked ones (panel instance id to the nearest part in the way) and the partly lit ones (panel id to the share of its rays that see the sun, strictly between 0 and 1).</summary>
-    public sealed record ShadeResult(IReadOnlyDictionary<string, string> Blocked, IReadOnlyDictionary<string, double> LitShare)
+    /// <summary>Nothing shaded.</summary>
+    public static readonly ShadeResult Clear = new(None, NoShare, NoShadedBy);
+
+    /// <summary>
+    /// The shade of a craft's panels: the fully blocked ones (panel instance id to the nearest part in the way), the partly lit ones (panel id to the share of its rays that see
+    /// the sun, strictly between 0 and 1) and, for each of those, the part that meets the most of its rays (<see cref="ShadedBy"/>; plan 1695, the window names it).
+    /// </summary>
+    public sealed record ShadeResult(IReadOnlyDictionary<string, string> Blocked, IReadOnlyDictionary<string, double> LitShare, IReadOnlyDictionary<string, string> ShadedBy)
     {
         /// <summary>The share of a panel's output the craft's own parts let through: 0 when blocked, its lit share when partly shaded, else 1.</summary>
         public double ShareOf(string partInstanceId) =>
@@ -194,19 +203,21 @@ public static class SolarPanelShade
     /// <param name="extents">Part boxes by part name (<c>DragCube</c>), the shape of a part with no hull.</param>
     /// <param name="ignoredPartNames">Parts that never shade (launch clamps).</param>
     /// <param name="hulls">Mesh hull points by part key (<see cref="PartHullPoints"/>); null: boxes only.</param>
+    /// <param name="trackingAngleOf">Plan 1695: the tracked angle (radians) of a panel by its instance id, which turns its sun-catching surface about its pivot; null: every panel at angle 0.</param>
     public static ShadeResult Compute(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyList<EcVariableGenerator> generators, Vec3 sunDirectionBodyFrame,
-        IReadOnlyDictionary<string, DragCube>? extents, ISet<string>? ignoredPartNames = null, IReadOnlyDictionary<string, Vec3d[]>? hulls = null)
+        IReadOnlyDictionary<string, DragCube>? extents, ISet<string>? ignoredPartNames = null, IReadOnlyDictionary<string, Vec3d[]>? hulls = null, Func<string, double>? trackingAngleOf = null)
     {
         if (generators.Count == 0 || parts.Count < 2 || (extents is null && hulls is null))
             return Clear;
-        return Compute(parts, generators, sunDirectionBodyFrame, BuildShapes(parts, extents, ignoredPartNames, hulls));
+        return Compute(parts, generators, sunDirectionBodyFrame, BuildShapes(parts, extents, ignoredPartNames, hulls), trackingAngleOf);
     }
 
     [MethodImpl((MethodImplOptions)512)]
-    public static ShadeResult Compute(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyList<EcVariableGenerator> generators, Vec3 sun, Shapes shapes)
+    public static ShadeResult Compute(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyList<EcVariableGenerator> generators, Vec3 sun, Shapes shapes, Func<string, double>? trackingAngleOf = null)
     {
         Dictionary<string, string>? blocked = null;
         Dictionary<string, double>? lit = null;
+        Dictionary<string, string>? shadedBy = null;
         var index = new Dictionary<string, int>(parts.Count, StringComparer.Ordinal);
         for (var i = 0; i < parts.Count; i++)
             if (parts[i].PartInstanceId is { } id)
@@ -219,7 +230,11 @@ public static class SolarPanelShade
             var id = generators[g].PartInstanceId;
             if (!index.TryGetValue(id, out var own))
                 continue;
-            var count = SampleOrigins(shapes, own, sun, origins, out var reach);
+            // Plan 1695: a panel with a sun-catching surface casts from that surface, turned by its tracked angle; the rest from their own shape (the hull or box grid).
+            double reach;
+            var count = SurfaceOrigins(parts, own, generators[g], trackingAngleOf, origins, out reach)
+                ? SamplesPerPanel
+                : SampleOrigins(shapes, own, sun, origins, out reach);
 
             // The rays are parallel and within `reach` of the panel's middle: a part whose sphere is farther than that from the middle ray, or wholly behind it, meets none.
             candidates.Clear();
@@ -275,10 +290,84 @@ public static class SolarPanelShade
                     (blocked ??= new Dictionary<string, string>(StringComparer.Ordinal))[id] = blocker;
             }
             else
+            {
                 (lit ??= new Dictionary<string, double>(StringComparer.Ordinal))[id] = (double)clear / count;
+                var shader = MostRaysMetBy(shapes, candidates, origins, count, sun);
+                if (shader >= 0 && parts[shader].PartInstanceId is { } shaderId)
+                    (shadedBy ??= new Dictionary<string, string>(StringComparer.Ordinal))[id] = shaderId;
+            }
         }
-        return blocked is null && lit is null ? Clear : new ShadeResult(blocked ?? None, lit ?? NoShare);
+        return blocked is null && lit is null ? Clear : new ShadeResult(blocked ?? None, lit ?? NoShare, shadedBy ?? NoShadedBy);
     }
+
+    /// <summary>
+    /// Plan 1695: the index of the part that meets the most of a partly lit panel's rays (each ray counted for the first candidate it meets, in index order; the lower index
+    /// wins a tie). Only a partly lit panel asks, so the cost is nine rays a panel, not the part count.
+    /// </summary>
+    private static int MostRaysMetBy(Shapes shapes, List<int> candidates, ReadOnlySpan<Vec3> origins, int count, Vec3 sun)
+    {
+        Span<int> tally = stackalloc int[candidates.Count];
+        for (var s = 0; s < count; s++)
+            for (var c = 0; c < candidates.Count; c++)
+                if (RayHit(origins[s], sun, shapes, candidates[c]) is not null)
+                {
+                    tally[c]++;
+                    break;
+                }
+        var best = -1;
+        var bestCount = 0;
+        for (var c = 0; c < candidates.Count; c++)
+            if (tally[c] > bestCount)
+            {
+                bestCount = tally[c];
+                best = candidates[c];
+            }
+        return best;
+    }
+
+    /// <summary>
+    /// Plan 1695: the rays of a panel that has a sun-catching surface (<see cref="EcVariableGenerator.SunSamplesLocal"/>, the module's raycast transform): its nine samples
+    /// carried to the body frame and turned about the pivot by the panel's tracked angle, index 0 the centre. The rays come only from that surface, not from the bracket
+    /// or the base the part's box also holds. False when the panel names no surface (the caller then uses its own shape).
+    /// </summary>
+    public static bool SurfaceOrigins(IReadOnlyList<CraftAssemblyPart> parts, int own, EcVariableGenerator gen, Func<string, double>? trackingAngleOf, Span<Vec3> origins, out double reach)
+    {
+        reach = 0.0;
+        if (gen.SunSamplesLocal is not { Length: SamplesPerPanel } samples)
+            return false;
+        var part = parts[own];
+        Span<Vec3> body = stackalloc Vec3[SamplesPerPanel];
+        for (var i = 0; i < SamplesPerPanel; i++)
+            body[i] = PartPointToBody(part, samples[i]);
+        var pivot = Vec3.Zero;
+        if (gen.PivotLocal is { } pivotLocal)
+            pivot = PartPointToBody(part, pivotLocal);
+        else
+        {
+            for (var i = 0; i < SamplesPerPanel; i++)
+                pivot += body[i];
+            pivot *= 1.0 / SamplesPerPanel;
+        }
+        var angle = gen.IsTracking && trackingAngleOf is not null ? trackingAngleOf(gen.PartInstanceId) : 0.0;
+        var turn = System.Math.Abs(angle) > 0.0 ? Quat.FromAxisAngle(gen.TrackingAxisBodyFrame, angle) : Quat.Identity;
+        for (var i = 0; i < SamplesPerPanel; i++)
+            body[i] = pivot + turn.Rotate(body[i] - pivot);
+
+        var n = 0;
+        origins[n++] = body[SurfaceCentreIndex];
+        for (var i = 0; i < SamplesPerPanel; i++)
+            if (i != SurfaceCentreIndex)
+                origins[n++] = body[i];
+        var far = 0.0;
+        for (var i = 1; i < n; i++)
+            far = System.Math.Max(far, (origins[i] - origins[0]).SqrMagnitude);
+        reach = System.Math.Sqrt(far);
+        return true;
+    }
+
+    /// <summary>A point of a part's own frame in the vessel body frame (the pose, the part's flip, then the assembly-to-body map).</summary>
+    private static Vec3 PartPointToBody(CraftAssemblyPart part, Vec3 local) =>
+        CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Position + part.LocalPose.Rotation.Rotate(part.Flipped(local)));
 
     /// <summary>
     /// The ray origins of a panel: a 3 x 3 grid over its face, the face spanned by the two of its own box axes most across the sun (index 0 is the middle).
@@ -381,6 +470,9 @@ public sealed class SolarPanelShadeCache
     private bool _measured;
     private SolarPanelShade.ShadeResult _result = SolarPanelShade.Clear;
 
+    /// <summary>Plan 1695: the tracked angle of each panel at the last measurement (empty when no angles were given).</summary>
+    private double[] _angles = Array.Empty<double>();
+
     /// <summary>How many times the rays were cast (harness and tests).</summary>
     public int Measurements { get; private set; }
 
@@ -399,9 +491,12 @@ public sealed class SolarPanelShadeCache
         _result = SolarPanelShade.Clear;
     }
 
-    /// <summary>The shade for this step; measures again only when the rule above says so.</summary>
+    /// <summary>
+    /// The shade for this step; measures again only when the rule above says so. Plan 1695: a tracking panel that has turned by more than <see cref="DirectionToleranceRadians"/>
+    /// since the last measurement counts as a moved sun (its surface moved), so a panel that swings into a part while the sun holds still is measured again.
+    /// </summary>
     public SolarPanelShade.ShadeResult Update(IReadOnlyList<CraftAssemblyPart> parts, IReadOnlyList<EcVariableGenerator> generators, Vec3 sunDirectionBodyFrame, double deltaSeconds,
-        IReadOnlyDictionary<string, DragCube>? extents, ISet<string>? ignoredPartNames, IReadOnlyDictionary<string, Vec3d[]>? hulls = null)
+        IReadOnlyDictionary<string, DragCube>? extents, ISet<string>? ignoredPartNames, IReadOnlyDictionary<string, Vec3d[]>? hulls = null, Func<string, double>? trackingAngleOf = null)
     {
         if (generators.Count == 0 || (extents is null && hulls is null))
         {
@@ -414,7 +509,8 @@ public sealed class SolarPanelShadeCache
         var structure = !_measured || _parts is null || _parts.Count != parts.Count || !ReferenceEquals(_extents, extents);
         var listChanged = !ReferenceEquals(_parts, parts) || !ReferenceEquals(_generators, generators);
         var moved = Vec3.Dot(_sun, sunDirectionBodyFrame) < System.Math.Cos(DirectionToleranceRadians);
-        if (!structure && ((!listChanged && !moved) || _sinceSeconds < IntervalSeconds))
+        var turned = AnglesMoved(generators, trackingAngleOf);
+        if (!structure && ((!listChanged && !moved && !turned) || _sinceSeconds < IntervalSeconds))
             return _result;
 
         if (structure || _shapes is null || !ReferenceEquals(_parts, parts))
@@ -424,11 +520,36 @@ public sealed class SolarPanelShadeCache
             _extents = extents;
         }
         _generators = generators;
-        _result = SolarPanelShade.Compute(parts, generators, sunDirectionBodyFrame, _shapes);
+        _result = SolarPanelShade.Compute(parts, generators, sunDirectionBodyFrame, _shapes, trackingAngleOf);
+        _angles = AnglesOf(generators, trackingAngleOf);
         _sun = sunDirectionBodyFrame;
         _sinceSeconds = 0.0;
         _measured = true;
         Measurements++;
         return _result;
+    }
+
+    /// <summary>Plan 1695: true when a tracking panel has turned more than <see cref="DirectionToleranceRadians"/> since the last measurement.</summary>
+    private bool AnglesMoved(IReadOnlyList<EcVariableGenerator> generators, Func<string, double>? trackingAngleOf)
+    {
+        if (trackingAngleOf is null)
+            return false;
+        if (_angles.Length != generators.Count)
+            return true;
+        for (var g = 0; g < generators.Count; g++)
+            if (generators[g].IsTracking && System.Math.Abs(trackingAngleOf(generators[g].PartInstanceId) - _angles[g]) > DirectionToleranceRadians)
+                return true;
+        return false;
+    }
+
+    /// <summary>Plan 1695: the tracked angle of each panel (0 for a fixed one), in the order of <paramref name="generators"/>; empty when no angles are given.</summary>
+    private static double[] AnglesOf(IReadOnlyList<EcVariableGenerator> generators, Func<string, double>? trackingAngleOf)
+    {
+        if (trackingAngleOf is null)
+            return Array.Empty<double>();
+        var angles = new double[generators.Count];
+        for (var g = 0; g < generators.Count; g++)
+            angles[g] = generators[g].IsTracking ? trackingAngleOf(generators[g].PartInstanceId) : 0.0;
+        return angles;
     }
 }

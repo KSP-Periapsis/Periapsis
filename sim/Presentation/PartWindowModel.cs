@@ -230,12 +230,17 @@ public sealed partial class PartWindowModel
     public static string IntakeText(double gatheredPerSecond, double vesselDemandPerSecond) =>
         Txt.Get("#PERI_l4_pw_intake", RateText(gatheredPerSecond), RateText(vesselDemandPerSecond));
 
-    /// <summary>The sun line of a panel: "Sun: 85%, 1.20 EC/s", or why it gives nothing.</summary>
+    /// <summary>
+    /// The sun line of a panel: "Sun: 85%, 1.20 EC/s", or why it gives nothing. Plan 1695: a part in the way of some of the panel's face names it with the share that
+    /// still sees the sun ("Sun: 62% (shaded by Mk1 Fuel Tank), 0.75 EC/s"); a part in the way of all of it reads "Blocked by ...".
+    /// </summary>
     public static string SunText(SolarPanelExposure e)
     {
         if (e.Retracted) return Txt.Get("#PERI_l4_pw_sun_retracted");
         if (e.OccluderBodyId.HasValue) return Txt.Get("#PERI_l4_pw_sun_eclipsed", BodyRoleNames.Of(e.OccluderBodyId.Value));
         if (e.FacingAway) return Txt.Get("#PERI_l4_pw_sun_away");
+        if (e.BlockedBy is not null && e.LitShare > 0.0 && e.LitShare < 1.0)
+            return Txt.Get("#PERI_l4_pw_sun_shaded", (e.LitShare * 100.0).ToString("0", CultureInfo.InvariantCulture), e.BlockedBy, RateText(e.EcPerSecond));
         if (e.BlockedBy is not null) return BlockedByText(e.BlockedBy);
         return Txt.Get("#PERI_l4_pw_sun", (e.Fraction * 100.0).ToString("0", CultureInfo.InvariantCulture), RateText(e.EcPerSecond));
     }

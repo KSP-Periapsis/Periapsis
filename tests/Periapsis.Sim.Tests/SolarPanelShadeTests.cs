@@ -209,6 +209,84 @@ public class SolarPanelShadeTests
         Assert.Contains("facing away", PartWindowModel.SunText(new SolarPanelExposure(0.0, false, null, true, 0.0, "Mk1 Pod")), StringComparison.Ordinal);
     }
 
+    // Plan 1695: the owner's 1x6 on an FL-100, the sun 10 degrees off the nose. The panel's part (bracket and stowed base) sits beside the tank; its sun-catching
+    // surface is out on the arm, 1.55 m from the part's origin, and its nine samples are the centres of a 3 by 3 grid over that surface (index 4 the centre).
+    private static readonly IReadOnlyDictionary<string, DragCube> ArmExtents = new Dictionary<string, DragCube>(StringComparer.Ordinal)
+    {
+        ["solarPanel"] = Box(1.0, 2.0, 1.0), // the whole part: reaches from the tank's skin out to 1.7 m, the bracket included
+        ["tank"] = Box(2.5, 3.75, 2.5),      // the FL-100's 2.5 m drum
+        ["pin"] = Box(0.2, 0.2, 0.2),        // a small part set across the sun
+    };
+
+    private static readonly (double X, double Y, double Z)[] ArmSamples =
+    {
+        (1.55, -1.0, -1.0 / 3.0), (1.55, -1.0, 0.0), (1.55, -1.0, 1.0 / 3.0),
+        (1.55, 0.0, -1.0 / 3.0), (1.55, 0.0, 0.0), (1.55, 0.0, 1.0 / 3.0),
+        (1.55, 1.0, -1.0 / 3.0), (1.55, 1.0, 0.0), (1.55, 1.0, 1.0 / 3.0),
+    };
+
+    private static Vec3 Sun10DegreesOffNose() => Body(-System.Math.Sin(10 * System.Math.PI / 180), System.Math.Cos(10 * System.Math.PI / 180), 0);
+
+    private static EcPoolSnapshot ArmSnapshot(List<CraftAssemblyPart> parts, bool tracking) =>
+        ElectricalSystem.BuildSnapshot(parts, Inventory(), new Dictionary<string, SolarPanelEntry>
+        {
+            ["solarPanel"] = new SolarPanelEntry(GenerationRate: 10.0, IsDeployable: false, IsTracking: tracking, IsRetractable: false, SunSamples: ArmSamples),
+        }, new Dictionary<string, GeneratorEntry>(), new Dictionary<string, CommandModuleEntry>(), new Dictionary<string, ReactionWheelEcEntry>());
+
+    [Fact]
+    public void Plan1695_a_panel_on_an_arm_past_its_tank_is_not_shaded_though_its_bracket_sits_beside_the_tank()
+    {
+        var parts = new List<CraftAssemblyPart> { Part("tank", "tank", Vec3.Zero), Part("panel", "solarPanel", new Vec3(1.2, 0, 0)) };
+        var snapshot = ArmSnapshot(parts, tracking: false);
+        var shade = SolarPanelShade.Compute(parts, snapshot.VariableGenerators, Sun10DegreesOffNose(), ArmExtents);
+        Assert.Empty(shade.Blocked);
+        Assert.Equal(1.0, shade.ShareOf("panel"), 9);
+    }
+
+    [Fact]
+    public void Plan1695_a_part_across_one_ninth_of_the_surface_shades_one_ninth_and_the_panel_names_it()
+    {
+        var parts = new List<CraftAssemblyPart>
+        {
+            Part("tank", "tank", Vec3.Zero),
+            Part("panel", "solarPanel", new Vec3(1.2, 0, 0)),
+            // On the assembly-frame ray from the surface's upper outer sample (2.75, 1.0, 1/3) one metre toward the sun: only that ray meets it.
+            Part("pin", "pin", new Vec3(2.75 - System.Math.Sin(10 * System.Math.PI / 180), 1.0 + System.Math.Cos(10 * System.Math.PI / 180), 1.0 / 3.0)),
+        };
+        var snapshot = ArmSnapshot(parts, tracking: false);
+        var shade = SolarPanelShade.Compute(parts, snapshot.VariableGenerators, Sun10DegreesOffNose(), ArmExtents);
+        Assert.Empty(shade.Blocked);
+        Assert.Equal(8.0 / 9.0, shade.ShareOf("panel"), 9);
+        Assert.Equal("pin", shade.ShadedBy["panel"]);
+    }
+
+    [Fact]
+    public void Plan1695_the_window_names_the_part_shading_a_partly_lit_panel_with_the_share_that_sees_the_sun()
+    {
+        var text = PartWindowModel.SunText(new SolarPanelExposure(0.5, false, null, false, 0.6, "Mk1 Pod", 0.62));
+        Assert.Contains("Sun: 62% (shaded by Mk1 Pod)", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("<<", text, StringComparison.Ordinal);
+        Assert.Contains("Blocked by Mk1 Pod", PartWindowModel.SunText(new SolarPanelExposure(0.0, false, null, false, 0.0, "Mk1 Pod", 0.0)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Plan1695_a_tracking_panel_that_turns_is_measured_again_though_the_sun_has_not_moved()
+    {
+        var parts = new List<CraftAssemblyPart> { Part("tank", "tank", Vec3.Zero), Part("panel", "solarPanel", new Vec3(1.2, 0, 0)) };
+        var snapshot = ArmSnapshot(parts, tracking: true);
+        var sun = Sun10DegreesOffNose();
+        var angle = 0.0;
+        double AngleOf(string id) => angle;
+        var cache = new SolarPanelShadeCache();
+        cache.Update(parts, snapshot.VariableGenerators, sun, 0.02, ArmExtents, null, null, AngleOf);
+        Assert.Equal(1, cache.Measurements);
+        angle = 0.5;
+        cache.Update(parts, snapshot.VariableGenerators, sun, SolarPanelShadeCache.IntervalSeconds + 0.01, ArmExtents, null, null, AngleOf);
+        Assert.Equal(2, cache.Measurements);
+        cache.Update(parts, snapshot.VariableGenerators, sun, 0.3, ArmExtents, null, null, AngleOf);
+        Assert.Equal(2, cache.Measurements);
+    }
+
     /// <summary>The cost of one measurement on the 600-part benchmark shape: a column of tanks with 40 panels round it.</summary>
     [Fact]
     public void One_measurement_on_a_600_part_craft_costs_well_under_a_millisecond_per_cast_set()

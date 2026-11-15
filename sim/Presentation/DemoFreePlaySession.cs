@@ -3099,6 +3099,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             solarPanelsByPartName = Data.Parts.SolarPanelData.BuildByPartName(catalogue.Parts);
             if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } solarInstallRoot)
                 solarPanelsByPartName = Data.Parts.PanelTransformFan.WithFans(solarPanelsByPartName, catalogue.Parts, solarInstallRoot);
+            if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } surfaceInstallRoot)
+                solarPanelsByPartName = Data.Parts.SunCatcherSurface.WithSurfaces(solarPanelsByPartName, catalogue.Parts, surfaceInstallRoot);
             batteriesByPartName = Data.Parts.BatteryData.BuildByPartName(catalogue.Parts);
             ecConsumersByPartName = Data.Parts.EcConsumerData.BuildByPartName(catalogue.Parts);
             generatorsByPartName = Data.Parts.GeneratorData.BuildByPartName(catalogue.Parts);
@@ -10224,9 +10226,12 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     {
         using var scope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ec.panel-shade");
         return entry.AssemblyParts is { } parts && _ecSnapshot is { } snapshot
-            ? _panelShade.Update(parts, snapshot.VariableGenerators, sunDir, deltaTime, _partExtentsByPartName, _launchClampPartNames, _partHullPoints)
+            ? _panelShade.Update(parts, snapshot.VariableGenerators, sunDir, deltaTime, _partExtentsByPartName, _launchClampPartNames, _partHullPoints, TrackedAngleOf)
             : SolarPanelShade.Clear;
     }
+
+    /// <summary>Plan 1695: the tracked angle of a primary-vessel panel, which turns its sun-catching surface about its pivot (0 before the panel tracking exists).</summary>
+    private double TrackedAngleOf(string partInstanceId) => _panelTracking?.Get(partInstanceId) is { } t ? t.CurrentAngleRadians : 0.0;
 
     private ResourceInventory StepElectrical(ResourceInventory inventory, double deltaTime)
     {
@@ -10478,16 +10483,23 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var facingAway = !retracted && !occluded && Vec3.Dot(normal, LastEcSunDirectionBody) <= ElectricalSystem.Epsilon;
             // Plan 1577: another part of the craft is in the way (the panel faces the sun but a ray to it meets that part): no output, and the window names the part.
             string? blockedBy = null;
+            var litShare = 1.0;
             if (!retracted && !occluded && !facingAway && _panelShade.Blocked.TryGetValue(partInstanceId, out var blockerId))
             {
                 blockedBy = BlockerTitle(entry, blockerId);
                 fraction = 0.0;
+                litShare = 0.0;
             }
-            // Plan 1677: a part covers the panel in part: it makes the share of its face that sees the sun.
-            else if (!retracted && !occluded && !facingAway && _panelShade.Result.LitShare.TryGetValue(partInstanceId, out var litShare))
-                fraction *= litShare;
+            // Plan 1677: a part covers the panel in part: it makes the share of its face that sees the sun. Plan 1695: the window names the part that covers most of it.
+            else if (!retracted && !occluded && !facingAway && _panelShade.Result.LitShare.TryGetValue(partInstanceId, out var lit))
+            {
+                fraction *= lit;
+                litShare = lit;
+                if (_panelShade.Result.ShadedBy.TryGetValue(partInstanceId, out var shaderId))
+                    blockedBy = BlockerTitle(entry, shaderId);
+            }
             // Plan 245: what the panel makes now, the same product the EC step uses (chargeRate x sun fraction).
-            return new SolarPanelExposure(fraction, retracted, LastEcOccluderBodyId, facingAway, gen.ChargeRate * fraction, blockedBy);
+            return new SolarPanelExposure(fraction, retracted, LastEcOccluderBodyId, facingAway, gen.ChargeRate * fraction, blockedBy, litShare);
         }
         return null;
     }
@@ -11940,4 +11952,6 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 /// or turned away from the sun.
 /// </summary>
 public readonly record struct SolarPanelExposure(double Fraction, bool Retracted, int? OccluderBodyId, bool FacingAway,
-    double EcPerSecond = 0.0, string? BlockedBy = null);
+    double EcPerSecond = 0.0, string? BlockedBy = null,
+    /// <summary>Plan 1695: the share of the panel's face that sees the sun past the craft's own parts (0 when blocked, 1 when none is in the way); <see cref="BlockedBy"/> names the part in the way when it is below 1.</summary>
+    double LitShare = 1.0);

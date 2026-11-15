@@ -90,6 +90,19 @@ public class SolarPanelShadeInstallTests
             new Dictionary<string, ReactionWheelEcEntry>());
     }
 
+    /// <summary>Plan 1695: the stock 1x6 panel names its sun-catching transform, so its rays start on that surface (nine samples, the tracking pivot found).</summary>
+    [InstallFact]
+    public void The_stock_1x6_panel_names_a_sun_catching_surface_and_a_pivot()
+    {
+        var root = Periapsis.Data.Tests.KspCorpus.InstallRootRequired;
+        var cat = InstallCache.PartCatalogueFrom(Path.Combine(root, "GameData", "Squad", "Parts")).Catalogue;
+        var surface = Periapsis.Data.Parts.SunCatcherSurface.Resolve(cat.ByName[Panel], root);
+        Assert.NotNull(surface);
+        Assert.Equal(SolarPanelShade.SamplesPerPanel, surface!.Value.Samples.Count);
+        Assert.NotNull(surface.Value.Pivot);
+        _out.WriteLine($"{Panel}: samples {string.Join("; ", surface.Value.Samples.Select(s => $"({s.X:0.000},{s.Y:0.000},{s.Z:0.000})"))}, pivot {surface.Value.Pivot}");
+    }
+
     [InstallFact]
     public void Panels_on_a_tank_side_with_a_small_engine_on_the_sunward_end_get_full_power_and_a_part_in_front_still_blocks()
     {
