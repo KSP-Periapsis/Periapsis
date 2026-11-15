@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Sim.Craft;
 using Periapsis.Sim.Crew;
 using Periapsis.Sim.Save;
 using Periapsis.Sim.World;
@@ -22,8 +23,10 @@ public sealed partial class DemoFreePlaySession
     /// <param name="facility">The building: <see cref="RevertRecord.VabFacility"/> or <see cref="RevertRecord.SphFacility"/>.</param>
     /// <param name="site">The site launched from.</param>
     /// <param name="crewManifestByPartIndex">The editor's crew choice, or null.</param>
+    /// <param name="looseCraftTexts">Plan 1716: the editor's loose parts at the launch (<see cref="EditorLooseParts.WriteGroups"/>), or null.</param>
     public RevertRecord RecordLaunch(
-        string craftName, string craftPath, string craftText, string facility, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifestByPartIndex)
+        string craftName, string craftPath, string craftText, string facility, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifestByPartIndex,
+        IReadOnlyList<string>? looseCraftTexts = null)
     {
         // Whoever the launch seated was available before it; the record keeps the roster as that.
         var before = World.Roster.Clone();
@@ -32,7 +35,7 @@ public sealed partial class DemoFreePlaySession
             foreach (var name in names)
                 before.SetStatus(name, CrewStatus.Available);
         }
-        var record = new RevertRecord(craftName, craftPath, facility, site.ToString(), UniversalTime, craftText, crewManifestByPartIndex, before);
+        var record = new RevertRecord(craftName, craftPath, facility, site.ToString(), UniversalTime, craftText, crewManifestByPartIndex, before, looseCraftTexts);
         World.SetRevert(record);
         // Plan 406: what a revert puts back includes the science points and the subjects' progress as they stand at the launch.
         RealScienceLedger?.MarkLaunch();

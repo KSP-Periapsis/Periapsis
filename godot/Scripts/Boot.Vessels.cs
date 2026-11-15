@@ -247,7 +247,7 @@ public partial class Boot
     /// <summary>The report's "Revert to VAB" or "Revert to SPH": the flight is kept behind the hub and the building's vessel editor opens.</summary>
     private void RevertToBuilding() => AskRevert(BuildingName(), RevertToBuildingNow);
 
-    private void RevertToBuildingNow()
+    internal void RevertToBuildingNow() // internal: the harness's revert-to-building (plan 1716)
     {
         CloseFlightReport();
         if (_session?.Revert is { } record)
@@ -289,7 +289,7 @@ public partial class Boot
     /// The craft as launched is written to a file, the clock goes back to the launch, and the craft is launched again at the site it was launched from with the crew the player
     /// chose then. The record stays (the flight is a new one with the same beginning).
     /// </summary>
-    private void RevertToLaunchOf(RevertRecord record)
+    internal void RevertToLaunchOf(RevertRecord record) // internal: the harness's revert-to-launch (plan 1716)
     {
         if (_session is null)
             return;
@@ -328,6 +328,7 @@ public partial class Boot
         }
         // Plan 393: the craft comes back under the name it was saved with and over its own file (its flag, stages and settings are in the craft text).
         editor.LoadFile(path, RevertRule.EditorShipName(record), RevertRule.EditorSavedPath(record));
+        editor.RestoreLooseParts(record.LooseCraftTexts); // plan 1716: the parts left loose in the building at the launch come back beside the craft
         editor.RestoreCrew(record.CrewManifest); // plan 832: the seats the player chose (Empty included) come back with the craft
         editor.WriteAutosave(); // plan 804: the building's autosave follows the craft it now shows, under its name
         GD.Print($"[Periapsis.Godot] reverted to the {(facility == CraftFacility.Sph ? "SPH" : "VAB")}: {record.CraftName}, {editor.Draft.Entries.Count} part(s), UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
@@ -337,7 +338,8 @@ public partial class Boot
     /// Keeps what a revert needs with the flight a launch has just started (plan 324): the craft file as launched, its building and site, the clock and the crew choice. A launch
     /// that is itself a revert keeps the record it came from, so the beginning does not drift.
     /// </summary>
-    private void RecordLaunchForRevert(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest, RevertRecord? revertOf, (string? Name, string? Path)? savedAs = null)
+    private void RecordLaunchForRevert(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest, RevertRecord? revertOf, (string? Name, string? Path)? savedAs = null,
+        IReadOnlyList<string>? looseCraft = null)
     {
         if (_session is null)
             return;
@@ -361,7 +363,7 @@ public partial class Boot
         var name = savedAs?.Name is { Length: > 0 } saved ? saved : EditorCraftFiles.ShipNameOf(text) is { Length: > 0 } ship ? ship : entry.Name;
         var facility = entry.Facility == CraftFacility.Sph ? RevertRecord.SphFacility : RevertRecord.VabFacility;
         // Plan 393: a launch from the editor records the craft's own file (when it has one), not the editor's launch file.
-        _session.RecordLaunch(name, savedAs?.Path is { Length: > 0 } savedPath ? savedPath : entry.Path, text, facility, site, crewManifest);
+        _session.RecordLaunch(name, savedAs?.Path is { Length: > 0 } savedPath ? savedPath : entry.Path, text, facility, site, crewManifest, looseCraft);
     }
 
     private void ReportToHub()

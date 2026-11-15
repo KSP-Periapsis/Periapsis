@@ -17,6 +17,14 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Editor loose parts are lost on quit, reopen and save under a name (plan 1716 left this) - [verified]
+
+A part left loose in the VAB or SPH (not connected to the craft) survives a launch and a revert to the building (plan 1716
+keeps it in the launch record). The building's autosave (`autosave-VAB.craft`, written on Return, on quit and on Launch) and
+the saved `.craft` file still drop it: `EditorAssemblyDraftCraftWriter.Write` writes only `CopyConnectedToRoot`. So quitting the
+editor and reopening the building, or saving the craft under a name, loses the loose parts. The fix needs a sidecar file in the
+editor folder or a format decision; the craft file itself must not gain parentless parts (the loader rejects them).
+
 ### `-harness deploy-debug` fails on main - [verified]
 
 Plan 1623 ran it on `origin/main` b28f7a65 (low quality, 1280x720). It fails before its placement steps: "a press on empty space must close an unpinned window (open: 1)" and the two related window checks fail. Then "the craft must rest on the surface" fails after the home landing (the science line says flying low). The craft crashes, and every later placement is refused, so the moon, other-planet, sea-planet (plan 1623) and camera-up checks measure nothing.

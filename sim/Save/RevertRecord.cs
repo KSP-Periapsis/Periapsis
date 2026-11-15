@@ -20,6 +20,7 @@ namespace Periapsis.Sim.Save;
 /// <param name="CraftText">The craft file's contents at launch.</param>
 /// <param name="CrewManifest">The editor's crew choice by part index (the seats the player filled), or null.</param>
 /// <param name="RosterBefore">The roster as it stood before the launch seated anyone, or null.</param>
+/// <param name="LooseCraftTexts">Plan 1716: the editor's loose parts at the launch, one craft text per loose part (<see cref="EditorLooseParts"/>), or null for none. A revert to the building puts them back beside the craft.</param>
 public sealed record RevertRecord(
     string CraftName,
     string CraftPath,
@@ -28,8 +29,12 @@ public sealed record RevertRecord(
     double LaunchUt,
     string CraftText,
     IReadOnlyDictionary<int, IReadOnlyList<string>>? CrewManifest = null,
-    CrewRoster? RosterBefore = null)
+    CrewRoster? RosterBefore = null,
+    IReadOnlyList<string>? LooseCraftTexts = null)
 {
+    /// <summary>The node that holds the loose parts' craft texts (plan 1716), one base64 <c>craft</c> value each.</summary>
+    public const string LooseNodeName = "LOOSE";
+
     /// <summary>The assembly building.</summary>
     public const string VabFacility = "VAB";
 
@@ -64,6 +69,13 @@ public sealed record RevertRecord(
         }
         if (RosterBefore is not null)
             kids.Add(CrewRosterConfig.Write(RosterBefore));
+        if (LooseCraftTexts is { Count: > 0 })
+        {
+            var loose = new ConfigNode(LooseNodeName);
+            foreach (var text in LooseCraftTexts)
+                loose.Add(new ConfigPair("craft", Convert.ToBase64String(Encoding.UTF8.GetBytes(text))));
+            kids.Add(loose);
+        }
         return new ConfigNode(NodeName, kids);
     }
 
@@ -109,7 +121,27 @@ public sealed record RevertRecord(
                 manifest = null;
         }
         CrewRoster? roster = node.Nodes.FirstOrDefault(n => n.Name == CrewRosterConfig.RosterNode) is { } rosterNode ? CrewRosterConfig.Read(rosterNode) : null;
-        return new RevertRecord(name!, First(node, "craftPath") ?? "", facility, site, ut, text, manifest, roster);
+        var loose = LooseTextsOf(node);
+        return new RevertRecord(name!, First(node, "craftPath") ?? "", facility, site, ut, text, manifest, roster, loose.Count > 0 ? loose : null);
+    }
+
+    /// <summary>The loose parts' craft texts a record node holds (plan 1716); a value that is not base64 is left out, the rest are kept.</summary>
+    private static List<string> LooseTextsOf(ConfigNode node)
+    {
+        var texts = new List<string>();
+        if (node.Nodes.FirstOrDefault(n => n.Name == LooseNodeName) is not { } loose)
+            return texts;
+        foreach (var encoded in loose.GetValues("craft"))
+        {
+            try
+            {
+                texts.Add(Encoding.UTF8.GetString(Convert.FromBase64String(encoded)));
+            }
+            catch (FormatException)
+            {
+            }
+        }
+        return texts;
     }
 
     /// <summary>The record in save text (a <c>PERIAPSIS_REVERT</c> node at file scope), or null when the text has none or it is not usable.</summary>

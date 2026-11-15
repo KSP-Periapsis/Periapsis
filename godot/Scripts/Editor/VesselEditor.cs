@@ -428,6 +428,29 @@ public sealed partial class VesselEditor : Node
     /// <summary>Plan 832: puts the crew choice of a launch back (the revert to the building).</summary>
     public void RestoreCrew(IReadOnlyDictionary<int, IReadOnlyList<string>>? manifest) => _crew.Restore(manifest, _draft, CapacityOf);
 
+    /// <summary>Plan 1716: the loose parts of the draft (not connected to the craft) as craft texts, carried by a launch so a revert to the building brings them back.</summary>
+    public IReadOnlyList<string> LooseCraftTexts() => EditorLooseParts.WriteGroups(_draft, _catalogue);
+
+    /// <summary>
+    /// Plan 1716: puts the loose parts of a launch back beside the craft a revert to the building has loaded, at their saved poses and settings. The craft
+    /// itself is not changed; the loose parts are free parts, so the craft's own numbering and crew seats stay as they are.
+    /// </summary>
+    public void RestoreLooseParts(IReadOnlyList<string>? texts)
+    {
+        if (texts is null || texts.Count == 0)
+            return;
+        var restored = EditorLooseParts.Restore(_draft, _catalogue, texts, out var problems);
+        if (restored == 0 && problems.Count == 0)
+            return;
+        _scene.Rebuild(_draft);
+        _history.Reset(_draft);
+        RefreshCentres();
+        RefreshCost(); // plan 415
+        foreach (var problem in problems)
+            GD.PushWarning($"[Periapsis.Godot] loose parts: {problem}");
+        GD.Print($"[Periapsis.Godot] editor restored {restored} loose part(s)");
+    }
+
     /// <summary>Plan 832: why the craft cannot launch for want of anyone to control it (no one aboard, no probe core), or null.</summary>
     public string? CrewLaunchRefusal() =>
         _crew.LaunchRefusal(_draft, CapacityOf, name => _models.Definition(name) is { } def && Periapsis.Data.Parts.CommandModuleData.MinimumCrew(def) == 0);

@@ -552,11 +552,13 @@ public partial class Boot
         // Plan 393: the name the craft has in the editor and the file it was saved to go into the revert record, so a revert to the building reopens it under them.
         var savedAs = (editor.TypedShipName, editor.SavedPath);
         var launchSite = editor.LaunchSite;
+        // Plan 1716: the parts left loose in the building go with the launch (the flight keeps them in its revert record).
+        var loose = editor.LooseCraftTexts();
         // Plan 420: the editor steps aside and the craft is built behind the loading screen.
         void Launch()
         {
             CloseEditor();
-            LaunchFromHub(new CraftListEntry(Path.GetFileNameWithoutExtension(path), path, CraftSource.Game, facility, DateTime.UtcNow), launchSite, manifest, null, savedAs);
+            LaunchFromHub(new CraftListEntry(Path.GetFileNameWithoutExtension(path), path, CraftSource.Game, facility, DateTime.UtcNow), launchSite, manifest, null, savedAs, loose);
         }
         var shipName = string.IsNullOrWhiteSpace(editor.TypedShipName) ? Path.GetFileNameWithoutExtension(path) : editor.TypedShipName;
         BeginTransition(Txt.Get("#PERI_hub_launching_x", shipName), Txt.Get("#PERI_hub_building_the_craft"), Launch, LaunchSettled);
@@ -573,7 +575,8 @@ public partial class Boot
     }
 
     /// <summary>Spawns a picked craft at a site, unfreezes the session and gives the scene back to the flight.</summary>
-    private bool LaunchFromHub(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest = null, RevertRecord? revertOf = null, (string? Name, string? Path)? savedAs = null)
+    private bool LaunchFromHub(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest = null, RevertRecord? revertOf = null, (string? Name, string? Path)? savedAs = null,
+        IReadOnlyList<string>? looseCraft = null)
     {
         PerfLog.Event("launch from hub: " + entry.Name + " at " + site);
         using var launchScope = PerfLog.Begin("hub-launch");
@@ -604,7 +607,7 @@ public partial class Boot
         if (!result.Spawned && result.Obstructed is { Count: > 0 } standing)
         {
             // Plan 796: a vessel stands on the site; nothing was changed. The player recovers it (and the launch goes on) or aborts.
-            AskClearLaunchSite(entry, site, place, standing, crewManifest, revertOf, savedAs);
+            AskClearLaunchSite(entry, site, place, standing, crewManifest, revertOf, savedAs, looseCraft);
             return false;
         }
         if (!result.Spawned)
@@ -632,7 +635,7 @@ public partial class Boot
         }
         if (_session.UseGameRosterForLaunch(crewManifest, slug, saveText) is { } rosterWarning)
             GD.PushWarning(rosterWarning);
-        RecordLaunchForRevert(entry, site, crewManifest, revertOf, savedAs);
+        RecordLaunchForRevert(entry, site, crewManifest, revertOf, savedAs, looseCraft);
         _siteName = result.Site.IsRunway() ? "runway" : result.Site == SpawnSite.Pad ? "pad" : result.Site.ToString();
         // A new craft in the same session: its part nodes, the ground calibration and the input memory start over.
         _vessel!.Invalidate();
@@ -662,7 +665,7 @@ public partial class Boot
 
     private void AskClearLaunchSite(
         CraftListEntry entry, SpawnSite site, (Periapsis.Sim.Math.Vec3 Surface, Periapsis.Sim.Math.Vec3? Nose)? place, IReadOnlyList<LaunchObstruction> standing,
-        IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest, RevertRecord? revertOf, (string? Name, string? Path)? savedAs)
+        IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest, RevertRecord? revertOf, (string? Name, string? Path)? savedAs, IReadOnlyList<string>? looseCraft)
     {
         if (_launchSiteConfirm is not null || _modalLayer is null)
             return;
@@ -679,7 +682,7 @@ public partial class Boot
                 _hub?.View.ShowNotice(refusal);
                 return;
             }
-            LaunchFromHub(entry, site, crewManifest, revertOf, savedAs);
+            LaunchFromHub(entry, site, crewManifest, revertOf, savedAs, looseCraft);
         };
         _launchSiteConfirm.Cancelled += CloseLaunchSiteConfirm;
         _modalLayer.AddChild(_launchSiteConfirm);
