@@ -41,6 +41,9 @@ public static class HarnessJson
     /// </summary>
     private static void AddRawKeys(JsonObject body)
     {
+        // Plan 1702: the engine errors logged since the process started (absent when none). A scenario that must not log one fails on LogRing.EngineErrorTotal.
+        if (LogRing.EngineErrorTotal > 0 && !body.ContainsKey("engineErrors"))
+            body["engineErrors"] = new JsonArray(LogRing.EngineErrorSummary().Select(s => (JsonNode?)JsonValue.Create(s)).ToArray());
         if (body.ContainsKey("missingKeysOnScreen"))
             return;
         try

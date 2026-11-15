@@ -95,11 +95,10 @@ public sealed class LaunchClampNodes
     private double MeasureMeshLength()
     {
         var far = 0.0;
-        var toTruss = _truss.GlobalTransform.AffineInverse();
         foreach (var mesh in Meshes(_truss))
         {
             var box = mesh.Mesh.GetAabb();
-            var m = toTruss * mesh.GlobalTransform;
+            var m = InTrussSpace(mesh);
             for (var k = 0; k < 8; k++)
             {
                 var corner = new Vector3(
@@ -113,6 +112,22 @@ public sealed class LaunchClampNodes
     }
 
     /// <summary>
+    /// Plan 1702: a node's transform in the truss's own space, multiplied from the local transforms between the two. This is what
+    /// <c>truss.GlobalTransform.AffineInverse() * node.GlobalTransform</c> gives inside the tree; outside it the global transform is an engine
+    /// error (<c>!is_inside_tree()</c>), and the template probe (<c>VesselNodes.ProbeCaptures</c>) measures a holder that is not in the tree yet.
+    /// </summary>
+    private Transform3D InTrussSpace(Node3D node)
+    {
+        var t = Transform3D.Identity;
+        for (Node? n = node; n is not null && n != _truss; n = n.GetParent())
+        {
+            if (n is Node3D local)
+                t = local.Transform * t;
+        }
+        return t;
+    }
+
+    /// <summary>
     /// Plan 1580: the spacing of stacked sections, from the girder's own lattice (<see cref="LaunchClampRule.SectionPitch"/>): every vertex of the truss meshes as its distance below the
     /// truss origin and its distance from the tower's axis (the origin), in the truss's own unscaled units. The ReStock girder is three 1 m bays whose last bay is a bare stub, so the
     /// next section starts 2 m down, on the last bracket, and every bracket of the stack is 1 m from the next (stacked 3 m apart, the lattice broke at every join).
@@ -120,10 +135,9 @@ public sealed class LaunchClampNodes
     private double MeasureSectionPitch()
     {
         var points = new List<(double Z, double Reach)>();
-        var toTruss = _truss.GlobalTransform.AffineInverse();
         foreach (var mesh in Meshes(_truss))
         {
-            var m = toTruss * mesh.GlobalTransform;
+            var m = InTrussSpace(mesh);
             for (var s = 0; s < mesh.Mesh.GetSurfaceCount(); s++)
             {
                 if (mesh.Mesh.SurfaceGetArrays(s)[(int)Mesh.ArrayType.Vertex].AsVector3Array() is not { Length: > 0 } vertices)

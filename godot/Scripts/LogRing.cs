@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 namespace Periapsis.GodotHead;
@@ -17,7 +18,25 @@ public sealed partial class LogRing : Logger
 
     private static readonly object Gate = new();
     private static readonly Queue<string> Lines = new();
+    private static readonly Dictionary<string, int> EngineErrors = new();
     private static LogRing? _instance;
+
+    /// <summary>Plan 1702: how many engine errors (not warnings) were logged since the process started, every kind.</summary>
+    public static int EngineErrorTotal
+    {
+        get
+        {
+            lock (Gate)
+                return EngineErrors.Values.Sum();
+        }
+    }
+
+    /// <summary>Plan 1702: each distinct engine error with its count, most frequent first ("N x text"), for the harness reports.</summary>
+    public static List<string> EngineErrorSummary()
+    {
+        lock (Gate)
+            return EngineErrors.OrderByDescending(e => e.Value).Select(e => e.Value + " x " + e.Key).ToList();
+    }
 
     /// <summary>Starts keeping the log. Safe to call again.</summary>
     public static void Start()
@@ -48,7 +67,16 @@ public sealed partial class LogRing : Logger
 
     public override void _LogError(string function, string file, int line, string code, string rationale, bool editorNotify, int errorType, Godot.Collections.Array<ScriptBacktrace> scriptBacktraces)
     {
-        Add((errorType == 1 ? "WARNING: " : "ERROR: ") + (string.IsNullOrEmpty(rationale) ? code : rationale) + " (" + function + ", " + System.IO.Path.GetFileName(file) + ":" + line + ")");
+        var text = (string.IsNullOrEmpty(rationale) ? code : rationale) + " (" + function + ", " + System.IO.Path.GetFileName(file) + ":" + line + ")";
+        Add((errorType == 1 ? "WARNING: " : "ERROR: ") + text);
+        if (errorType == 1)
+            return;
+        // Plan 1702: an engine error is counted by its condition and place, so a harness report can say what it logged (and physics-rate fails on any).
+        lock (Gate)
+        {
+            var key = (string.IsNullOrEmpty(code) ? rationale : code) + " in " + function + " (" + System.IO.Path.GetFileName(file) + ":" + line + ")";
+            EngineErrors[key] = EngineErrors.GetValueOrDefault(key) + 1;
+        }
     }
 
     /// <summary>Adds text as lines (a message may hold several); the oldest go when over <see cref="Capacity"/>.</summary>

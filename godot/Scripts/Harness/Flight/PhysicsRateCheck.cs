@@ -324,6 +324,9 @@ public sealed class PhysicsRateCheck
         var transitions = _session.PhysicsRateTransitions;
         if (_script == "orbit")
             CheckOrbit(transitions);
+        // Plan 1702: an engine error (a node read outside the tree, a null or freed object) is a head bug, never a finding: the run fails on any.
+        if (LogRing.EngineErrorTotal > 0)
+            _failures.Add($"{LogRing.EngineErrorTotal} engine error(s) logged, first: " + LogRing.EngineErrorSummary().First());
         var ticks = _session.PhysicsTicksTotal - _startTicks;
         // Skip the first 5 s: the load's hitches and the JIT warm-up are not the loop.
         var skip = Math.Min(_wallMs.Count / 2, (int)(_wallMs.Count * Math.Min(0.4, 5.0 / Math.Max(_elapsed, 1e-6))));
