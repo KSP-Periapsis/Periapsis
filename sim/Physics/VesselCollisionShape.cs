@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using System;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
 
@@ -223,6 +224,45 @@ public static class VesselCollisionShape
                 clearance = below;
         }
         return clearance;
+    }
+
+    /// <summary>
+    /// How far a part's box reaches from its centre against <paramref name="normal"/> (plan 1721): the half sides projected on
+    /// the normal, <c>sum |axis . normal| * extent / 2</c>, with each axis taken through <paramref name="toFrame"/> (the
+    /// rotation the normal is expressed in). The box's lowest point along the normal is its centre minus this reach; the same
+    /// box rule <see cref="BoxClearanceBelowCentre"/> uses, for a single part.
+    /// </summary>
+    /// <param name="rotation">The part's rotation in the assembly frame.</param>
+    /// <param name="cube">The part's box: centre and full extent in its own axes.</param>
+    /// <param name="normal">Unit normal, in the frame <paramref name="toFrame"/> maps into.</param>
+    /// <param name="toFrame">Maps an assembly-frame direction into the frame <paramref name="normal"/> is expressed in.</param>
+    public static double BoxSupportAlong(Quat rotation, Data.Parts.DragCube cube, Vec3 normal, Func<Vec3, Vec3> toFrame)
+    {
+        var x = Vec3.Dot(toFrame(rotation.Rotate(Vec3.UnitX)), normal);
+        var y = Vec3.Dot(toFrame(rotation.Rotate(Vec3.UnitY)), normal);
+        var z = Vec3.Dot(toFrame(rotation.Rotate(Vec3.UnitZ)), normal);
+        return System.Math.Abs(x) * cube.Extent.X * 0.5 + System.Math.Abs(y) * cube.Extent.Y * 0.5 + System.Math.Abs(z) * cube.Extent.Z * 0.5;
+    }
+
+    /// <summary>
+    /// The lowest point of a part's box along <paramref name="normal"/> as a point (plan 1721): the box centre minus
+    /// <see cref="BoxSupportAlong"/>, radius 0. The impact cascade uses it in place of the part's bounding sphere, whose
+    /// lowest point along a normal can lie well below the box (a 13 m box's sphere reaches 4.6 m past its faces, and the
+    /// pad rest, the hull and the ground contact all measure the box). The part's box centre is its position plus its
+    /// cube centre turned by its rotation (flipped for a mirrored part), relative to <paramref name="centreOfMass"/>.
+    /// </summary>
+    /// <param name="part">The part, assembly frame.</param>
+    /// <param name="cube">The part's box.</param>
+    /// <param name="centreOfMass">The craft's centre of mass, assembly frame.</param>
+    /// <param name="normal">Unit normal, in the frame <paramref name="toFrame"/> maps into.</param>
+    /// <param name="toFrame">Maps an assembly-frame vector into the frame <paramref name="normal"/> is expressed in.</param>
+    public static CollisionSphere BoxLowestPoint(CraftAssemblyPart part, Data.Parts.DragCube cube, Vec3 centreOfMass, Vec3 normal, Func<Vec3, Vec3> toFrame)
+    {
+        var rotation = part.LocalPose.Rotation;
+        var centreLocal = new Vec3(cube.Centre.X, cube.Centre.Y, cube.Centre.Z);
+        var centre = toFrame(part.LocalPose.Position + rotation.Rotate(part.Flipped(centreLocal)) - centreOfMass);
+        var reach = BoxSupportAlong(rotation, cube, normal, toFrame);
+        return new CollisionSphere(centre - normal * reach, 0.0, part.PartInstanceId);
     }
 
     /// <summary>

@@ -11816,23 +11816,31 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Body frame → inertial: attitude.Rotate.
         // Inertial → body-fixed: BodyFixedFrame.FromInertial (needs theta).
         var rotatedSpheres = new CollisionSphere[spheres.Count];
+        var theta0 = 0.0;
+        if (targetFrame != ImpactFrame.Inertial && TryPrimaryPhys(out var thetaPhys, out var thetaBody))
+            theta0 = thetaBody.RotationAngleAt(thetaPhys.UniversalTime);
+        Vec3 ToTargetFrame(Vec3 assemblyVector)
+        {
+            var inertial = attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(assemblyVector));
+            return targetFrame == ImpactFrame.Inertial ? inertial : BodyFixedFrame.FromInertial(inertial, theta0);
+        }
+
+        // Plan 1721: a breakable deployable's sphere is the bounding sphere of its box, which can reach well past the box's faces (the Near
+        // Future blanket arm's 13 m box: its sphere is 4.6 m longer along the pad's up), so the arm met the pad before it touched and broke.
+        // The cascade meets such a part at its box's lowest point along the impact normal, the rule the pad rest, the hull and the ground
+        // contact already use (plan 095). Other parts keep their spheres: a stock craft's cascade is tuned on them.
+        var boxes = PrimaryPartBoxesByInstanceId();
+        var normal = impactNormal.Normalized;
+        var centreOfMass = boxes.Count > 0 ? MassOf(World.Vessels[PrimaryVesselIndex].AssemblyParts!).Com : Vec3.Zero;
         for (var i = 0; i < spheres.Count; i++)
         {
             var s = spheres[i];
-            var bodyFrame = CraftAssembly.AssemblyToBodyPosition(s.CentreBodyMetres);
-            Vec3 centre;
-            if (targetFrame == ImpactFrame.Inertial)
-                centre = attitude.Rotate(bodyFrame);
-            else
+            if (s.Narrowable && s.PartInstanceId is { } boxId && boxes.TryGetValue(boxId, out var box) && DeployableResistance(box.Part.PartName) is not null)
             {
-                // Body-fixed: body → inertial → body-fixed
-                var inertial = attitude.Rotate(bodyFrame);
-                var theta = 0.0;
-                if (TryPrimaryPhys(out var phys, out var body))
-                    theta = body.RotationAngleAt(phys.UniversalTime);
-                centre = BodyFixedFrame.FromInertial(inertial, theta);
+                rotatedSpheres[i] = VesselCollisionShape.BoxLowestPoint(box.Part, box.Cube, centreOfMass, normal, ToTargetFrame);
+                continue;
             }
-            rotatedSpheres[i] = new CollisionSphere(centre, s.RadiusMetres, s.PartInstanceId);
+            rotatedSpheres[i] = new CollisionSphere(ToTargetFrame(s.CentreBodyMetres), s.RadiusMetres, s.PartInstanceId);
         }
 
         // Rotate angular velocity from body frame into the target frame.
@@ -11851,6 +11859,20 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         return ImpactResolution.Resolve(
             rotatedSpheres, surfaceRelativeVelocity, omega, impactNormal,
             toleranceByInstanceId);
+    }
+
+    /// <summary>Plan 1721: the primary vessel's parts that have a box, by instance id (<see cref="ResolveImpactCascade"/>).</summary>
+    private Dictionary<string, (CraftAssemblyPart Part, Data.Parts.DragCube Cube)> PrimaryPartBoxesByInstanceId()
+    {
+        var boxes = new Dictionary<string, (CraftAssemblyPart Part, Data.Parts.DragCube Cube)>(StringComparer.Ordinal);
+        if (World.Vessels.Count <= PrimaryVesselIndex || World.Vessels[PrimaryVesselIndex].AssemblyParts is not { } parts || _partExtentsByPartName is null)
+            return boxes;
+        foreach (var p in parts)
+        {
+            if (p.PartName is { } name && Data.Parts.PartExtentKey.TryGet(_partExtentsByPartName, name, p.Variant, p.B9Key, out var cube))
+                boxes[p.PartInstanceId] = (p, cube);
+        }
+        return boxes;
     }
 
     /// <summary>Frame convention for <see cref="ResolveImpactCascade"/>.</summary>
