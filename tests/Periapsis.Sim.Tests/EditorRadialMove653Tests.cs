@@ -133,6 +133,63 @@ public class EditorRadialMove653Tests
         Assert.Empty(failures);
     }
 
+    /// <summary>
+    /// Plan 1733 (owner, 2026-11-16): a wheel placed on one member of a Radial 2x girder pair, the pair itself on a Radial 2x tube, is mirrored onto the other girder. Turning one wheel
+    /// so it faces down turned its twin the wrong way (up). The twin of a part whose parent is itself a flipped twin must still be the exact reflection of the primary.
+    /// </summary>
+    [Fact]
+    public void Nudging_a_wheel_on_a_Radial_girder_pair_turns_its_twin_as_the_reflection_of_it_whichever_one_is_nudged()
+    {
+        var girder = Part("synthGirder", " node_attach = 0,0,0,0,0,1,1\n node_stack_top = 0,0,0.8,0,0,1,1\n node_stack_bottom = 0,0,-0.8,0,0,-1,1", "1,1,1,1,0");
+        var wheel = Part("synthWheel", " node_attach = 0,0,0,0,1,0,1", "0,1,0,0,1");
+        var lookup = new Dictionary<string, PartDefinition> { ["tubeA"] = Tube, ["synthGirder"] = girder, ["synthWheel"] = wheel };
+        var failures = new List<string>();
+        var total = 0;
+        for (var axis = 0; axis < 6; axis++)
+        foreach (var nudgeTwin in new[] { false, true })
+        {
+            var draft = new EditorAssemblyDraft(EditorFacility.VAB);
+            var rootId = draft.PlaceRoot("tubeA");
+            draft.ToolMethod = EditorSymmetryMethod.Radial;
+            draft.RadialCount = 2;
+            var girders = PlaceOn(draft, lookup, rootId, Tube, Pose.Identity, girder, new Vec3(0.625, 0.2, 0), Vec3.UnitX);
+            Assert.Equal(2, girders.Count);
+            draft.TryGetEntry(girders[0], out var g0);
+            var wheels = PlaceOn(draft, lookup, girders[0], girder, g0.AssemblyPose, wheel, g0.AssemblyPose.Position + new Vec3(0, -0.5, 0), new Vec3(0, -1, 0));
+            Assert.Equal(2, wheels.Count);
+            draft.TryGetEntry(wheels[0], out var w0);
+            draft.TryGetEntry(wheels[1], out var w1);
+            Assert.True(w1.MirrorAxis is >= 0 and <= 2, "the wheel's twin is a flipped copy");
+            var across = w1.AssemblyPose.Position - w0.AssemblyPose.Position;
+            var plane = across.Normalized;
+            var mid = (w1.AssemblyPose.Position + w0.AssemblyPose.Position) * 0.5;
+            var delta = axis < 3
+                ? new Pose((axis == 0 ? Vec3.UnitX : axis == 1 ? Vec3.UnitY : Vec3.UnitZ) * 0.3, Quat.Identity)
+                : new Pose(Vec3.Zero, Quat.FromAxisAngle(axis == 3 ? Vec3.UnitX : axis == 4 ? Vec3.UnitY : Vec3.UnitZ, 90.0 * System.Math.PI / 180.0));
+            Assert.True(draft.TryApplyLocalDelta(nudgeTwin ? wheels[1] : wheels[0], delta, clampTranslation: false));
+            draft.TryGetEntry(wheels[0], out var w0b);
+            draft.TryGetEntry(wheels[1], out var w1b);
+            total++;
+            foreach (var p in Probes)
+            {
+                var err = (Reflect(Point(w0b, p), mid, plane) - Point(w1b, p)).Magnitude;
+                if (err > 1e-9)
+                    failures.Add($"axis {axis} nudge {(nudgeTwin ? "twin" : "primary")}: a probe point is {err:E2} m from the reflection");
+            }
+        }
+        Assert.Equal(12, total);
+        Assert.Empty(failures);
+    }
+
+    private static List<string> PlaceOn(EditorAssemblyDraft draft, Dictionary<string, PartDefinition> lookup, string parentId, PartDefinition parentPart, Pose parentPose, PartDefinition held, Vec3 point, Vec3 normal)
+    {
+        Assert.True(EditorPlacement.TryGetSurfaceNode(held.GetAttachmentNodes(), out var childNode));
+        var parentNode = parentPart.GetAttachmentNodes().First();
+        var pose = EditorSurfaceAttach.GhostPose(parentPose, new EditorSurfaceHit(point, normal), childNode, null, 0.0, Quat.Identity);
+        var result = EditorPlacement.Commit(draft, n => lookup.TryGetValue(n, out var p) ? p : null, new EditorInHand(held), new EditorCandidate(parentId, parentNode, childNode, Surface: true), pose, null, Vec3.UnitY);
+        return result.LandedRoots.ToList();
+    }
+
     [Fact]
     public void Twin_local_delta_keeps_the_pose_unchanged_for_parts_flipped_alike_or_not_at_all()
     {

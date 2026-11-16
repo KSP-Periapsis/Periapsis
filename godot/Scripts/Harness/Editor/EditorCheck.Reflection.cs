@@ -199,6 +199,9 @@ public sealed partial class EditorCheck
             case "nudgeshot":
                 AddSym638Sph(shots: true, wings: true, nudges: true);
                 break;
+            case "wheelnest":
+                AddSym638WheelNest();
+                break;
             case "nested":
                 AddSym1510Nested(shots: false);
                 break;
@@ -399,6 +402,71 @@ public sealed partial class EditorCheck
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Plan 1733 (<c>-sym638 wheelnest</c>): the owner's build in the assembly building. A tube root, two trusses with Radial 2x on its side (a pair, the centre plane through the root's
+    /// axis), two wheels (<c>wheelMed</c>, the TR-2L) with Radial 2x on the trusses, one on each. The wheels' pair is the reflection of each other across the root's centre plane, drawn exactly, before
+    /// and after every move and turn of the primary and then of the twin (the twin of a wheel on a flipped truss used to be a turned copy: a turn that made one wheel face down turned the other up).
+    /// The plane is checked against the root, not the truss: the two wheels sit left and right of the root, not of their own truss.
+    /// </summary>
+    private void AddSym638WheelNest()
+    {
+        OpenAndWait(CraftFacility.Vab);
+        ResetHangar("fuelTank");
+        Do(() =>
+        {
+            PressSegment(Editor.Symmetry.MethodRow, 0); // Radial
+            PressSegment(Editor.Symmetry.CountRow, 1); // 2x
+        });
+        Place("wheelnest-truss", "trussPiece1x", () => Entry(0).AssemblyPose.Position + new Vec3(0, 0.3, 0), () => Az(0),
+            text => Check(text.Contains("surface") && text.Contains("copies=1"), $"wheelnest: the truss must lie on the root's side with one copy: {text}"));
+        Place("wheelnest-wheel", "wheelMed",
+            () => Entry(Editor.Draft.Entries.Count - 1).AssemblyPose.Position + new Vec3(0, -0.2, 0), () => new Vec3(0, -1, 0.1),
+            text => Check(text.Contains("surface") && text.Contains("copies=1"), $"wheelnest: the wheel must lie on a truss with one copy: {text}"));
+        Do(() => Check(Enumerable.Range(0, Editor.Draft.Entries.Count).Count(i => Entry(i).PartName == "wheelMed") == 2, "wheelnest: two wheels expected"));
+        Do(() => MeasureWheelNest("wheelnest-placed"));
+        Do(() => Shot("wheelnest-placed.png"));
+        for (var step = 0; step < 12; step++)
+        {
+            var s = step;
+            Do(() =>
+            {
+                var indices = Enumerable.Range(0, Editor.Draft.Entries.Count).Where(i => Entry(i).PartName == "wheelMed").ToList();
+                if (indices.Count != 2)
+                {
+                    Check(false, $"wheelnest nudge {s}: the draft holds {indices.Count} wheels");
+                    return;
+                }
+                var axis = s % 3;
+                var unit = axis == 0 ? Vec3.UnitX : axis == 1 ? Vec3.UnitY : Vec3.UnitZ;
+                var rotate = s % 6 >= 3;
+                var delta = rotate ? new Pose(Vec3.Zero, Quat.FromAxisAngle(unit, 90.0 * Math.PI / 180.0)) : new Pose(unit * 0.15, Quat.Identity);
+                var target = s < 6 ? Entry(indices[0]).EntryId : Entry(indices[1]).EntryId;
+                Check(Editor.Draft.TryApplyLocalDelta(target, delta, clampTranslation: false), $"wheelnest nudge {s} must apply");
+                Editor.Scene.RefreshPoses(Editor.Draft);
+            });
+            Wait(0.3);
+            Do(() => MeasureWheelNest($"wheelnest-nudge{s}"));
+        }
+        Do(() => Shot("wheelnest-nudged.png"));
+    }
+
+    /// <summary>Plan 1733: the two wheels of the nest, measured against the reflection across the root's centre plane (the root is the parent of the truss pair).</summary>
+    private void MeasureWheelNest(string key)
+    {
+        var indices = Enumerable.Range(0, Editor.Draft.Entries.Count).Where(i => Entry(i).PartName == "wheelMed").ToList();
+        if (indices.Count != 2)
+        {
+            Check(false, $"{key}: {indices.Count} wheels in the draft");
+            return;
+        }
+        var a = Entry(indices[0]);
+        var b = Entry(indices[1]);
+        var lines = new List<string> { $"draft mirror axes: primary {a.MirrorAxis}, twin {b.MirrorAxis}" };
+        Check(a.MirrorAxis < 0 && b.MirrorAxis is >= 0 and <= 2, $"{key}: the primary must not be flipped and the twin must carry a flip axis (got {a.MirrorAxis}, {b.MirrorAxis})");
+        CheckReflection638(key, "wheel", Editor.Scene.HolderAt(indices[0])!, Editor.Scene.HolderAt(indices[1])!, b.MirrorAxis, Entry(0).EntryId, lines);
+        _fixes["sym638-" + key] = lines;
     }
 
     /// <summary>

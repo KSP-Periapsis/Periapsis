@@ -895,7 +895,7 @@ public static class EditorPlacement
     /// (it is the same wheel back to front, and it stays upright whatever angle its mount has), where the reflection a gear or leg gets would lean it over at a tilted mount.
     /// </summary>
     public static Vec3? SurfaceNodeDirection(PartDefinition part) =>
-        !part.Name.Contains("wheel", StringComparison.OrdinalIgnoreCase) && TryGetSurfaceNode(part.GetAttachmentNodes(), out var node) ? Direction(node) : null;
+        TryGetSurfaceNode(part.GetAttachmentNodes(), out var node) ? Direction(node) : null;
 
     /// <summary>
     /// Plan 540: the local axis (0 = X, 2 = Z) the original negates when it mirrors a part. A mirrored copy is the reflection of the primary's frame; a reflection is not a rotation, so one of the
