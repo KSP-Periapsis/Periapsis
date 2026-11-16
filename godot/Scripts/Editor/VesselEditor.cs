@@ -71,6 +71,8 @@ public sealed partial class VesselEditor : Node
     private CanvasLayer _modal = null!;
     private CraftPicker? _picker;
     private ConfirmDialog? _confirm;
+    /// <summary>Plan 1736: the craft as the last Save, load or launch wrote it (null when never written); a load that would replace unsaved work asks first.</summary>
+    private EditorDraftState? _savedState;
     private bool _showCentres;
     private bool _showThrust;
     private EditorCentres.Centres? _centres;
@@ -929,6 +931,7 @@ public sealed partial class VesselEditor : Node
                 : EditorCraftFiles.Save(_draft, _catalogue, shipName, directory);
             _savedPath = path;
             _savedName = shipName;
+            _savedState = _draft.CaptureState(); // plan 1736: the craft as written is no longer unsaved work
             WriteAutosave(); // plan 1270: the autosave and the saved identity (and the crew) are current, so a quit now loses nothing
             RequestThumbnail(path);
             Note(Txt.Get("#PERI_scan_saved_x", Path.GetFileName(path)));
@@ -1045,6 +1048,7 @@ public sealed partial class VesselEditor : Node
         _topBar.SetShipName(shipName ?? Path.GetFileNameWithoutExtension(path));
         _savedPath = savedPath;
         _savedName = shipName ?? Path.GetFileNameWithoutExtension(path);
+        _savedState = _draft.CaptureState(); // plan 1736: what was read from the file is the saved state
         _scene.Rebuild(_draft);
         _history.Reset(_draft);
         FrameDraft();
@@ -1073,6 +1077,7 @@ public sealed partial class VesselEditor : Node
         _draft.MissionFlag = FlagLibrary.Agency;
         _savedPath = null;
         _savedName = null;
+        _savedState = null; // plan 1736: a new craft has never been written
         _topBar.SetShipName(EditorCraftFiles.DefaultNewCraftName); // plan 1180: a new craft has the original's default name, so a Save cannot overwrite the cleared craft's file
         _actionGroups.SelectEntry(null);
         _crew.Reset();
@@ -1428,6 +1433,7 @@ public sealed partial class VesselEditor : Node
             GD.Print($"[Periapsis.Godot] editor launch file {path}");
             // The launched craft is what the building shows next time (plan 309; the Unity editor copies launch.craft the same way).
             EditorCraftFiles.CopyLaunchToAutosave(path, directory, _facility);
+            _savedState = _draft.CaptureState(); // plan 1736: a launched craft is written (the revert record), so it is not unsaved work
             WriteBuildingFile(directory);
             LaunchRequested?.Invoke(path);
             return path;
@@ -1440,7 +1446,8 @@ public sealed partial class VesselEditor : Node
         }
     }
 
-    private void OpenLoad()
+    /// <summary>The Load button (plan 327): the craft picker of the building's own and stock craft. A pick of a craft that would replace unsaved work asks first (plan 1736).</summary>
+    public void OpenLoad()
     {
         if (_picker is not null)
             return;
@@ -1455,7 +1462,7 @@ public sealed partial class VesselEditor : Node
         _picker.Chosen += entry =>
         {
             ClosePicker();
-            LoadFile(entry.Path, null, entry.Source == CraftSource.Game ? entry.Path : null);
+            LoadAfterAsking(() => LoadFile(entry.Path, null, entry.Source == CraftSource.Game ? entry.Path : null));
         };
         _picker.Cancelled += ClosePicker;
         _modal.AddChild(_picker);
@@ -1506,6 +1513,30 @@ public sealed partial class VesselEditor : Node
         _scene.RefreshFlags(_draft, _draft.MissionFlag);
         _topBar.SetFlag(CraftFlag);
         Note(Txt.Get("#PERI_ed_craft_flag_x", FlagLibrary.DisplayName(_draft.MissionFlag)));
+    }
+
+    /// <summary>
+    /// Plan 1736: every load of another craft (the player's own, a stock craft, any list) runs through here. When the craft in the editor has unsaved work
+    /// (<see cref="EditorUnsavedWork.WouldLoseWork"/>) the player is asked first; otherwise the load runs at once.
+    /// </summary>
+    private void LoadAfterAsking(Action load)
+    {
+        if (!EditorUnsavedWork.WouldLoseWork(_draft, _savedState))
+        {
+            load();
+            return;
+        }
+        if (_confirm is not null)
+            return;
+        _confirm = new ConfirmDialog(Txt.Get("#PERI_ed_discard_unsaved_q"), Txt.Get("#PERI_ed_unsaved_would_be_lost"), Txt.Get("#PERI_ed_discard_and_load"));
+        _confirm.Confirmed += () =>
+        {
+            CloseConfirm();
+            load();
+        };
+        _confirm.Cancelled += CloseConfirm;
+        _modal.AddChild(_confirm);
+        SetWindowOpen(true);
     }
 
     private void ClosePicker()
