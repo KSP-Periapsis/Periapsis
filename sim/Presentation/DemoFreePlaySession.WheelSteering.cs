@@ -72,7 +72,10 @@ public sealed partial class DemoFreePlaySession
                 if (p.PartName is { } name && _wheelsByPartName.TryGetValue(name, out var spec) && spec.Kind != Periapsis.Data.Parts.WheelKind.Leg)
                     wheels.Add(CraftAssembly.AssemblyToBodyPosition(p.LocalPose.Position - com));
         }
-        return WheelSteering.SteerAxis(nose, wheels);
+        // Plan 1738: the controlled vessel's ahead axis starts from the controlling part's facing (the drive direction), the same one W drives along.
+        return vesselIndex == PrimaryVesselIndex
+            ? WheelSteering.AheadAxis(ControlDriveFacing, nose, wheels)
+            : WheelSteering.SteerAxis(nose, wheels);
     }
 
     /// <summary>

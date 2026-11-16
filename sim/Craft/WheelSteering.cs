@@ -60,6 +60,17 @@ public static class WheelSteering
         return SpreadAlong(rolling, wheelPositionsBody) >= SingleAxleSpreadMetres ? rolling : nose;
     }
 
+    /// <summary>
+    /// The ahead/behind axis with the controlling part's facing first (plan 1738): <paramref name="facing"/> when the wheels spread along it, else
+    /// <see cref="SteerAxis"/> with the control nose. A facing that is vertical, or along which the wheels do not spread, falls to the old rule.
+    /// </summary>
+    public static Periapsis.Sim.Math.Vec3 AheadAxis(Periapsis.Sim.Math.Vec3? facing, Periapsis.Sim.Math.Vec3 nose, System.Collections.Generic.IReadOnlyList<Periapsis.Sim.Math.Vec3> wheelPositionsBody)
+    {
+        if (facing is { } f && wheelPositionsBody.Count >= 2 && SpreadAlong(f, wheelPositionsBody) >= SingleAxleSpreadMetres)
+            return f;
+        return SteerAxis(nose, wheelPositionsBody);
+    }
+
     private static double SpreadAlong(Periapsis.Sim.Math.Vec3 axis, System.Collections.Generic.IReadOnlyList<Periapsis.Sim.Math.Vec3> positions)
     {
         double lo = double.MaxValue, hi = double.MinValue;

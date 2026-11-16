@@ -1389,6 +1389,43 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public Quat ControlAttitude => (EffectiveAttitude * ControlFrame).Normalized;
 
+    private Vec3? _controlDriveFacing;
+    private IReadOnlyList<CraftAssemblyPart>? _controlDriveFacingParts;
+    private string? _controlDriveFacingChosen;
+    private bool _controlDriveFacingKnown;
+
+    /// <summary>
+    /// Plan 1738: the body-frame direction the controlling part faces (<see cref="DriveFacing.BodyFacing"/>: a pod's +Z, a docking port's face), the
+    /// direction a rover drives along (W) and steers ahead/behind by. Null when the controlling part declares no facing. It follows the control part
+    /// the player has chosen, so a change of control point is picked up on the next step.
+    /// </summary>
+    public Vec3? ControlDriveFacing
+    {
+        get
+        {
+            var parts = World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].AssemblyParts : null;
+            var chosen = World.Vessels.Count > PrimaryVesselIndex ? World.Vessels[PrimaryVesselIndex].ControlPartId : null;
+            if (!_controlDriveFacingKnown || !ReferenceEquals(parts, _controlDriveFacingParts)
+                || !string.Equals(chosen, _controlDriveFacingChosen, StringComparison.Ordinal))
+            {
+                _controlDriveFacingKnown = true;
+                _controlDriveFacingParts = parts;
+                _controlDriveFacingChosen = chosen;
+                _controlDriveFacing = null;
+                if (parts is { Count: > 0 } && _partCatalogueByName is not null)
+                {
+                    var part = parts[ControlFrames.ResolveIndex(parts, _partCatalogueByName, chosen)];
+                    if (part.PartName is { } name && _partCatalogueByName.TryGetValue(name, out var definition))
+                        _controlDriveFacing = DriveFacing.BodyFacing(part, definition);
+                }
+            }
+            return _controlDriveFacing;
+        }
+    }
+
+    /// <summary>The primary vessel's contact elements (wheels and legs) as last built, for tests and the harness; empty when it has none.</summary>
+    public IReadOnlyList<ContactElement> PrimaryContactElements => _contactElements ?? Array.Empty<ContactElement>();
+
     /// <summary>
     /// The primary vessel's thrust axis in the body frame (plan 089): where its active engines push, from their own
     /// part +Y (<see cref="ActiveEngines.ThrustAxisBody"/>). Body +Z for a rocket stack, body -Y for an SPH plane;
@@ -7440,7 +7477,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var wheelParts = BuildWheelPartsForVessel(parts);
         if (wheelParts.Count < 2)
             return;
-        var elements = BuildContactElements(wheelParts, MassOf(parts).Com, phys.Mass, new Dictionary<string, Vec3>(StringComparer.Ordinal), out _);
+        var elements = BuildContactElements(wheelParts, MassOf(parts).Com, phys.Mass, new Dictionary<string, Vec3>(StringComparer.Ordinal), ControlDriveFacing, out _);
         var attitude = EffectiveAttitude;
         var up = phys.Position.Normalized;
         var noseWorld = attitude.Rotate(ControlFrame.Rotate(Vec3.UnitZ));
@@ -8316,7 +8353,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var com = MassOf(assemblyParts).Com;
         var mass = _flight?.ActivePhysics?.Mass is double m && m > 0 ? m : PrimaryInventory?.TotalMassKg ?? 1.0;
 
-        var elements = BuildContactElements(wheelParts, com, mass, _contactAxes, out var fallbacks);
+        var elements = BuildContactElements(wheelParts, com, mass, _contactAxes, ControlDriveFacing, out var fallbacks);
 
         var noseBody = WheelSteerAxis(PrimaryVesselIndex); // plan 1732: the ahead/behind axis, not always the control nose
         // Plan 228: the sign resolves against the wheelbase midpoint of every non-leg wheel, which does not move as fuel burns.
@@ -8351,7 +8388,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// <paramref name="com"/> (assembly frame). Shared by the controlled vessel and a craft left behind that keeps its wheel physics (plan 607);
     /// <paramref name="axes"/> holds each part's suspension axis, decided once.
     /// </summary>
-    private ContactElement[] BuildContactElements(IReadOnlyList<CraftAssemblyPart> wheelParts, Vec3 com, double mass, Dictionary<string, Vec3> axes, out int fallbacks)
+    private ContactElement[] BuildContactElements(IReadOnlyList<CraftAssemblyPart> wheelParts, Vec3 com, double mass, Dictionary<string, Vec3> axes, Vec3? facing, out int fallbacks)
     {
         var share = mass / wheelParts.Count;
 
@@ -8395,9 +8432,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 anchor = origin + axis * (support - spec.SuspensionDistanceMetres - radius);
             }
 
-            // [H] wheels roll towards the vessel's nose (body +Z), projected off the axis; a wheel
+            // Plan 1738: a controlling part with a horizontal facing sets the way the wheel rolls (W), projected off the axis.
+            // [H] Otherwise the old rule: wheels roll towards the vessel's nose (body +Z), projected off the axis; a wheel
             // whose axis is along the nose rolls along body -Y instead.
-            var forward = Vec3.UnitZ - axis * Vec3.Dot(Vec3.UnitZ, axis);
+            var forward = DriveFacing.HorizontalAlong(facing, axis) ?? Vec3.UnitZ - axis * Vec3.Dot(Vec3.UnitZ, axis);
             if (forward.SqrMagnitude < 0.01)
                 forward = -Vec3.UnitY - axis * Vec3.Dot(-Vec3.UnitY, axis);
             elements[i] = ContactElement.FromSpec(part.PartInstanceId, spec, anchor, axis, forward, share);

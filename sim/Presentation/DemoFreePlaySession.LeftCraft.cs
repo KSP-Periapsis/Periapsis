@@ -275,7 +275,7 @@ public sealed partial class DemoFreePlaySession
         left.Inertia = inertia > 0 ? inertia : 1.0;
         var wheelParts = SelectWheelParts(parts, _wheelsByPartName, entry.DeployStates, entry.BrokenParts);
         left.Elements = wheelParts.Count > 0
-            ? BuildContactElements(wheelParts, com, mass, left.Axes, out _)
+            ? BuildContactElements(wheelParts, com, mass, left.Axes, null, out _)
             : Array.Empty<ContactElement>();
         if (left.States.Length != left.Elements.Length)
             left.States = new ContactElementState[left.Elements.Length];
