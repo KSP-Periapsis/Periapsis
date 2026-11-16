@@ -106,6 +106,8 @@ public partial class Boot : Node3D
     private const ulong MapVesselPoseIntervalMsec = 200;
     private ulong _vesselPosedMsec;
     private bool _vesselPosedOnce;
+    private ulong _bodiesPosedMsec; // plan 1722: the flight bodies' last pose while the map covers them
+    private bool _bodiesPosedOnce;
     private double _vesselSkippedSeconds;
     private readonly FlightMessageFeed _messageFeed = new();
     private readonly System.Collections.Generic.List<string> _messageScratch = new();
@@ -1183,6 +1185,17 @@ public partial class Boot : Node3D
                     _map.Toggle();
             };
         }
+        if (_rateCheck is not null && (ReadArg(args, "-rate-script") ?? "launch") == "launch" && ReadArg(args, "-rate-map") == "1")
+        {
+            // Plan 1722: the launch with the map open from the start (the suborbital flight seen in the map, the map's own cost).
+            var launchSetup = _rateCheck.Setup;
+            _rateCheck.Setup = () =>
+            {
+                launchSetup?.Invoke();
+                if (_map is { Active: false })
+                    _map.Toggle();
+            };
+        }
         if (_rateCheck is not null && (ReadArg(args, "-rate-script") ?? "launch") == "launch"
             && double.TryParse(ReadArg(args, "-rate-warp"), NumberStyles.Float, CultureInfo.InvariantCulture, out var launchWarp))
         {
@@ -1745,6 +1758,23 @@ public partial class Boot : Node3D
     }
 
     /// <summary>Poses the body, vessel, pad, sun and camera for a captured frame. Shared by the player loop and the harness.</summary>
+    /// <summary>
+    /// Plan 1722: the flight scene's bodies (their roots, terrain chunks and relief) are not drawn while the map covers them, so they are posed at the vessel's
+    /// five-a-second cadence (<see cref="MapVesselPoseIntervalMsec"/>) and every frame from the close. The map reads its materials from them and asks for relief
+    /// through them; both are served at that cadence while the map is open. Cost measured with <c>PERIAPSIS_FRAME_PROF=1</c> on the Kerbal X suborbital in the map view.
+    /// </summary>
+    private void UpdateFlightBodies(RenderFrameSnapshot frame)
+    {
+        if (_bodies is null)
+            return;
+        var now = Time.GetTicksMsec();
+        if (_map is { Active: true } && _bodiesPosedOnce && now - _bodiesPosedMsec < MapVesselPoseIntervalMsec)
+            return;
+        _bodies.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
+        _bodiesPosedMsec = now;
+        _bodiesPosedOnce = true;
+    }
+
     private void PoseNodes(RenderFrameSnapshot frame, double? frameDeltaSeconds = null)
     {
         var deltaSeconds = frameDeltaSeconds ?? Harness.FixedStepSeconds;
@@ -1759,7 +1789,7 @@ public partial class Boot : Node3D
             _bodies.ViewportHeightPixels = GetViewport().GetVisibleRect().Size.Y;
         }
         using (PerfLog.Begin("pn.bodies"))
-            _bodies?.Update(frame, _camera?.GlobalPosition ?? Vector3.Zero);
+            UpdateFlightBodies(frame);
         FollowControlSwitch();
         using (PerfLog.Begin("pn.flags"))
             _flags?.Update(frame);
