@@ -405,6 +405,7 @@ public static class FlightSave
             var keptModules = child.Nodes.Where(n => string.Equals(n.Name, "MODULE", StringComparison.Ordinal)).ToList();
             parts.Add(new CraftAssemblyPart(instanceId, partName, pose, mass, stage,
                 KeptModules: keptModules.Count > 0 ? keptModules : null,
+                SymmetryGroupId: FirstPair(child, "symmetryGroup") is { Length: > 0 } sgText ? sgText.Trim() : null, // plan 1732
                 MirrorAxis: int.TryParse(mirrorAxisStr?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var mirrorAxisOn) && mirrorAxisOn is >= 0 and <= 2 ? mirrorAxisOn : -1,
                 CrossFeed: bool.TryParse(crossFeedStr?.Trim(), out var crossFeedOn) ? crossFeedOn : null,
                 CoMOffset: string.IsNullOrWhiteSpace(comOffsetStr) ? null : TryParseVec3(comOffsetStr),

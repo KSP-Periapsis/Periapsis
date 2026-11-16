@@ -360,6 +360,7 @@ public static class DockingMagnet
                 LinkedMesh: part.LinkedMesh,
                 CoMOffset: part.CoMOffset,
                 MirrorAxis: part.MirrorAxis,
+                SymmetryGroupId: part.SymmetryGroupId,
                 StrutTargetInstanceId: part.StrutTargetInstanceId is { } st && newIdByOld.TryGetValue(st, out var nst)
                     ? nst
                     : null,

@@ -341,8 +341,11 @@ public class RoverDrivingTests
     public void CaptureFrame_CarriesPerPartWheelState_NotVesselWide()
     {
         var session = CreateRoverSession();
-        // Plan 228: a wheel behind the wheelbase midpoint flips with autoSteeringAdjust; this test is about the wiring, so switch it off.
-        session.World.SetWheelSteering(DemoFreePlaySession.PrimaryVesselIndex, null, null,
+        // Plan 1732: the wheelbase runs along body Y here, so two wheels are behind the midpoint. Plan 807 leaves a rear wheel unsteered by default,
+        // which would zero its angle; this test is about the wiring, so every wheel is enabled explicitly, none inverted, and autoSteeringAdjust off (no flip).
+        session.World.SetWheelSteering(DemoFreePlaySession.PrimaryVesselIndex,
+            session.SteerableWheelIds(DemoFreePlaySession.PrimaryVesselIndex).ToDictionary(id => id, _ => true),
+            null,
             session.SteerableWheelIds(DemoFreePlaySession.PrimaryVesselIndex).ToDictionary(id => id, _ => false));
         session.SetControls(session.CurrentControls with { PitchRate = 0.6, YawRate = 0.5, RollRate = 0.0 });
 

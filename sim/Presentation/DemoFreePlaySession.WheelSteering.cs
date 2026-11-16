@@ -57,6 +57,42 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>
+    /// The ahead/behind axis of a vessel in its body frame (plan 1732): the control nose when the steerable wheels spread along it, else body +Z
+    /// (<see cref="WheelSteering.SteerAxis"/>). The positions are the non-leg wheels' parts relative to the centre of mass.
+    /// </summary>
+    public Vec3 WheelSteerAxis(int vesselIndex)
+    {
+        var nose = ControlFrame.Rotate(Vec3.UnitZ);
+        var wheels = new List<Vec3>();
+        if (vesselIndex >= 0 && vesselIndex < World.Vessels.Count && _wheelsByPartName is not null
+            && World.Vessels[vesselIndex].AssemblyParts is { } parts)
+        {
+            var com = CraftAssembly.ComputeCom(parts);
+            foreach (var p in parts)
+                if (p.PartName is { } name && _wheelsByPartName.TryGetValue(name, out var spec) && spec.Kind != Periapsis.Data.Parts.WheelKind.Leg)
+                    wheels.Add(CraftAssembly.AssemblyToBodyPosition(p.LocalPose.Position - com));
+        }
+        return WheelSteering.SteerAxis(nose, wheels);
+    }
+
+    /// <summary>
+    /// The steerable wheels that share a symmetry set with a wheel (plan 1732), the wheel itself first. A wheel with no set, or one whose set
+    /// holds no other steerable wheel, is alone.
+    /// </summary>
+    private List<string> SteeringCounterparts(int vesselIndex, string partInstanceId)
+    {
+        var result = new List<string> { partInstanceId };
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || World.Vessels[vesselIndex].AssemblyParts is not { } parts
+            || !TryFindPart(World.Vessels[vesselIndex], partInstanceId, out var self) || self.SymmetryGroupId is not { Length: > 0 } group)
+            return result;
+        foreach (var p in parts)
+            if (!string.Equals(p.PartInstanceId, partInstanceId, StringComparison.Ordinal) && string.Equals(p.SymmetryGroupId, group, StringComparison.Ordinal)
+                && IsSteerableWheel(vesselIndex, p.PartInstanceId))
+                result.Add(p.PartInstanceId);
+        return result;
+    }
+
+    /// <summary>
     /// The wheel's foot position along the nose (the control frame's +Z), relative to the centre of mass, in metres. The
     /// controlled vessel's value is the contact element's own anchor; otherwise the part origin stands in.
     /// </summary>
@@ -66,14 +102,14 @@ public sealed partial class DemoFreePlaySession
         {
             foreach (var e in elements)
                 if (string.Equals(e.PartId, partInstanceId, StringComparison.Ordinal))
-                    return Vec3.Dot(e.AnchorVesselFrame, ControlFrame.Rotate(Vec3.UnitZ));
+                    return Vec3.Dot(e.AnchorVesselFrame, WheelSteerAxis(vesselIndex));
         }
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count
             || World.Vessels[vesselIndex].AssemblyParts is not { Count: > 0 } parts
             || !TryFindPart(World.Vessels[vesselIndex], partInstanceId, out var part))
             return 0.0;
         var com = CraftAssembly.ComputeCom(parts);
-        return WheelSteering.FootAlongNose(part.LocalPose.Position, com, ControlFrame.Rotate(Vec3.UnitZ));
+        return WheelSteering.FootAlongNose(part.LocalPose.Position, com, WheelSteerAxis(vesselIndex));
     }
 
     /// <summary>
@@ -126,10 +162,15 @@ public sealed partial class DemoFreePlaySession
         if (!IsSteerableWheel(vesselIndex, partInstanceId))
             return "not a steerable wheel";
         var entry = World.Vessels[vesselIndex];
-        World.SetWheelSteering(vesselIndex,
-            WithExplicitFlag(entry.WheelSteerEnabled, partInstanceId, enabled),
-            WithFlag(entry.WheelSteerInvert, partInstanceId, inverted, false),
-            entry.WheelSteerAutoAdjust);
+        // Plan 1732: the setting goes to the wheel's symmetry counterparts too (the original game's symmetry tweakables).
+        IReadOnlyDictionary<string, bool>? enabledMap = entry.WheelSteerEnabled;
+        IReadOnlyDictionary<string, bool>? invertMap = entry.WheelSteerInvert;
+        foreach (var id in SteeringCounterparts(vesselIndex, partInstanceId))
+        {
+            enabledMap = WithExplicitFlag(enabledMap, id, enabled);
+            invertMap = WithFlag(invertMap, id, inverted, false);
+        }
+        World.SetWheelSteering(vesselIndex, enabledMap, invertMap, entry.WheelSteerAutoAdjust);
         return null;
     }
 

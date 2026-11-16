@@ -1451,7 +1451,8 @@ public sealed partial class EditorAssemblyDraft
                     ? CraftAssemblyPart.CoMOffsetOf(def) : null,
                 // Plan 634: crossfeed through a decoupler or pylon (the entry's setting, else the part config's default).
                 CrossFeed: PartCrossfeed.EffectiveOf(crossDef, e.LaunchSettings?.CrossFeed),
-                MirrorAxis: e.MirrorAxis));
+                MirrorAxis: e.MirrorAxis,
+                SymmetryGroupId: e.SymmetryGroupId)); // plan 1732
         }
 
         var com = CraftAssembly.ComputeCom(parts);

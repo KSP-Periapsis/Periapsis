@@ -44,6 +44,34 @@ public static class WheelSteering
     /// </summary>
     public static bool DefaultEnabled(double footAlongNose, double referenceAlongNose) => footAlongNose >= referenceAlongNose;
 
+    /// <summary>
+    /// The ahead/behind axis of a vessel (body frame, unit) (plan 1732). The control nose when the steerable wheels spread along it; otherwise body
+    /// -Y, the direction a wheel rolls when its suspension runs along body Z (the contact model's own fallback). A rover whose command pod sits across
+    /// its wheelbase (the stock Crater Crawler: the nose is body Z, the wheels line up along Y) had every wheel on one nose line, so none was behind and
+    /// the rear ones never inverted. <paramref name="wheelPositionsBody"/> holds the wheels' body-frame positions relative to the centre of mass.
+    /// </summary>
+    public static Periapsis.Sim.Math.Vec3 SteerAxis(Periapsis.Sim.Math.Vec3 nose, System.Collections.Generic.IReadOnlyList<Periapsis.Sim.Math.Vec3> wheelPositionsBody)
+    {
+        if (wheelPositionsBody.Count < 2)
+            return nose;
+        if (SpreadAlong(nose, wheelPositionsBody) >= SingleAxleSpreadMetres)
+            return nose;
+        var rolling = -Periapsis.Sim.Math.Vec3.UnitY;
+        return SpreadAlong(rolling, wheelPositionsBody) >= SingleAxleSpreadMetres ? rolling : nose;
+    }
+
+    private static double SpreadAlong(Periapsis.Sim.Math.Vec3 axis, System.Collections.Generic.IReadOnlyList<Periapsis.Sim.Math.Vec3> positions)
+    {
+        double lo = double.MaxValue, hi = double.MinValue;
+        foreach (var p in positions)
+        {
+            var d = Periapsis.Sim.Math.Vec3.Dot(p, axis);
+            lo = System.Math.Min(lo, d);
+            hi = System.Math.Max(hi, d);
+        }
+        return hi - lo;
+    }
+
     /// <summary>Read a flag from a sparse part-id to bool map; <paramref name="fallback"/> when absent.</summary>
     public static bool Flag(System.Collections.Generic.IReadOnlyDictionary<string, bool>? map, string partInstanceId, bool fallback) =>
         map is not null && map.TryGetValue(partInstanceId, out var v) ? v : fallback;

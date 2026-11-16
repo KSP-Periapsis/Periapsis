@@ -40,7 +40,8 @@ public readonly record struct CraftAssemblyPart(
     bool? CradleReleased = null, // plan 1070: the part's cradle (PartCradle) left as its own debris vessel: its mass is gone from this part and its model object is not drawn; null: still on
     bool? CradleOnly = null, // plan 1070: this part IS that released cradle (the debris vessel's one part): it draws only the model object the part's cradle names; null: a whole part
     string? JettisonedObjects = null, // plan 1534: the model objects (comma separated names) a module of the part let go of as a debris vessel: their mass is gone from this part and they are not drawn; null: still on
-    string? JettisonOnly = null) // plan 1534: this part IS those released objects (the debris vessel's one part): it draws only the objects named here; null: a whole part
+    string? JettisonOnly = null, // plan 1534: this part IS those released objects (the debris vessel's one part): it draws only the objects named here; null: a whole part
+    string? SymmetryGroupId = null) // plan 1732: the part's symmetry set (CraftSymmetryGroups), so a steering setting reaches its counterparts; null: no counterpart
 {
     /// <summary>
     /// A point or vector given in the part's own axes, with the part's flip applied (plan 638): the component along <see cref="MirrorAxis"/> negated. The identity for a part that is not flipped.
@@ -229,6 +230,7 @@ public sealed class CraftAssembly
         var parts = new List<CraftAssemblyPart>(craft.Parts.Count);
         var unresolved = new List<string>();
         var unresolvedSet = new HashSet<string>(StringComparer.Ordinal);
+        var symmetryGroups = CraftSymmetryGroups.Of(craft); // plan 1732
 
         for (var i = 0; i < craft.Parts.Count; i++)
         {
@@ -287,6 +289,7 @@ public sealed class CraftAssembly
                 Variant: PartVariantsData.SavedSelection(cp),
                 CrossFeed: PartCrossfeed.EffectiveOf(def, cp.CrossfeedStatus),
                 MirrorAxis: cp.MirrorAxis,
+                SymmetryGroupId: symmetryGroups[i],
                 KeptModules: catalogue is null ? null : ModuleSupport.For(catalogue).KeptNodesOf(cp.ChildNodes),
                 B9Key: def?.B9ExtentKey,
                 ShroudHidden: ReadShroudHidden(cp) ? true : null));

@@ -6701,7 +6701,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 part.MassKg,
                 part.Stage,
                 part.AftExtentBelowOrigin,
-                MirrorAxis: part.MirrorAxis);
+                MirrorAxis: part.MirrorAxis,
+                SymmetryGroupId: part.SymmetryGroupId);
         });
     }
 
@@ -8317,7 +8318,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         var elements = BuildContactElements(wheelParts, com, mass, _contactAxes, out var fallbacks);
 
-        var noseBody = ControlFrame.Rotate(Vec3.UnitZ);
+        var noseBody = WheelSteerAxis(PrimaryVesselIndex); // plan 1732: the ahead/behind axis, not always the control nose
         // Plan 228: the sign resolves against the wheelbase midpoint of every non-leg wheel, which does not move as fuel burns.
         var feet = new List<double>(elements.Length);
         foreach (var el in elements)

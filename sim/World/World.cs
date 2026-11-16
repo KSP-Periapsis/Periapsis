@@ -3377,6 +3377,9 @@ public sealed class World
         // Plan 638: a flipped part (a Radial twin) keeps its flip through a save and load; a part without the key loads unflipped.
         if (part.MirrorAxis is >= 0 and <= 2)
             kids.Add(new ConfigPair("mirrorAxis", ConfigWriter.FormatInt(part.MirrorAxis)));
+        // Plan 1732: the part's symmetry set, so a steering setting still reaches its counterparts after a load.
+        if (!string.IsNullOrEmpty(part.SymmetryGroupId))
+            kids.Add(new ConfigPair("symmetryGroup", part.SymmetryGroupId!));
         if (part.ShroudHidden is true)
             kids.Add(new ConfigPair("shroudHidden", "True")); // plan 930
         if (part.CradleReleased is true)

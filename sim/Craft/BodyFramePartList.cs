@@ -63,7 +63,8 @@ public sealed class BodyFramePartList : IReadOnlyList<CraftAssemblyPart>
         part.MassKg,
         part.Stage,
         part.AftExtentBelowOrigin,
-        MirrorAxis: part.MirrorAxis);
+        MirrorAxis: part.MirrorAxis,
+        SymmetryGroupId: part.SymmetryGroupId);
 
     /// <inheritdoc />
     public IEnumerator<CraftAssemblyPart> GetEnumerator()
