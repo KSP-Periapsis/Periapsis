@@ -55,6 +55,11 @@ public sealed class PartStateCheck
     private readonly Dictionary<int, Basis> _spinLocalPrevious = new();
     private double _spinAboutLeftSumRad;
     private int _spinSenseFrames;
+    // Plan 1734: how far a spin's world axle drifts from its first position relative to its steering hinge (0 for a rigid axle), and the first value per wheel.
+    private double _spinAxleTiltMax;
+    private readonly Dictionary<int, double> _axleDotFirst = new();
+    /// <summary>Plan 1734: the largest drift of a spin axle from its hinge's plane that passes (radians of dot product, about 3 degrees).</summary>
+    public const double AxleTiltTolerance = 0.05;
 
     public bool Failed { get; private set; }
 
@@ -286,9 +291,15 @@ public sealed class PartStateCheck
         var up = _up().Normalized();
         var north = (Vector3.Up - up * Vector3.Up.Dot(up)).Normalized();
         var east = north.Cross(up).Normalized();
-        // The nose of the control frame in the root's frame, carried to the world by the rendered root.
-        var noseBody = _session.ControlFrame.Rotate(Vec3.UnitZ);
+        // Plan 1734: the craft's ahead direction is the one the steering uses (WheelSteerAxis: the control nose for a plane, the wheelbase's axis for a rover whose
+        // control nose stands along its suspension). The control nose alone is vertical on a rover built that way, so its heading and the wheels' sense read nothing.
+        var noseBody = _session.WheelSteerAxis(DemoFreePlaySession.PrimaryVesselIndex);
         var noseWorld = (_vessel.Root.GlobalBasis * GodotFrames.Direction(noseBody)).Normalized();
+        // Each wheel rolls along its own ForwardVesselFrame (the direction the drive and the spin use), so its spin is judged about its own left.
+        var rollingForward = new Dictionary<string, Vec3>();
+        foreach (var r in _session.ContactReadouts)
+            if (r.Kind != Periapsis.Data.Parts.WheelKind.Leg && r.ForwardVesselFrame.SqrMagnitude > 0.5)
+                rollingForward[r.PartId] = r.ForwardVesselFrame;
         var heading = Math.Atan2(noseWorld.Dot(east), noseWorld.Dot(north));
         if (double.IsNaN(_noseHeadingFirst))
             _noseHeadingFirst = heading;
@@ -335,8 +346,21 @@ public sealed class PartStateCheck
                     if (angle > 1e-6 && angle < 1.0)
                     {
                         var about = q.GetAxis();
-                        _spinAboutLeftSumRad += angle * Math.Sign(about.Dot(left)) * Math.Abs(about.Dot(left));
+                        var wheelLeft = rollingForward.TryGetValue(parts[i].PartInstanceId ?? string.Empty, out var forwardBody)
+                            ? up.Cross((_vessel.Root.GlobalBasis * GodotFrames.Direction(forwardBody)).Normalized()).Normalized()
+                            : left;
+                        _spinAboutLeftSumRad += angle * Math.Sign(about.Dot(wheelLeft)) * Math.Abs(about.Dot(wheelLeft));
                         _spinSenseFrames++;
+                        // Plan 1734: the axle stays in its steering hinge's plane: the spin's world axis is perpendicular to the hinge's world up at every frame. A
+                        // reflected (Radial twin) wheel whose spin is conjugated in the animated frame tilts out of it as it rolls.
+                        // The axle is rigid to its hinge, so |about . hinge| is the same at every frame whatever the steer (its first value is the reference; the sign of the axis is not kept).
+                        if (poses.Steering is { } hinge)
+                        {
+                            var dot = Math.Abs(about.Dot(hinge.Node.GlobalBasis.Column1.Normalized()));
+                            if (!_axleDotFirst.TryGetValue(i, out var first))
+                                _axleDotFirst[i] = first = dot;
+                            _spinAxleTiltMax = Math.Max(_spinAxleTiltMax, Math.Abs(dot - first));
+                        }
                     }
                 }
                 _spinLocalPrevious[i] = local;
@@ -548,7 +572,9 @@ public sealed class PartStateCheck
                 var strutOk = _strutSums.Values.All(s => s.Sq < 1e-8 || s.Dy2 < 1e-12 || s.Cross / s.Sq > 0.0);
                 // The hinge's axis is the model's own, canted a little and rolled with the craft in a turn: it only has to stay within about 60 degrees of up.
                 var steerWorldOk = _steerPerWheel.Values.All(r => r.MaxErrorDeg < SteerWorldToleranceDegrees && r.MinAboutUp > 0.5);
-                Failed |= !steerOk || !spinOk || _spinMaxErrDeg > SteerToleranceDegrees || !turnSenseOk || !strutOk || !steerWorldOk;
+                // Plan 1734: the spin axle stays rigid to its steering hinge (a reflected twin's spin is conjugated in the rest frame, not the animated one).
+                var axleTiltOk = _spinAxleTiltMax < AxleTiltTolerance;
+                Failed |= !steerOk || !spinOk || _spinMaxErrDeg > SteerToleranceDegrees || !turnSenseOk || !strutOk || !steerWorldOk || !axleTiltOk;
                 return new
                 {
                     samples = _wheelSamples,
@@ -561,6 +587,8 @@ public sealed class PartStateCheck
                     rollDistanceMetres = double.IsFinite(distance) ? Math.Round(distance, 3) : -1.0,
                     spin = spinRows,
                     spinWithin = spinOk,
+                    spinAxleTiltMax = Math.Round(_spinAxleTiltMax, 5),
+                    axleTiltWithin = axleTiltOk,
                     turnSense = new
                     {
                         noseClockwiseDegrees = Math.Round(noseClockwiseDeg, 3),

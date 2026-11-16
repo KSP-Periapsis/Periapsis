@@ -998,4 +998,6 @@ public readonly record struct ContactReadout(
     Vec3 AxisVesselFrame,
     Vec3 AnchorVesselFrame,
     double RadiusMetres,
-    string SurfaceSource = "none");
+    string SurfaceSource = "none",
+    // Plan 1734: the rolling direction the drive and the spin use for this wheel (the element's ForwardVesselFrame), so a harness reads the same sense the sim does.
+    Vec3 ForwardVesselFrame = default);

@@ -387,6 +387,39 @@ public static class GodotFrames
             }
         }
 
+        // 10c. Plan 1734: a flipped node under an animated parent (a wheel's spin axle under its steering hinge). The parent's world is Op·F·P·s (its animation Op on the left,
+        // the holder's flip F, the rest chain P·s). The child's turn must give the unflipped child's world rotation under that animation, whatever Op is. The reflection is taken
+        // in the rest chain (F·P·s·r), not in the animated frame (Op·F·P·s·r): a reflection taken in the animated frame moves with the steer, so the spin axle is turned about
+        // the wrong axis and tilts out of the wheel's plane the further it rolls.
+        foreach (var (parentQ, steerRestQ, steerAnimQ, spinRestQ, spinTurnQ, normalDir) in new[]
+        {
+            (quats[0], quats[1], quats[2], quats[2], quats[0], new Vector3(0.3f, 1f, -0.5f)),
+            (quats[1], quats[2], quats[0], quats[0], quats[1], new Vector3(1f, 0f, 0.2f)),
+        })
+        {
+            var w = normalDir.Normalized();
+            var fw = new Basis(Vector3.Right - w * (2f * w.X), Vector3.Up - w * (2f * w.Y), Vector3.Back - w * (2f * w.Z));
+            var parent = new Basis(Rotation(parentQ));
+            var steerRest = new Basis(Rotation(steerRestQ));
+            var steerAnim = new Basis(Rotation(steerAnimQ));
+            var spinRest = new Basis(Rotation(spinRestQ));
+            var spinTurn = new Basis(Rotation(spinTurnQ));
+            // The unflipped child's operator: the parent's animation on the left of the child's own rest chain and turn.
+            var unflippedRest = parent * steerRest * spinRest;
+            var unflippedOp = steerAnim * unflippedRest * spinTurn * unflippedRest.Inverse();
+            // The flipped child: its rest frame is F·P·s·r, its parent's world carries the animation on the left, Op·F·P·s.
+            var restFrame = fw * parent * steerRest * spinRest;
+            var childTurn = FlipConjugate(spinTurn, restFrame, w);
+            var before = restFrame;
+            var after = steerAnim * fw * parent * steerRest * spinRest * childTurn;
+            var flippedOp = after * before.Inverse();
+            foreach (var probe in new[] { Vector3.Right, Vector3.Up, Vector3.Back, new Vector3(0.3, -2.0, 1.5) })
+            {
+                Require((flippedOp * probe - unflippedOp * probe).Length() < 1e-9, "a flipped node under an animated parent must turn as the unflipped one, reflected in its rest chain");
+                passed++;
+            }
+        }
+
         // 11. Basis(x, y, z) takes matrix columns: the column-convention every axis-built basis below relies on.
         var cols = new Basis(new Vector3(1, 2, 3), new Vector3(4, 5, 6), new Vector3(7, 8, 9));
         Require((cols * Vector3.Right - new Vector3(1, 2, 3)).Length() < 1e-12, "Basis(x,y,z) must take columns");

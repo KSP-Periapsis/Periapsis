@@ -374,10 +374,48 @@ public sealed class PartPoseNodes
             var column = _flipAxis switch { 0 => holder.GlobalBasis.Column0, 1 => holder.GlobalBasis.Column2, _ => holder.GlobalBasis.Column1 };
             if (column.LengthSquared() > 1e-12f)
             {
-                var parentBasis = node.GetParentOrNull<Node3D>()?.GlobalBasis ?? holder.GlobalBasis;
-                return GodotFrames.FlipConjugate(turn, parentBasis * rest.Basis, column.Normalized());
+                return GodotFrames.FlipConjugate(turn, RestFrameUnder(node, holder) * rest.Basis, column.Normalized());
             }
         }
         return turn;
+    }
+
+    /// <summary>
+    /// Plan 1734: the basis of a node's parent with every animated ancestor between it and the flipped <paramref name="holder"/> at its rest. A parent's
+    /// animation (a steering hinge, a suspension strut, a spin) is a rotation on the left of the child's chain, so the child's world is
+    /// <c>Op · F · rest</c>; the reflection that makes a child's turn the primary's must be taken in <c>F · rest</c>. Taken in the current frame
+    /// (<c>Op · F · rest</c>) the reflection moves with the parent's steer, and the child's spin axle is conjugated about the wrong axis: it tilts
+    /// out of the wheel's plane as it rolls, more the further it rolls, and the tilt goes when the steer is released. An unanimated chain gives the
+    /// same basis either way.
+    /// </summary>
+    private Basis RestFrameUnder(Node3D node, Node3D holder)
+    {
+        var chain = new List<Node3D>();
+        Node3D? ancestor = node.GetParentOrNull<Node3D>();
+        while (ancestor is not null && !ReferenceEquals(ancestor, holder))
+        {
+            chain.Add(ancestor);
+            ancestor = ancestor.GetParentOrNull<Node3D>();
+        }
+        if (ancestor is null)
+            return node.GetParentOrNull<Node3D>()?.GlobalBasis ?? holder.GlobalBasis;
+        var basis = holder.GlobalBasis;
+        for (var k = chain.Count - 1; k >= 0; k--)
+            basis *= RestOf(chain[k]).Basis;
+        return basis;
+    }
+
+    /// <summary>Plan 1734: a node's transform at rest: a deploy's posed rest, the stored rest of an animated node of this part, or its own transform (never animated here).</summary>
+    private Transform3D RestOf(Node3D node)
+    {
+        if (DeployPosedRest?.Invoke(node) is { } deployed)
+            return deployed;
+        foreach (var posed in new[] { _steering, _spin, _suspension, _surface })
+            if (posed is { } p && ReferenceEquals(p.Node, node))
+                return p.Rest;
+        foreach (var gimbal in _gimbalNodes)
+            if (ReferenceEquals(gimbal.Node, node))
+                return gimbal.Rest;
+        return node.Transform;
     }
 }

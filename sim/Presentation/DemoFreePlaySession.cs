@@ -8210,7 +8210,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 var s = states[i];
                 list[i] = new ContactReadout(e.PartId, e.Kind, s.InContact, s.CompressionMetres, e.TravelMetres,
                     s.LoadNewtons, s.SlipSpeedMetresPerSecond, s.NormalGroundFrame, s.BottomedOut, e.AxisVesselFrame,
-                    e.AnchorVesselFrame, e.RadiusMetres, s.InContact ? SurfaceSourceOf(i) : "none");
+                    e.AnchorVesselFrame, e.RadiusMetres, s.InContact ? SurfaceSourceOf(i) : "none", e.ForwardVesselFrame);
             }
             return list;
         }
