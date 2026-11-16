@@ -397,12 +397,22 @@ public sealed class OrbitLines
     /// <summary>The body id of the star in stock content (planet orbits are the ones whose parent is it).</summary>
     public const int StarBodyId = 1;
 
+    /// <summary>A vessel path being built on a worker (plan 1724): the inputs it was started with, so the result is installed as what it is.</summary>
+    private sealed class PendingVesselPath
+    {
+        public System.Threading.Tasks.Task<ForwardOrbitPath.Result>? Task;
+        public OrbitalElements Elements;
+        public int AttractorId, Samples, Revolutions;
+        public double NowSeconds;
+    }
+
     private sealed class CachedVesselPath
     {
         public ForwardOrbitPath.Result? Path;
         public double SemiMajorAxis, Eccentricity, Inclination, Lan, Aop;
         public int AttractorId, Samples, Revolutions;
         public double LastRebuildTime;
+        public PendingVesselPath? Pending;
 
         public bool Matches(in OrbitalElements el, int attractorId, int samples, int revolutions) =>
             Path is not null
@@ -425,6 +435,13 @@ public sealed class OrbitLines
 
     /// <summary>Samples for the vessel path while it burns.</summary>
     public int SamplesWhileBurning { get; set; } = DefaultSamplesWhileBurning;
+
+    /// <summary>
+    /// Plan 1724: a rebuild of a vessel path that is already drawn runs on a worker thread, and the line keeps the path it has until the new one is ready (one
+    /// rebuild interval late at most). The first path of a vessel, or one the old path no longer covers, is still built at once. Off by default (the sim's
+    /// answers are then the same in the same frame); the map view turns it on.
+    /// </summary>
+    public bool RebuildOnWorker { get; set; }
 
     /// <summary>Vessel path cache misses so far (a coasting path should not add to it).</summary>
     public int VesselCacheMisses { get; private set; }
@@ -765,6 +782,14 @@ public sealed class OrbitLines
     {
         var el = vessel.Elements;
         _vesselCache.TryGetValue(key, out var cached);
+        // Plan 1724: a worker's rebuild that finished is taken now (its inputs were the ones it was started with).
+        if (cached?.Pending is { Task: { IsCompleted: true } } done)
+        {
+            cached.Pending = null;
+            if (done.Task!.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
+                cached = Install(key, cached, done.Task.Result, done.Elements, done.AttractorId, done.Samples, done.Revolutions, done.NowSeconds);
+        }
+
         if (cached is not null && cached.Matches(el, vessel.DominantBodyId, samples, revolutions) && PathStillValid(cached.Path, world.UniversalTime))
             return cached.Path;
 
@@ -777,18 +802,56 @@ public sealed class OrbitLines
             && PathStillValid(cached.Path, world.UniversalTime))
             return cached.Path;
 
-        if (cached is not null)
-            VesselCacheMisses++;
+        // Plan 1724: the rebuild is due and the drawn path still covers the present: the worker builds the next one, the line keeps this one meanwhile.
+        if (RebuildOnWorker
+            && cached is not null
+            && cached.Path is not null
+            && cached.AttractorId == vessel.DominantBodyId
+            && cached.Samples == samples
+            && cached.Revolutions == revolutions
+            && PathStillValid(cached.Path, world.UniversalTime))
+        {
+            cached.Pending ??= StartRebuild(world, vessel, samples, revolutions, nowSeconds);
+            return cached.Path;
+        }
 
         var path = ForwardOrbitPath.Sample(
             vessel, world.Bodies, world.BodyPositions, world.BodyVelocities, world.UniversalTime, samples, revolutions: revolutions);
+        return Install(key, cached, path, el, vessel.DominantBodyId, samples, revolutions, nowSeconds)?.Path;
+    }
+
+    /// <summary>Plan 1724: a vessel path built on a worker, from copies of what the walk reads (the bodies and their places, taken now, and the vessel, which is immutable).</summary>
+    private static PendingVesselPath StartRebuild(SimWorld world, RailsVessel vessel, int samples, int revolutions, double nowSeconds)
+    {
+        var bodies = new List<BodyRecord>(world.Bodies);
+        var positions = new Dictionary<int, Vec3>(world.BodyPositions);
+        var velocities = world.BodyVelocities is null ? null : new Dictionary<int, Vec3>(world.BodyVelocities);
+        var ut = world.UniversalTime;
+        var pending = new PendingVesselPath
+        {
+            Elements = vessel.Elements,
+            AttractorId = vessel.DominantBodyId,
+            Samples = samples,
+            Revolutions = revolutions,
+            NowSeconds = nowSeconds,
+        };
+        pending.Task = System.Threading.Tasks.Task.Run(() => ForwardOrbitPath.Sample(vessel, bodies, positions, velocities, ut, samples, revolutions: revolutions));
+        return pending;
+    }
+
+    /// <summary>Stores a built path for <paramref name="key"/>; null (and the entry dropped) when it has fewer than two points.</summary>
+    private CachedVesselPath? Install(
+        int key, CachedVesselPath? previous, ForwardOrbitPath.Result path, OrbitalElements el, int attractorId, int samples, int revolutions, double nowSeconds)
+    {
+        if (previous is not null)
+            VesselCacheMisses++;
         if (path.Current.Count < 2)
         {
             _vesselCache.Remove(key);
             return null;
         }
 
-        _vesselCache[key] = new CachedVesselPath
+        var entry = new CachedVesselPath
         {
             Path = path,
             SemiMajorAxis = el.SemiMajorAxis,
@@ -796,12 +859,13 @@ public sealed class OrbitLines
             Inclination = el.Inclination,
             Lan = el.LongitudeOfAscendingNode,
             Aop = el.ArgumentOfPeriapsis,
-            AttractorId = vessel.DominantBodyId,
+            AttractorId = attractorId,
             Samples = samples,
             Revolutions = revolutions,
             LastRebuildTime = nowSeconds,
         };
-        return path;
+        _vesselCache[key] = entry;
+        return entry;
     }
 
     /// <summary>Drops cached body orbits whose id is not in <paramref name="keep"/>.</summary>

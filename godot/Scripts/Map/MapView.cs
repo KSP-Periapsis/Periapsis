@@ -38,7 +38,7 @@ public sealed partial class MapView : Node3D
     private readonly DemoFreePlaySession _session;
     private readonly BodyNodes _bodies;
     private readonly Action<string> _log;
-    private readonly OrbitLines _lines = new();
+    private readonly OrbitLines _lines = new() { RebuildOnWorker = true }; // plan 1724: a burning path is rebuilt off the frame
     private readonly OrbitLineSet _set = new();
     private readonly Dictionary<int, (Node3D Root, MeshInstance3D Sphere)> _spheres = new();
     private readonly Dictionary<int, Vector2> _bodyScreen = new();
