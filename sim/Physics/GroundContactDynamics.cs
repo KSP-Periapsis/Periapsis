@@ -328,7 +328,8 @@ public static class GroundContactDynamics
         IGroundProbe? hullProbe = null,
         IReadOnlyList<IGroundProbe?>? hullProbes = null,
         double springReferenceAcceleration = 0.0,
-        HullPlaneCache? hullPlaneCache = null)
+        HullPlaneCache? hullPlaneCache = null,
+        int[]? hullOwners = null)
     {
         Guard.ThrowIfNull(elements);
         Guard.ThrowIfNull(elementStates);
@@ -374,7 +375,10 @@ public static class GroundContactDynamics
             // Plan 069: an element's own probe (the caller composes it with the shared one, e.g. a site
             // collider preferred over the terrain) replaces the shared probe for that element.
             var elementProbe = elementProbes is { } ep && i < ep.Count && ep[i] is { } own ? own : probe;
-            planes[i] = elementProbe.TryCast(anchor, axis, reach, out var hit) ? new PlaneGroundProbe(hit.Point, hit.Normal) : null;
+            // Plan 1742: the centre candidate is cast from the tyre's centre (the midpoint of its faces along the axle), not from the cast line on the
+            // part's origin, which can sit a metre outside the tyre (TR-2L: origin 0.5 m beyond the outer face). The line keeps its direction.
+            var centre = HasTyreWidth(e) ? anchor + state.Attitude.Rotate(e.TyreAxleVesselFrame) * TyreCentreMetres(e) : anchor;
+            planes[i] = elementProbe.TryCast(centre, axis, reach, out var hit) ? new PlaneGroundProbe(hit.Point, hit.Normal) : null;
             if (HasTyreWidth(e))
             {
                 var axleGround = state.Attitude.Rotate(e.TyreAxleVesselFrame);
@@ -387,17 +391,21 @@ public static class GroundContactDynamics
             }
         }
 
+        // Plan 1742: a wheel's tyre body (a hull point owned by a wheel element, see hullOwners) takes part only while the wheel's own suspension is not
+        // carrying it and the suspension points away from the ground (a leaning wheel). Upright, the spring carries the wheel as before, and its tyre
+        // body is not cast at all (a point of weight 0 is never read by the force, so its plane is not needed).
+        var hullWeight = hullCount > 0 && hullOwners is not null ? TyreBodyWeights(state, gravityGroundFrame, elements, elementStates, hullOwners, hullCount) : null;
         // Plan 105: hull planes, cached once per outer step like the element planes. Ground frame throughout.
         var castLap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         HullPlane[]? hullPlanes = null;
         if (hullCount > 0)
         {
-            if (hullPlaneCache is not null && hullPlaneCache.TryReuse(state, hullPointsVesselFrame!, hullProbe ?? probe, hullProbes) is { } reused)
+            if (hullPlaneCache is not null && hullPlaneCache.TryReuse(state, hullPointsVesselFrame!, hullProbe ?? probe, hullProbes, hullWeight) is { } reused)
                 hullPlanes = reused;
             else
             {
-                hullPlanes = CastHullPlanes(state, hullPointsVesselFrame!, hullProbe ?? probe, deltaTime, hullProbes);
-                hullPlaneCache?.Store(state, hullPointsVesselFrame!, hullProbe ?? probe, hullProbes, hullPlanes);
+                hullPlanes = CastHullPlanes(state, hullPointsVesselFrame!, hullProbe ?? probe, deltaTime, hullProbes, hullWeight);
+                hullPlaneCache?.Store(state, hullPointsVesselFrame!, hullProbe ?? probe, hullProbes, hullPlanes, hullWeight);
             }
         }
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("gc.cast-hull", ref castLap);
@@ -422,6 +430,9 @@ public static class GroundContactDynamics
                 // Plan 1737: a tyre with a width is cast at its centre and at each shoulder (its two faces along the axle), and the wheel rests on the
                 // deepest of the three: a leaning tyre touches on its low edge, and its contact point, normal and penetration are that edge's. Upright on
                 // flat ground the shoulders tie with the centre (no tie-break to a shoulder), so the contact stays at the centre as before.
+                // Plan 1742: the centre candidate is cast from the tyre's centre (see above), and the shoulders are cast from their faces. A continuous blend
+                // of the candidates was tried and refuted (docs/plans/1742-solid-tyre-body.md): it moved the contact point on flat ground and broke the
+                // moon driving and the braked slope, so the deepest candidate is taken whole, as in plan 1737.
                 var found = false;
                 var deepest = double.NegativeInfinity;
                 GroundHit hit = default;
@@ -430,7 +441,7 @@ public static class GroundContactDynamics
                 for (var which = 0; which < candidates; which++)
                 {
                     PlaneGroundProbe? candidatePlane;
-                    var origin = anchor;
+                    var origin = HasTyreWidth(e) ? anchor + axleGroundNow * TyreCentreMetres(e) : anchor;
                     if (which == 0)
                         candidatePlane = planes[i];
                     else
@@ -516,7 +527,7 @@ public static class GroundContactDynamics
 
             if (hullPlanes is not null)
                 peakHullClosing = System.Math.Max(peakHullClosing, HullContacts(
-                    state, massKg, momentOfInertia, dt, hullPointsVesselFrame!, hullStates!, hullPlanes, hullPenetration!,
+                    state, massKg, momentOfInertia, dt, hullPointsVesselFrame!, hullStates!, hullPlanes, hullPenetration!, hullWeight,
                     omegaGround, ref force, ref torqueGround));
 
             var velocity = state.Velocity + force / massKg * dt;
@@ -530,11 +541,59 @@ public static class GroundContactDynamics
         return (state, Summarise(elementStates, anyBottom, peakClosing, hullStates, hullCount, peakHullClosing));
     }
 
+    /// <summary>
+    /// Plan 1742: the cosine of the tilt (suspension axis against the ground's down) from which a wheel's tyre body starts to take part. 30 degrees:
+    /// normal driving (a few degrees) never reaches it, so the springs carry every upright wheel as before.
+    /// </summary>
+    public const double TyreBodyTiltCos = 0.8660254037844386;
+
+    /// <summary>Plan 1742: the cosine band over which the tyre body's weight rises from 0 (at <see cref="TyreBodyTiltCos"/>) to 1 (10 degrees further on).</summary>
+    public const double TyreBodyTiltBandCos = 0.1;
+
+    /// <summary>Plan 1742: a wheel's suspension compression over which its tyre body's weight falls from 1 to 0 (the body hands over to the spring).</summary>
+    public const double TyreBodyHandoverMetres = 0.01;
+
+    /// <summary>
+    /// Plan 1742: for each hull point, the weight its contact force takes this outer step, 0 to 1. A point whose owner is a wheel element (<paramref name="hullOwners"/>
+    /// at or above zero) weighs by how far the suspension points from the ground's down (0 upright, 1 from 40 degrees) and by how little its suspension
+    /// carries the wheel (1 when airborne, 0 at <see cref="TyreBodyHandoverMetres"/> of compression). Both are continuous, so the force is continuous in the
+    /// lean and in the compression: a boolean gate kicked the wheel when it switched. Every other point (owner -2 for the craft's hull, -1 for a broken
+    /// wheel's tyre) weighs 1.
+    /// </summary>
+    private static double[] TyreBodyWeights(GroundContactState state, Vec3 gravityGroundFrame, IReadOnlyList<ContactElement> elements,
+        ContactElementState[] elementStates, int[] hullOwners, int hullCount)
+    {
+        var weight = new double[hullCount];
+        var gravityMagnitude = gravityGroundFrame.Magnitude;
+        var down = gravityMagnitude > 0 ? gravityGroundFrame * (1.0 / gravityMagnitude) : Vec3.Zero;
+        for (var j = 0; j < hullCount; j++)
+        {
+            weight[j] = 1.0;
+            var owner = j < hullOwners.Length ? hullOwners[j] : -2;
+            if (owner < 0 || owner >= elements.Count)
+                continue;
+            var tilt = 1.0;
+            if (gravityMagnitude > 0)
+            {
+                var axisGround = state.Attitude.Rotate(elements[owner].AxisVesselFrame);
+                tilt = System.Math.Clamp((TyreBodyTiltCos - Vec3.Dot(axisGround, down)) / TyreBodyTiltBandCos, 0.0, 1.0);
+            }
+            var suspension = elementStates[owner].InContact
+                ? 1.0 - System.Math.Clamp(elementStates[owner].CompressionMetres / TyreBodyHandoverMetres, 0.0, 1.0)
+                : 1.0;
+            weight[j] = tilt * suspension;
+        }
+        return weight;
+    }
+
     /// <summary>Plan 1737: a shoulder takes the contact from the centre only when it is deeper by more than this (a tie on flat ground keeps the centre).</summary>
     public const double ShoulderTieMetres = 1e-9;
 
     /// <summary>Plan 1737: whether an element's tyre has a width (its faces along the axle differ), so it has shoulder casts.</summary>
     private static bool HasTyreWidth(in ContactElement e) => e.TyreLateralMaxMetres > e.TyreLateralMinMetres;
+
+    /// <summary>Plan 1742: the tyre's centre along its axle from the cast line: the midpoint of its two faces (0 for a body with no tyre width).</summary>
+    private static double TyreCentreMetres(in ContactElement e) => 0.5 * (e.TyreLateralMinMetres + e.TyreLateralMaxMetres);
 
     /// <summary>Plan 341: the leading wheels' share of the wheel load below which the drive starts to be cut (the front wheels are about to lift).</summary>
     public const double LeadLoadFullDriveShare = 0.16;
@@ -634,17 +693,19 @@ public static class GroundContactDynamics
         private IReadOnlyList<Vec3>? _points;
         private IReadOnlyList<IGroundProbe?>? _pointProbes;
         private int _age;
+        private bool[]? _active;
 
         /// <summary>Casts made and reused (for the tests and the profile).</summary>
         public int Casts { get; private set; }
         /// <summary>Steps that reused a cast.</summary>
         public int Reuses { get; private set; }
 
-        internal HullPlane[]? TryReuse(in GroundContactState state, IReadOnlyList<Vec3> points, IGroundProbe probe, IReadOnlyList<IGroundProbe?>? pointProbes)
+        internal HullPlane[]? TryReuse(in GroundContactState state, IReadOnlyList<Vec3> points, IGroundProbe probe, IReadOnlyList<IGroundProbe?>? pointProbes,
+            double[]? weight = null)
         {
             if (_planes is null || _age >= MaxAge || !ReferenceEquals(points, _points) || _planes.Length != points.Count)
                 return null;
-            if (!SameProbes(probe, pointProbes))
+            if (!SameProbes(probe, pointProbes) || !SameActive(weight))
                 return null;
             if ((state.Position - _position).SqrMagnitude > MaxMoveMetres * MaxMoveMetres)
                 return null;
@@ -657,15 +718,30 @@ public static class GroundContactDynamics
             return _planes;
         }
 
-        internal void Store(in GroundContactState state, IReadOnlyList<Vec3> points, IGroundProbe probe, IReadOnlyList<IGroundProbe?>? pointProbes, HullPlane[] planes)
+        internal void Store(in GroundContactState state, IReadOnlyList<Vec3> points, IGroundProbe probe, IReadOnlyList<IGroundProbe?>? pointProbes, HullPlane[] planes,
+            double[]? weight = null)
         {
             _planes = planes;
             _position = state.Position;
             _attitude = state.Attitude;
             _points = points;
             _pointProbes = pointProbes;
+            _active = weight is null ? null : System.Array.ConvertAll(weight, w => w > 0);
             _age = 0;
             ++Casts;
+        }
+
+        /// <summary>Plan 1742: whether the points that were cast are the points the step needs (a point of weight 0 is not cast).</summary>
+        private bool SameActive(double[]? weight)
+        {
+            if (weight is null)
+                return _active is null;
+            if (_active is null || _active.Length != weight.Length)
+                return false;
+            for (var i = 0; i < weight.Length; i++)
+                if (_active[i] != weight[i] > 0)
+                    return false;
+            return true;
         }
 
         private bool SameProbes(IGroundProbe probe, IReadOnlyList<IGroundProbe?>? pointProbes)
@@ -695,7 +771,7 @@ public static class GroundContactDynamics
     /// </summary>
     private static HullPlane[] CastHullPlanes(
         in GroundContactState state, IReadOnlyList<Vec3> hullPoints, IGroundProbe probe, double deltaTime,
-        IReadOnlyList<IGroundProbe?>? pointProbes = null)
+        IReadOnlyList<IGroundProbe?>? pointProbes = null, double[]? weight = null)
     {
         var planes = new HullPlane[hullPoints.Count];
         var down = state.Position.SqrMagnitude > 1e-12 ? -state.Position.Normalized : -Vec3.UnitY;
@@ -717,6 +793,9 @@ public static class GroundContactDynamics
 
         for (var i = 0; i < hullPoints.Count; i++)
         {
+            // Plan 1742: a point of weight 0 (an upright wheel's tyre body) is never read by the step, so it is not cast.
+            if (weight is not null && i < weight.Length && weight[i] <= 0)
+                continue;
             var r = state.Attitude.Rotate(hullPoints[i]);
             var point = state.Position + r;
             var travelled = (state.Velocity + Vec3.Cross(omega, r)).Magnitude * deltaTime;
@@ -791,14 +870,14 @@ public static class GroundContactDynamics
     /// </summary>
     private static double HullContacts(
         in GroundContactState state, double massKg, double momentOfInertia, double dt, IReadOnlyList<Vec3> hullPoints,
-        ContactElementState[] hullStates, HullPlane[] planes, double[] penetration, Vec3 omegaGround,
+        ContactElementState[] hullStates, HullPlane[] planes, double[] penetration, double[]? weight, Vec3 omegaGround,
         ref Vec3 force, ref Vec3 torqueGround)
     {
         var penetrating = 0;
         for (var i = 0; i < planes.Length; i++)
         {
             penetration[i] = 0;
-            if (!planes[i].Valid)
+            if (!planes[i].Valid || weight is not null && weight[i] <= 0)
                 continue;
             var point = state.Position + state.Attitude.Rotate(hullPoints[i]);
             var pen = -Vec3.Dot(point - planes[i].Point, planes[i].Normal);
@@ -840,6 +919,8 @@ public static class GroundContactDynamics
             // Never push out faster than MaxDepenetrationSpeed beyond cancelling the closing speed.
             var cap = eff * (closing + MaxDepenetrationSpeed) / dt;
             normalForce = System.Math.Clamp(normalForce, 0.0, System.Math.Max(0.0, cap));
+            if (weight is not null)
+                normalForce *= weight[i];
 
             // Friction at the ground point under the hull point (projection along the normal).
             var ground = point + n * pen;

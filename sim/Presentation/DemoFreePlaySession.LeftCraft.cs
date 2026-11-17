@@ -40,6 +40,8 @@ public sealed partial class DemoFreePlaySession
         public ContactElementState[] States = Array.Empty<ContactElementState>();
         public Vec3[]? Hull;
         public ContactElementState[]? HullStates;
+        /// <summary>Plan 1742: per hull point, the element that owns it (see <c>DemoFreePlaySession.WheelOwners</c>), so a wheel's tyre body is gated by its wheel.</summary>
+        public int[]? HullOwners;
         public double Inertia = 1.0;
         public Vec3 AngularVelocity;
         public readonly Dictionary<string, Vec3> Axes = new(StringComparer.Ordinal);
@@ -302,7 +304,10 @@ public sealed partial class DemoFreePlaySession
             if (list.Count > 0)
                 points = list.ToArray();
         }
+        // Plan 1742: a left craft's wheels get their tyre bodies too (the rim points of a broken wheel, or of one whose suspension is out), as the controlled craft's.
+        var tyreIds = TyreBodyPoints(entry, parts, com, ref points, out var tyreBroken);
         left.Hull = points;
+        left.HullOwners = tyreIds is null || points is null ? null : WheelOwners(tyreIds, tyreBroken, left.Elements);
         if (points is null)
             left.HullStates = null;
         else if (left.HullStates is null || left.HullStates.Length != points.Length)
@@ -372,7 +377,7 @@ public sealed partial class DemoFreePlaySession
 
             var (next, _) = GroundContactDynamics.Step(
                 new GroundContactState(posBf, velBf, attBf, left.AngularVelocity), mass, left.Inertia, gravity, left.Elements, left.States, probe, command, dt,
-                default, siteProbes, left.Hull, left.HullStates, probe, null, gravityAccel);
+                default, siteProbes, left.Hull, left.HullStates, probe, null, gravityAccel, null, left.HullOwners);
             var position = BodyFixedFrame.ToInertial(next.Position, theta1);
             attitude = (Quat.FromAxisAngle(Vec3.UnitZ, theta1) * next.Attitude).Normalized;
             left.AngularVelocity = next.AngularVelocity;

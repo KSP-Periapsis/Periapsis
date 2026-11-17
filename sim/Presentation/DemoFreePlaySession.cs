@@ -8209,6 +8209,19 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     private IReadOnlyList<CraftAssemblyPart>? _hullBuiltFrom;
     private int _hullBuiltCount = -1;
 
+    /// <summary>
+    /// Plan 1742: the tyre body of each wheel (its rim points, <see cref="Data.Parts.TyreFaces.RimPoints"/>) appended to <see cref="_hullPoints"/>, and the
+    /// wheel's <c>PartInstanceId</c> per hull point (null for the craft's own hull). A broken wheel keeps its tyre body; a wheel with no suspension (retracted)
+    /// has none. The references behind the broken and deployed flags decide when the hull is rebuilt.
+    /// </summary>
+    private string?[]? _hullPointWheelIds;
+    private HashSet<string>? _hullBrokenWheelIds;
+    private object? _hullBrokenRef;
+    private object? _hullDeployRef;
+    private int[]? _hullOwners;
+    private string?[]? _hullOwnersIds;
+    private string[]? _hullOwnersElementIds;
+
     /// <summary>Plan 474: the corners behind <see cref="_hullPoints"/>, kept so a list of the same lineage updates them instead of building them again.</summary>
     private SupportPointCache? _hullCache;
 
@@ -8516,7 +8529,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// </summary>
     private void RefreshHullPoints(IReadOnlyList<CraftAssemblyPart> assemblyParts)
     {
-        if (ReferenceEquals(_hullBuiltFrom, assemblyParts) && _hullBuiltCount == assemblyParts.Count && _hullStates is not null)
+        // Plan 1742: a break or a deploy changes which wheels carry a tyre body, so the hull is rebuilt when those references change.
+        var vesselBroken = World.Vessels.Count > 0 ? (object?)World.Vessels[PrimaryVesselIndex].BrokenParts : null;
+        var vesselDeploy = World.Vessels.Count > 0 ? (object?)World.Vessels[PrimaryVesselIndex].DeployStates : null;
+        if (ReferenceEquals(_hullBuiltFrom, assemblyParts) && _hullBuiltCount == assemblyParts.Count && _hullStates is not null
+            && ReferenceEquals(_hullBrokenRef, vesselBroken) && ReferenceEquals(_hullDeployRef, vesselDeploy))
             return;
         _hullBuiltFrom = assemblyParts;
         _hullBuiltCount = assemblyParts.Count;
@@ -8553,8 +8570,163 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             _hullCache = null;
         }
 
+        AddTyreBodyPoints(assemblyParts, ref points);
         _hullPoints = points;
         _hullStates = points is null ? null : new ContactElementState[points.Length];
+    }
+
+    /// <summary>
+    /// Plan 1742: appends the tyre body of every wheel that is broken or has its suspension out (not retracted), as its rim points, body frame relative to
+    /// the CoM. A wheel's tyre is cast by its suspension only while upright; a rolled or broken wheel has no other solid body (the wheels are left out of
+    /// the craft's own hull), so its tyre rests on these points (<see cref="GroundContactDynamics.Step"/>, <c>hullOwners</c>).
+    /// </summary>
+    private void AddTyreBodyPoints(IReadOnlyList<CraftAssemblyPart> assemblyParts, ref Vec3[]? points)
+    {
+        _hullPointWheelIds = null;
+        _hullBrokenWheelIds = null;
+        _hullOwners = null;
+        _hullBrokenRef = null;
+        _hullDeployRef = null;
+        if (World.Vessels.Count == 0)
+            return;
+        var entry = World.Vessels[PrimaryVesselIndex];
+        _hullBrokenRef = entry.BrokenParts;
+        _hullDeployRef = entry.DeployStates;
+        _hullPointWheelIds = TyreBodyPoints(entry, assemblyParts, MassOf(assemblyParts).Com, ref points, out _hullBrokenWheelIds);
+    }
+
+    /// <summary>
+    /// Plan 1742: the tyre bodies of <paramref name="entry"/>'s wheels (<see cref="AddTyreBodyPoints"/>, and a left craft's hull with the same rule): the rim points of
+    /// every wheel that is broken or whose suspension is out, appended to <paramref name="points"/> (body frame relative to <paramref name="com"/>). Returns the
+    /// wheel's part id for each point of the merged array, or null when no wheel adds a body (<paramref name="points"/> is then unchanged). <paramref name="broken"/>
+    /// is the set of broken wheels' part ids when a body was added.
+    /// </summary>
+    private string?[]? TyreBodyPoints(WorldVessel entry, IReadOnlyList<CraftAssemblyPart> assemblyParts, Vec3 com, ref Vec3[]? points, out HashSet<string>? broken)
+    {
+        broken = null;
+        if (_wheelsByPartName is not { Count: > 0 } || _partHullPoints is not { Count: > 0 })
+            return null;
+        var brokenIds = new HashSet<string>(StringComparer.Ordinal);
+        if (entry.BrokenParts is { } flags)
+            foreach (var kv in flags)
+                if (kv.Value)
+                    brokenIds.Add(kv.Key);
+        var selected = new HashSet<string>(
+            SelectWheelParts(assemblyParts, _wheelsByPartName, entry.DeployStates, entry.BrokenParts).Select(p => p.PartInstanceId), StringComparer.Ordinal);
+        var extra = new List<Vec3>();
+        var extraIds = new List<string>();
+        foreach (var part in assemblyParts)
+        {
+            if (part.PartName is null || !_wheelsByPartName.TryGetValue(part.PartName, out var spec) || spec.Kind == Data.Parts.WheelKind.Leg)
+                continue;
+            var isBroken = brokenIds.Contains(part.PartInstanceId);
+            if (!isBroken && !selected.Contains(part.PartInstanceId))
+                continue;
+            if (!SupportPointCache.TryHullOf(_partHullPoints, part, out var hull))
+                continue;
+            var spinLocal = spec.SpinAboutZ ? new Vec3(0, 0, 1) : new Vec3(1, 0, 0);
+            var rim = Data.Parts.TyreFaces.RimPoints(hull, (spinLocal.X, spinLocal.Y, spinLocal.Z), spec.RadiusMetres > 0 ? spec.RadiusMetres : 0.1);
+            var rot = part.LocalPose.Rotation;
+            foreach (var h in rim)
+            {
+                var assembly = part.LocalPose.Position + rot.Rotate(part.Flipped(new Vec3(h.X, h.Y, h.Z)));
+                extra.Add(CraftAssembly.AssemblyToBodyPosition(assembly - com));
+                extraIds.Add(part.PartInstanceId);
+            }
+        }
+        if (extra.Count == 0)
+            return null;
+        var main = points ?? Array.Empty<Vec3>();
+        var merged = new Vec3[main.Length + extra.Count];
+        main.CopyTo(merged, 0);
+        extra.CopyTo(merged, main.Length);
+        var ids = new string?[merged.Length];
+        for (var k = 0; k < extraIds.Count; k++)
+            ids[main.Length + k] = extraIds[k];
+        broken = brokenIds;
+        points = merged;
+        return ids;
+    }
+
+    /// <summary>
+    /// Plan 1742: per hull point, the contact element that owns it: its wheel's index among <paramref name="elements"/> (-1 for a broken wheel's tyre, which is
+    /// always on, and for a wheel that has no element), -2 for the craft's own hull (a null id).
+    /// </summary>
+    private static int[] WheelOwners(string?[] ids, HashSet<string>? broken, IReadOnlyList<ContactElement> elements)
+    {
+        var owners = new int[ids.Length];
+        for (var j = 0; j < owners.Length; j++)
+        {
+            var id = ids[j];
+            if (id is null)
+                owners[j] = -2;
+            else if (broken is not null && broken.Contains(id))
+                owners[j] = -1;
+            else
+            {
+                owners[j] = -1;
+                for (var e = 0; e < elements.Count; e++)
+                    if (elements[e].PartId == id)
+                    {
+                        owners[j] = e;
+                        break;
+                    }
+            }
+        }
+        return owners;
+    }
+
+    /// <summary>
+    /// Plan 1742: per hull point, the element that owns it (its wheel's index among the contact elements; -1 for a broken wheel's tyre, which is always on;
+    /// -2 for the craft's own hull). Cached until the hull or the elements change.
+    /// </summary>
+    private int[]? HullOwners()
+    {
+        var ids = _hullPointWheelIds;
+        var points = _hullPoints;
+        if (ids is null || points is null || ids.Length != points.Length)
+            return null;
+        // The element array is replaced on every refresh of the wheel setup, so it is not the key: the owners depend on the hull's ids and on which
+        // elements (by part) are there, in order. Compared by part id, with no allocation.
+        var elements = _contactElements ?? Array.Empty<ContactElement>();
+        if (_hullOwners is { } cached && ReferenceEquals(_hullOwnersIds, ids) && SameElementPartIds(elements))
+            return cached;
+        var owners = WheelOwners(ids, _hullBrokenWheelIds, elements);
+        _hullOwners = owners;
+        _hullOwnersIds = ids;
+        _hullOwnersElementIds = new string[elements.Length];
+        for (var e = 0; e < elements.Length; e++)
+            _hullOwnersElementIds[e] = elements[e].PartId;
+        return owners;
+    }
+
+    /// <summary>Plan 1742: whether <paramref name="elements"/> has the part ids the owners were built from (same count, same order).</summary>
+    private bool SameElementPartIds(ContactElement[] elements)
+    {
+        var keys = _hullOwnersElementIds;
+        if (keys is null || keys.Length != elements.Length)
+            return false;
+        for (var e = 0; e < keys.Length; e++)
+            if (!string.Equals(keys[e], elements[e].PartId, StringComparison.Ordinal))
+                return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Plan 1742 (harness and tests): the tyre-body points of the active vessel, vessel frame relative to the CoM, with the wheel each belongs to.
+    /// </summary>
+    public IReadOnlyList<(string WheelId, Vec3 Point)> TyreBodyPointsVesselFrame
+    {
+        get
+        {
+            var list = new List<(string WheelId, Vec3 Point)>();
+            if (_hullPoints is not { } points || _hullPointWheelIds is not { } ids || ids.Length != points.Length)
+                return list;
+            for (var j = 0; j < points.Length; j++)
+                if (ids[j] is { } id)
+                    list.Add((id, points[j]));
+            return list;
+        }
     }
 
     /// <summary>
@@ -8680,7 +8852,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var (next, summary) = GroundContactDynamics.Step(
             state, mass, momentOfInertia, gravityBodyFixed, elements, states, baseProbe, command, dt, externalTorque, siteProbes,
             _hullPoints, _hullStates, HullProbe(baseProbe, reach), HullSurfaceProbes(baseProbe),
-            preBodyFixed.SqrMagnitude > 0 ? body.Mu / preBodyFixed.SqrMagnitude : 0.0, _hullPlaneCache);
+            preBodyFixed.SqrMagnitude > 0 ? body.Mu / preBodyFixed.SqrMagnitude : 0.0, _hullPlaneCache, HullOwners());
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("gc.solve", ref lapGc);
         _lastContactProbes = (state, body);
         LastContactSolveMilliseconds = (System.Diagnostics.Stopwatch.GetTimestamp() - solveStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;

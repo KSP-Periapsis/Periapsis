@@ -195,6 +195,71 @@ public class TyreShoulderContactTests
         }
     }
 
+    /// <summary>
+    /// Plan 1742 (owner bug): a rover released from a lean must never gain height. Its low shoulders carry the contact, so a switch between candidate
+    /// points must not kick the wheel up. The gain is the highest altitude of the centre of mass over the start, over six seconds.
+    /// </summary>
+    [Theory]
+    [InlineData(20.0)]
+    [InlineData(30.0)]
+    public void ReleasedFromLean_NeverGainsHeight(double degrees)
+    {
+        var session = CreateRoverSession();
+        var wheels = WheelIndices(session);
+        LeanAboutWheel(session, wheels[0], degrees);
+        session.TryPrimaryPhys(out var start, out _);
+        var startAltitude = start.Position.Magnitude - BodyRadius;
+        var maxGain = double.NegativeInfinity;
+        for (var step = 0; step < 300; step++)
+        {
+            session.Step(0.02, warpRate: 1.0);
+            session.TryPrimaryPhys(out var now, out _);
+            maxGain = System.Math.Max(maxGain, now.Position.Magnitude - BodyRadius - startAltitude);
+        }
+        Assert.True(maxGain < 0.02, $"Released from {degrees} degrees, the centre of mass rose {maxGain:F4} m above its start.");
+    }
+
+    /// <summary>
+    /// Plan 1742: a rover rolled on its side, upside down or on a steep lean has its wheels' tyres in the ground through nothing but the tyre body. Once it
+    /// settles, no tyre point of any wheel may be more than 1 cm below the surface.
+    /// </summary>
+    [Theory]
+    [InlineData(90.0)]
+    [InlineData(135.0)]
+    [InlineData(180.0)]
+    public void RolledRover_TyreBody_NoTyrePointDeeperThanOneCentimetre(double degrees)
+    {
+        var session = CreateRoverSession();
+        var wheels = WheelIndices(session);
+        LeanAboutWheel(session, wheels[0], degrees);
+        for (var step = 0; step < 300; step++)
+            session.Step(0.02, warpRate: 1.0);
+
+        session.TryPrimaryPhys(out var phys, out _);
+        var attitude = session.EffectiveAttitude;
+        var points = session.TyreBodyPointsVesselFrame;
+        Assert.NotEmpty(points);
+        var deepest = points.Max(p => BodyRadius - (phys.Position + attitude.Rotate(p.Point)).Magnitude);
+        Assert.True(deepest < SagToleranceMetres,
+            $"Rolled {degrees} degrees: a tyre point is {deepest:F4} m below the surface.");
+    }
+
+    /// <summary>Plan 1742: a broken wheel keeps its tyre body, so it still has solid geometry on the ground.</summary>
+    [Fact]
+    public void BrokenWheel_KeepsItsTyreBody()
+    {
+        var session = CreateRoverSession();
+        var wheels = WheelIndices(session);
+        var id = session.PrimaryContactElements[wheels[0]].PartId;
+        Assert.Contains(id, session.TyreBodyPointsVesselFrame.Select(p => p.WheelId));
+        // BreakPart returns null when the part broke, or why it did not.
+        var refused = session.BreakPart(DemoFreePlaySession.PrimaryVesselIndex, id, "test");
+        Assert.Null(refused);
+        for (var step = 0; step < 10; step++)
+            session.Step(0.02, warpRate: 1.0);
+        Assert.Contains(id, session.TyreBodyPointsVesselFrame.Select(p => p.WheelId));
+    }
+
     /// <summary>Turns the rover about a wheel's forward axis by <paramref name="degrees"/>, keeping that wheel's anchor where it is.</summary>
     private static void LeanAboutWheel(DemoFreePlaySession session, int index, double degrees)
     {

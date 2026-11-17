@@ -46,4 +46,25 @@ public static class TyreFaces
         }
         return any && maxAlong > minAlong;
     }
+
+    /// <summary>
+    /// The rim points of a wheel: the support points at or beyond <see cref="RimFraction"/> of <paramref name="radiusMetres"/> from the axle line, in the
+    /// part's own frame. Plan 1742: these are the tyre's solid body, which a rolled wheel rests on. Empty when no point reaches the rim.
+    /// </summary>
+    public static List<Vec3d> RimPoints(IReadOnlyList<Vec3d> points, (double X, double Y, double Z) axle, double radiusMetres)
+    {
+        var rimPoints = new List<Vec3d>();
+        if (points is null || points.Count == 0 || !(radiusMetres > 0))
+            return rimPoints;
+        var rim = RimFraction * radiusMetres;
+        var rimSquared = rim * rim;
+        foreach (var p in points)
+        {
+            var along = p.X * axle.X + p.Y * axle.Y + p.Z * axle.Z;
+            var radialSquared = p.X * p.X + p.Y * p.Y + p.Z * p.Z - along * along;
+            if (radialSquared >= rimSquared)
+                rimPoints.Add(p);
+        }
+        return rimPoints;
+    }
 }
