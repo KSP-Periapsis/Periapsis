@@ -231,6 +231,22 @@ trusting the model's stored transforms.**
 
 ---
 
+### 3.3b Wheel steering speed limit: `steeringMaxAngleCurve` **[P]**
+
+`ModuleWheelSteering` carries two curves. `steeringCurve` is a flat `20` at every speed on the TR-2L (`wheelMed`), and on
+`roverWheelM1` too, so on its own it is no limit at all. `steeringMaxAngleCurve` is the speed limit: a fraction of
+`steeringRange` (25 on the TR-2L) against ground speed, read from the install's TR-2L config as `1.0` at rest, `0.33` at
+7.5 m/s and `0.12` at 20 m/s. The effective steer limit is `min(steeringCurve, steeringRange × steeringMaxAngleCurve(speed))`,
+with the fraction clamped to 0 to 1. At 10 m/s that is about 5.7 degrees, not 20.
+
+Until plan 1744 the sim never read `steeringMaxAngleCurve` (no use in `sim/` or `data/`). A full-lock 20 degree turn at 10 m/s
+needs about 1.3 g of sideways grip, above the 0.8 g the tyres give, so the rover slid. With the cap the Crater Crawler
+(`Ships/SPH`, ten TR-2L wheels) on the runway at 10 m/s holds a steer of 7.1 degrees (window 6.4 to 7.8, speed falling to
+8.3 m/s) and yaws at -22.1 deg/s against a two-axle Ackermann of 23.6 deg/s (outer axles 5.35 m apart), with 0.33 g
+sustained lateral. Before the cap the same run steered 20.0 degrees and yawed -28.7 deg/s at a 53 deg/s Ackermann, with the
+speed falling to 6.8 m/s. **[P]:** the curve values are read from one wheel's config and the speed reached in one run; the
+roverWheelM1 curve (if any) is not checked, and the Ackermann check is a two-axle reading of a five-axle layout.
+
 ### 3.6 Launch clamps — module keys and named transforms **[C for presence; [H] for roles]**
 
 Census 2026-10-08 (plan 078, `PeriapsisHarness.LaunchClampCensus`, the part catalogue plus each part's loaded

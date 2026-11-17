@@ -58,7 +58,8 @@ public readonly record struct ContactElement(
     bool AntiLock = true,
     Vec3 TyreAxleVesselFrame = default,
     double TyreLateralMinMetres = 0.0,
-    double TyreLateralMaxMetres = 0.0)
+    double TyreLateralMaxMetres = 0.0,
+    Periapsis.Sim.Curves.HermiteCurve? SteerMaxAngleCurve = null)
 {
     /// <summary>[H] Plan 802 (owner design choice): the share of a braked wheel's grip the anti-lock lets the brake use along the track (slip near the friction peak).</summary>
     public const double AntiLockGripShare = 0.95;
@@ -95,9 +96,18 @@ public readonly record struct ContactElement(
         spec.SteeringRangeDegreesOrZero > 0 ? spec.SteeringRangeDegreesOrZero
         : spec.SteeringCurve is { Count: > 0 } c ? new Periapsis.Sim.Curves.HermiteCurve(c).Evaluate(0) : 0.0;
 
-    /// <summary>Steering angle limit in radians at <paramref name="groundSpeed"/>.</summary>
-    public double SteerLimitRadians(double groundSpeed) =>
-        SteerCurve is { } curve ? System.Math.Max(0.0, curve.Evaluate(groundSpeed)) * System.Math.PI / 180.0 : SteerRangeRadians;
+    /// <summary>
+    /// Steering angle limit in radians at <paramref name="groundSpeed"/>. Plan 1744: the stock <c>steeringMaxAngleCurve</c>, a fraction of
+    /// <see cref="SteerRangeRadians"/> against ground speed, caps it further. The TR-2L's <c>steeringCurve</c> is a flat 20 degrees at every
+    /// speed, so without the cap a rover steered 20 degrees at 10 m/s, a turn that needs about 1.3 g of sideways grip against 0.8 g.
+    /// </summary>
+    public double SteerLimitRadians(double groundSpeed)
+    {
+        var limit = SteerCurve is { } curve ? System.Math.Max(0.0, curve.Evaluate(groundSpeed)) * System.Math.PI / 180.0 : SteerRangeRadians;
+        if (SteerMaxAngleCurve is { } maxCurve && SteerRangeRadians > 0)
+            limit = System.Math.Min(limit, SteerRangeRadians * System.Math.Clamp(maxCurve.Evaluate(groundSpeed), 0.0, 1.0));
+        return limit;
+    }
 
     /// <summary>
     /// Longitudinal force a wheel's brake can hold at the contact (plan 357 [H]). Plan 068 read <c>maxBrakeTorque</c> as kN.m alone
@@ -148,7 +158,11 @@ public readonly record struct ContactElement(
             Periapsis.Sim.Craft.WheelSteering.Resolve(steeringEnabled, steeringInvert, Vec3.Dot(anchorVesselFrame, noseVesselFrame ?? Vec3.UnitZ),
                 autoSteeringAdjust ?? spec.AutoSteeringAdjust, steerReferenceAlongNose),
             spec.SpringRatio,
-            spec.DamperRatio);
+            spec.DamperRatio)
+        {
+            // Plan 1744: the stock speed cap on the steering (see SteerLimitRadians).
+            SteerMaxAngleCurve = spec.SteeringMaxAngleCurve is { Count: > 0 } maxAngle ? new Periapsis.Sim.Curves.HermiteCurve(maxAngle) : null,
+        };
     }
 }
 

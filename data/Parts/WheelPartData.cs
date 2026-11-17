@@ -52,7 +52,8 @@ public sealed record WheelSpec(
     bool SpinAboutZ = false,
     double SpinScale = 1.0,
     string? ModelColliderName = null,
-    (double X, double Y, double Z)? SuspensionAxisLocal = null)
+    (double X, double Y, double Z)? SuspensionAxisLocal = null,
+    IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? SteeringMaxAngleCurve = null)
 {
     /// <summary>
     /// Plan 430: the sustained load a wheel or leg carries before it breaks, from <c>ModuleWheelDamage.stressTolerance</c> (kilonewtons <c>[H]</c>: the config gives
@@ -153,6 +154,7 @@ public static class WheelPartData
                 var deployable = false;
                 IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? torqueCurve = null;
                 IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? steeringCurve = null;
+                IReadOnlyList<Periapsis.Sim.Curves.Keyframe>? steeringMaxAngleCurve = null;
                 var autoSteeringAdjust = true; // plan 228: a part that states nothing saves True when placed
                 string? suspensionTransformName = null;
                 string? steeringTransformName = null;
@@ -202,6 +204,9 @@ public static class WheelPartData
                     {
                         steeringRange = TryGetDouble(sibling, "steeringRange", 0.0);
                         steeringCurve = ParseCurveChild(sibling, "steeringCurve");
+                        // Plan 1744: the speed limit on the steering. steeringCurve is a flat 20 on every stock wheel; this curve is the fraction of
+                        // steeringRange the wheel may turn at each ground speed (1.0 at rest, 0.12 at 20 m/s on the TR-2L).
+                        steeringMaxAngleCurve = ParseCurveChild(sibling, "steeringMaxAngleCurve");
                         autoSteeringAdjust = FirstOrNull(sibling, "autoSteeringAdjust") is not { } autoText
                             || string.Equals(autoText.Trim(), "true", StringComparison.OrdinalIgnoreCase);
                         steeringTransformName = FirstOrNull(sibling, "caliperTransformName");
@@ -261,7 +266,8 @@ public static class WheelPartData
                     string.Equals(FirstOrNull(node, WheelModelKeys.SpinAxisZ)?.Trim(), "True", StringComparison.OrdinalIgnoreCase),
                     TryGetDouble(node, WheelModelKeys.SpinScale, 1.0),
                     modelCollider,
-                    suspensionAxis);
+                    suspensionAxis,
+                    steeringMaxAngleCurve);
                 return true;
             }
         }
