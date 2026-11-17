@@ -18,6 +18,26 @@ public static class PartVisibility
     public static HashSet<string> ShroudNames(PartDefinition definition) =>
         ShroudCache.GetValue(definition, ReadShroudNames);
 
+    /// <summary>
+    /// Plan 1745: the intact look of a wheel. Its broken object (<c>ModuleWheelDamage</c>'s <c>damagedTransformName</c>, <c>bustedwheel</c> on the TR-2L) is active in every
+    /// stock model file, so a model that is not posed by <see cref="PartPoseNodes"/> draws the intact wheel and the broken one together. Hides it; a
+    /// broken wheel shows it again through <c>PartPoseNodes.ApplyBroken</c>, so this is not called on a model that may be broken. Parts with no such object do nothing.
+    /// </summary>
+    public static void HideBrokenWheelObject(Node3D clone, PartDefinition definition)
+    {
+        if (BrokenNameCache.GetValue(definition, ReadBrokenName).Name is not { } brokenName)
+            return;
+        if (GodotClipTree.FindBelow(clone, brokenName) is { } broken)
+            broken.Visible = false;
+    }
+
+    private sealed record BrokenName(string? Name);
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, BrokenName> BrokenNameCache = new();
+
+    private static BrokenName ReadBrokenName(PartDefinition definition) =>
+        new(WheelPartData.TryParseWheel(definition, out var wheel) && !string.IsNullOrEmpty(wheel.DamagedTransformName) ? wheel.DamagedTransformName : null);
+
     // Plan 401: read once per part definition (it parsed the part's config for every part built); callers only read the set.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PartDefinition, HashSet<string>> ShroudCache = new();
 

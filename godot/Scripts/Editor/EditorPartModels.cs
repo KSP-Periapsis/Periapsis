@@ -92,6 +92,7 @@ public sealed class EditorPartModels
         if (Definition(partName) is { } definition)
         {
             PartVisibility.Apply(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden);
+            PartVisibility.HideBrokenWheelObject(clone, definition); // plan 1745: an editor wheel is intact; its broken object is hidden as the flight model's is
             _skin.Apply(clone, definition, variantName); // plan 380: the variant's texture, after the objects it shows are known
             // Plan 1472: the glow of a part at rest (engine off, cold). The models carry the colour a throttle or heat colour changer starts from at full (a ReStock booster's nozzle is authored
             // white), and the module sets its curve's start (black) when the part starts; flight does it every frame, the editor never ran it.
