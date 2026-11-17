@@ -449,6 +449,24 @@ public sealed class GameFolder
     }
 
     /// <summary>
+    /// Plan 1741: the save point the start menu's Resume (Continue) enters. It is the persistent save (<see cref="PersistentName"/>, what the autosave
+    /// writes) of the most recently played game that has one. Quicksaves and named manual saves are never resumed: they are loaded only on purpose
+    /// (F9, the Load page). A game with no persistent save is passed over; null when no game has one.
+    /// </summary>
+    public (GameEntry Game, SavePointEntry Point)? FindResumePoint()
+    {
+        foreach (var game in EnumerateGames())
+        {
+            foreach (var point in ListSavePoints(game.Slug))
+            {
+                if (point.Name == PersistentName)
+                    return (game, point);
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
     /// Write a save point: the .sfs content, the sidecar metadata, and optionally the camera config. <paramref name="mods"/> (plan 1704), when given, becomes
     /// the game's mod list (<c>mods.txt</c>): the set loaded now, so loading the game again with the same mods is not asked about. Null leaves the list as it is.
     /// </summary>

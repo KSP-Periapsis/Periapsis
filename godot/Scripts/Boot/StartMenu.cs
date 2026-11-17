@@ -419,7 +419,7 @@ public sealed partial class StartMenu : Control
         _message.AddThemeColorOverride("font_color", error ? UiTheme.Danger : UiTheme.TextDim);
     }
 
-    /// <summary>Continue: enters the newest save point of the most recently played game (what the button does).</summary>
+    /// <summary>Continue: enters the persistent save of the most recently played game that has one (what the button does).</summary>
     public void Continue()
     {
         if (FindContinue() is { } found)
@@ -983,14 +983,11 @@ public sealed partial class StartMenu : Control
         _continue.Text = found is { } f ? Txt.Get("#PERI_menu_continue_with", f.Name, f.Point.Name) : Txt.Get("#PERI_menu_continue_none");
     }
 
+    /// <summary>Plan 1741: the save Continue enters (the game's persistent save, never a quicksave or a named save).</summary>
     private (string Slug, string Name, SavePointEntry Point)? FindContinue()
     {
-        foreach (var game in _folder.EnumerateGames())
-        {
-            var points = _folder.ListSavePoints(game.Slug);
-            if (points.Count > 0)
-                return (game.Slug, game.Info.Name, points[0]);
-        }
+        if (_folder.FindResumePoint() is { } found)
+            return (found.Game.Slug, found.Game.Info.Name, found.Point);
         return null;
     }
 

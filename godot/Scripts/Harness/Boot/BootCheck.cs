@@ -196,7 +196,8 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
         {
             _report["seededGamesPresent"] = _seeded && menu.ListedGames.Count == 3 && menu.ListedGames[0] == SeedOtherName && menu.ListedGames[1] == SeedEmptyName
                 && menu.ListedGames[2] == SeedWithPointsName;
-            _report["seededPointsPresent"] = menu.ListedSavePoints.Count == 2 && menu.ListedSavePoints.Contains(SeedPointA) && menu.ListedSavePoints.Contains(SeedPointB);
+            _report["seededPointsPresent"] = menu.ListedSavePoints.Count == 3 && menu.ListedSavePoints.Contains(SeedPointA) && menu.ListedSavePoints.Contains(SeedPointB)
+                && menu.ListedSavePoints.Contains(GameFolder.PersistentName);
         }
         _flow.SaveShot(Path.Combine(_outDir, "boot-load.png"));
         if (_bootLoad is null)
@@ -239,7 +240,7 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
         _report["listedGamesAfterDelete"] = menu.ListedGames.ToArray();
         _report["deletedGameFolderGone"] = !Directory.Exists(disk.GameDirectoryPath(SeedEmptySlug));
         _report["deleteKeptOtherGames"] = disk.TryGetGame(SeedWithPoints) is not null && disk.TryGetGame(SeedOtherSlug) is not null
-            && disk.ListSavePoints(SeedWithPoints).Count == 2;
+            && disk.ListSavePoints(SeedWithPoints).Count == 3;
         _report["deleteMessage"] = menu.MessageText;
         _flow.SaveShot(Path.Combine(_outDir, "boot-deleted.png"));
         menu.OpenNewGame();
@@ -254,10 +255,10 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
         var disk = Disk;
         _report["overwritePrompt"] = menu.PendingConfirmation;
         _report["overwriteButton"] = menu.PendingConfirmationButton;
-        _report["overwriteAskedBeforeTouching"] = disk.ListSavePoints(SeedWithPoints).Count == 2 && SlugsOnDisk().Length == 2;
+        _report["overwriteAskedBeforeTouching"] = disk.ListSavePoints(SeedWithPoints).Count == 3 && SlugsOnDisk().Length == 2;
         _flow.SaveShot(Path.Combine(_outDir, "boot-overwrite-confirm.png"));
         menu.CancelPending();
-        _report["overwriteCancelKeptGame"] = disk.ListSavePoints(SeedWithPoints).Count == 2 && menu.PendingConfirmation is null;
+        _report["overwriteCancelKeptGame"] = disk.ListSavePoints(SeedWithPoints).Count == 3 && menu.PendingConfirmation is null;
         menu.CreateGame(SeedWithPointsName);
         menu.ConfirmPending();
         Next(Step.FlightWait);
@@ -281,6 +282,8 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
     private void Seed(GameFolder folder)
     {
         var slug = folder.CreateGame(SeedWithPointsName);
+        // Plan 1741: the persistent save is the oldest; the two named points are newer, so Continue must pick the persistent one.
+        folder.WriteSavePoint(slug, GameFolder.PersistentName, "", new GameSave(60.0, 0, "Flight"));
         folder.WriteSavePoint(slug, SeedPointA, "", new GameSave(120.0, 1, "Flight"));
         folder.WriteSavePoint(slug, SeedPointB, "", new GameSave(5400.0, 2, "Flight"));
         folder.CreateGame(SeedEmptyName);
@@ -381,6 +384,8 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
             && _report.GetValueOrDefault("listedGamesAfterDelete") is string[] listed && listed.SequenceEqual(new[] { SeedOtherName, SeedWithPointsName });
         var overwriteOk = (_report.GetValueOrDefault("overwriteButton") as string) == "Overwrite" && B("overwriteAskedBeforeTouching") && B("overwriteCancelKeptGame")
             && B("overwrittenGameIsNew") && B("overwriteKeptOtherGame");
-        return B("seededGamesPresent") && B("seededPointsPresent") && B("canContinue") && deleteOk && overwriteOk;
+        // Plan 1741: Continue names the persistent save, not the newer named points of the same game.
+        var continueIsPersistent = (_report.GetValueOrDefault("continueText") as string)?.Contains(GameFolder.PersistentName, StringComparison.Ordinal) ?? false;
+        return B("seededGamesPresent") && B("seededPointsPresent") && B("canContinue") && continueIsPersistent && deleteOk && overwriteOk;
     }
 }

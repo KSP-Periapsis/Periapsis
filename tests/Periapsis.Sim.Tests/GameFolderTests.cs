@@ -270,4 +270,44 @@ public class GameFolderTests : IDisposable
         Assert.NotNull(game);
         Assert.Equal("persistent", game!.Info.LastSavePoint);
     }
+
+    [Fact]
+    public void Resume_enters_the_persistent_save_when_a_quicksave_is_newer()
+    {
+        // Plan 1741. The quicksave is the newest save point, so ListSavePoints()[0] is the quicksave; Resume must still pick the persistent save.
+        var slug = _folder.CreateGame("Resume game");
+        _folder.WriteSavePoint(slug, GameFolder.PersistentName, "persistent-sfs", new GameSave(100.0, 0, "Flight"));
+        Thread.Sleep(50);
+        _folder.WriteSavePoint(slug, GameFolder.QuicksaveName, "quicksave-sfs", new GameSave(200.0, 0, "Flight"));
+        Assert.Equal(GameFolder.QuicksaveName, _folder.ListSavePoints(slug)[0].Name);
+
+        var resume = _folder.FindResumePoint();
+        Assert.NotNull(resume);
+        Assert.Equal(slug, resume!.Value.Game.Slug);
+        Assert.Equal(GameFolder.PersistentName, resume.Value.Point.Name);
+    }
+
+    [Fact]
+    public void Resume_passes_over_a_game_with_only_manual_saves_and_gives_nothing_when_no_game_has_a_persistent_save()
+    {
+        // Plan 1741. The manual-only game was played most recently; Resume skips it and takes the older game's persistent save.
+        var persistentSlug = _folder.CreateGame("Persistent game");
+        _folder.WriteSavePoint(persistentSlug, GameFolder.PersistentName, "persistent-sfs", new GameSave(100.0, 0, "Flight"));
+        Thread.Sleep(50);
+        var manualSlug = _folder.CreateGame("Manual game");
+        _folder.WriteSavePoint(manualSlug, GameFolder.QuicksaveName, "quicksave-sfs", new GameSave(200.0, 0, "Flight"));
+        _folder.WriteSavePoint(manualSlug, "named-point", "named-sfs", new GameSave(300.0, 0, "Flight"));
+        Thread.Sleep(50);
+        _folder.TouchLastPlayed(manualSlug);
+
+        var resume = _folder.FindResumePoint();
+        Assert.NotNull(resume);
+        Assert.Equal(persistentSlug, resume!.Value.Game.Slug);
+        Assert.Equal(GameFolder.PersistentName, resume.Value.Point.Name);
+
+        var manualOnly = new GameFolder(Path.Combine(_tempRoot, "manual-only"));
+        var onlySlug = manualOnly.CreateGame("Only manual");
+        manualOnly.WriteSavePoint(onlySlug, GameFolder.QuicksaveName, "quicksave-sfs", new GameSave(200.0, 0, "Flight"));
+        Assert.Null(manualOnly.FindResumePoint());
+    }
 }
