@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Content;
+
+namespace Periapsis.Data.Settings;
+
+/// <summary>
+/// Plan 1746: the mods the player left enabled on the mods page, kept in the Godot head's section of the shared settings file (key <see cref="Key"/>, the
+/// comma-joined folder names of <see cref="ModSet.ToArgument"/>). No key means no saved set: nothing is enabled. A mod that is installed but not in the
+/// saved set starts disabled.
+/// </summary>
+public static class EnabledModsSettings
+{
+    /// <summary>The key in the Godot head's section.</summary>
+    public const string Key = "EnabledMods";
+
+    /// <summary>The saved enabled set, or null when the file has none (the first run).</summary>
+    public static ModSet? Read(GameSettingsFile file) =>
+        file.HeadSection(GodotGraphicsSettings.HeadName)?.Get(Key) is { } text ? ModSet.ParseArgument(text) : null;
+
+    /// <summary>A copy of <paramref name="file"/> with <paramref name="enabled"/> saved (an empty set is saved too; it is not the same as no set).</summary>
+    public static GameSettingsFile Write(GameSettingsFile file, ModSet enabled)
+    {
+        var section = file.HeadSection(GodotGraphicsSettings.HeadName) ?? HeadSettings.Empty;
+        return file.WithHead(GodotGraphicsSettings.HeadName, section.With(Key, enabled.ToArgument()));
+    }
+}

@@ -86,6 +86,36 @@ public sealed partial class StartMenu : Control
     /// <summary>Plan 1449: raised when the player asks, on the main menu's mods page, to restart with the ticked mods.</summary>
     public event Action<ModSet>? RestartWithModsRequested;
 
+    /// <summary>Plan 1746: raised when the main menu's mods page changes the ticks; the set is kept so the next start loads it.</summary>
+    public event Action<ModSet>? EnabledModsChanged;
+
+    /// <summary>Plan 1746: the main menu's Mods button (its text carries the count, harness).</summary>
+    public Button MainModsButton => _mainModsButton!;
+
+    private Button? _mainModsButton;
+    private ModSet? _mainEnabled;
+
+    /// <summary>
+    /// Plan 1746: the main menu's Mods button reads "Mods n/m" (enabled of detected) and plain "Mods" when no mod is detected. The count follows the ticks on the
+    /// main menu's mods page, which is what the next start loads.
+    /// </summary>
+    private void RefreshMainModsButton()
+    {
+        if (_mainModsButton is null)
+            return;
+        var installed = ModInfo?.Installed ?? Array.Empty<ModFolderInfo>();
+        if (installed.Count == 0)
+        {
+            _mainModsButton.Text = Txt.Get("#PERI_menu_mods");
+            return;
+        }
+        var enabled = _mainEnabled ?? ModInfo?.Loaded ?? NoneOfMods;
+        var count = installed.Count(i => enabled.Includes(i.Folder));
+        _mainModsButton.Text = Txt.Get("#PERI_menu_mods_short", count.ToString(), installed.Count.ToString());
+    }
+
+    private static ModSet NoneOfMods => new(Array.Empty<string>());
+
     /// <summary>True while the mods page is shown.</summary>
     public bool ModsPageVisible => _modsPage.Visible;
 
@@ -157,6 +187,8 @@ public sealed partial class StartMenu : Control
         }
         else
         {
+            _mainEnabled = selected;
+            RefreshMainModsButton();
             _modsRestart.Visible = !selected.Equals(loaded);
             _modsNote.Text = selected.Equals(loaded)
                 ? Txt.Get("#PERI_menu_mods_loaded_info")
@@ -253,6 +285,15 @@ public sealed partial class StartMenu : Control
         _modsPage.AddChild(UiKit.Section(Txt.Get("#PERI_menu_mods")));
         _modsPage.AddChild(BuildModsHelp());
         _modPanel.SelectionChanged += UpdateModsNote;
+        _modPanel.SelectionChanged += () =>
+        {
+            // Plan 1746: the main menu's ticks are the enabled set the next start loads (the New Game page's ticks are that game's own).
+            if (_modsFromNewGame)
+                return;
+            _mainEnabled = _modPanel.Selected;
+            RefreshMainModsButton();
+            EnabledModsChanged?.Invoke(_mainEnabled);
+        };
         _modsPage.AddChild(_modPanel);
         _modsNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _modsPage.AddChild(_modsNote);
@@ -650,7 +691,9 @@ public sealed partial class StartMenu : Control
         _mainPage.AddChild(_continue);
         _mainPage.AddChild(MenuButton(Txt.Get("#PERI_menu_new_game"), OpenNewGame));
         _mainPage.AddChild(MenuButton(Txt.Get("#PERI_menu_load_game"), OpenLoad));
-        _mainPage.AddChild(MenuButton(Txt.Get("#PERI_menu_mods"), () => OpenMods(false)));
+        _mainModsButton = MenuButton(Txt.Get("#PERI_menu_mods"), () => OpenMods(false));
+        _mainModsButton.Name = "MainMods";
+        _mainPage.AddChild(_mainModsButton);
         SettingsButton = MenuButton(Txt.Get("#PERI_pause_settings"), () => SettingsRequested?.Invoke());
         SettingsButton.Name = "Settings";
         _mainPage.AddChild(SettingsButton);
@@ -1001,7 +1044,10 @@ public sealed partial class StartMenu : Control
         _difficultyPage.Visible = page == _difficultyPage;
         ApplyModsSize();
         if (page == _mainPage)
+        {
             RefreshContinue();
+            RefreshMainModsButton();
+        }
     }
 
     private static void ClearList(Control list)

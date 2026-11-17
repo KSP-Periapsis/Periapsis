@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.Json;
 using Godot;
 using Periapsis.Data.Content;
+using Periapsis.Data.Settings;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Save;
 
@@ -75,6 +76,10 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
         for (var i = 1; i <= filler; i++)
             Write(gameData, $"ZFill{i:00}/Parts/f.cfg", Part("fill" + i));
         ContentRootSettingsStore.Save(ContentRootSettings.WithInstall(install), settings);
+        // Plan 1746: -remember first|second runs twice on one -game-settings folder; -remember-add-mod (second run) adds a mod the saved set does not know.
+        var remember = FlowCheckInput.Arg(args, "-remember");
+        if (remember is not null && args.Contains("-remember-add-mod"))
+            Write(gameData, "ModDelta/Parts/d.cfg", Part("deltaOne"));
         var folder = new GameFolder(saves);
         // Three games: one made with the mods that are loaded, one that wants a mod that is not installed, one made with no mods.
         var all = new ModSet(new[] { "ModAlpha", "ModBeta", "ModGamma" });
@@ -84,6 +89,13 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
         var check = new ModListCheck { _flow = flow, _outDir = outDir, _saves = saves, _filler = filler };
         check._report["savesRoot"] = Path.GetFullPath(saves);
         check._report["install"] = Path.GetFullPath(install);
+        if (remember is not null)
+        {
+            check._remember = remember;
+            check._addedMod = args.Contains("-remember-add-mod");
+            check.BuildRememberSteps();
+            return check;
+        }
         check.BuildSteps();
         return check;
     }
@@ -407,6 +419,77 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
 
     private bool _realRestart;
     private string? _restartSlug;
+    private string? _remember;
+    private bool _addedMod;
+
+    /// <summary>
+    /// Plan 1746: the remembered mod set across two runs on one settings folder. First run (no saved set): every mod starts disabled, all three are ticked,
+    /// ModGamma is unticked, the main menu's Mods button reads 2/3 and the settings file keeps ModAlpha,ModBeta. Second run: that set loads, ModGamma stays unticked,
+    /// and a mod added since (ModDelta, <c>-remember-add-mod</c>) starts disabled.
+    /// </summary>
+    private void BuildRememberSteps()
+    {
+        var installed = _addedMod ? 4 : 3;
+        Func<BaseButton?> back = () => _menu!.FindChild("ModsBack", true, false) as BaseButton;
+        if (_remember == "first")
+        {
+            _steps.Add(() =>
+            {
+                Check(_flow.LoadedMods.Folders.Count == 0, "a first run (no saved set) loads no mod: " + _flow.LoadedMods);
+                var text = _menu!.MainModsButton.Text;
+                _report["mainButtonFirst"] = text;
+                Check(text.Contains("0/3"), "the main menu's Mods button reads 0/3 on a first run, not " + text);
+                Shot("modlist-remember-first-main.png");
+                Press(_menu.MainModsButton);
+            });
+            _steps.Add(() =>
+            {
+                Check(_menu!.ModsPageVisible, "the main menu's Mods button opens the mods page");
+                Check(_menu.ModPanel.Selected.Folders.Count == 0, "a first run starts with every mod disabled");
+                RealClick(_menu.ModPanel.SelectAllButton);
+                Check(_menu.ModPanel.Selected.Folders.Count == 3, "select all ticks the three mods");
+            });
+            _steps.Add(() =>
+            {
+                _menu!.ModPanel.Box("ModGamma")!.ButtonPressed = false;
+                Check(_menu.ModPanel.Selected.Folders.Count == 2, "unticking ModGamma leaves two ticked");
+                Shot("modlist-remember-first-page.png");
+                Press(back());
+            });
+            _steps.Add(() =>
+            {
+                var text = _menu!.MainModsButton.Text;
+                _report["mainButtonAfterEdit"] = text;
+                Check(text.Contains("2/3"), "closing the mods page: the Mods button reads 2/3, not " + text);
+                Shot("modlist-remember-first-after.png");
+                var saved = GameSettingsStore.Load(_flow.Settings.Path).HeadSection(GodotGraphicsSettings.HeadName)?.Get(EnabledModsSettings.Key);
+                _report["savedEnabledMods"] = saved;
+                Check(saved == "ModAlpha,ModBeta", "the settings file keeps the enabled set ModAlpha,ModBeta: " + saved);
+                Finish();
+            });
+            return;
+        }
+        _steps.Add(() =>
+        {
+            Check(_flow.LoadedMods.Folders.SequenceEqual(new[] { "ModAlpha", "ModBeta" }), "the second run loads the mods left enabled: " + _flow.LoadedMods);
+            var text = _menu!.MainModsButton.Text;
+            _report["mainButtonSecond"] = text;
+            Check(text.Contains("2/" + installed), $"the Mods button reads 2/{installed} at start, not {text}");
+            Shot("modlist-remember-second-main.png");
+            Press(_menu.MainModsButton);
+        });
+        _steps.Add(() =>
+        {
+            var panel = _menu!.ModPanel;
+            Check(panel.Box("ModAlpha")!.ButtonPressed && panel.Box("ModBeta")!.ButtonPressed, "ModAlpha and ModBeta are still ticked");
+            Check(!panel.Box("ModGamma")!.ButtonPressed, "ModGamma stays unticked");
+            if (_addedMod)
+                Check(!panel.Box("ModDelta")!.ButtonPressed, "a mod not in the saved set (ModDelta) starts disabled");
+            Shot("modlist-remember-second-page.png");
+            Press(back());
+        });
+        _steps.Add(() => Finish());
+    }
 
     private void Finish()
     {

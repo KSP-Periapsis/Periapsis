@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using Godot;
 using Periapsis.Data.Content;
+using Periapsis.Data.Settings;
 using Periapsis.Sim.Save;
 
 namespace Periapsis.GodotHead;
@@ -35,11 +36,20 @@ public partial class BootFlow
 
     private ModChoiceDialog? _modDialog;
 
-    /// <summary>Reads <c>-mods</c> (a restart's mod set) before anything reads <c>GameData</c>.</summary>
+    /// <summary>
+    /// Reads <c>-mods</c> (a restart's mod set) before anything reads <c>GameData</c>. Without it (a normal start) the set is the one the player left enabled
+    /// (plan 1746, <see cref="EnabledModsSettings"/>); no saved set, or a mod not in it, means disabled.
+    /// </summary>
     private void ApplyModsArgument()
     {
         if (ReadArg(ModRelaunch.ModsArgument) is { } text)
             ModSelection.Loaded = ModSet.ParseArgument(text);
+        else
+        {
+            var harness = ReadArg("-harness");
+            var path = SettingsService.PathFor(ReadArg("-game-settings"), harness is null ? null : ReadArg("-out") ?? OS.GetUserDataDir());
+            ModSelection.Loaded = EnabledModsSettings.Read(GameSettingsStore.Load(path)) ?? ModSet.NoneOf;
+        }
         _openedByRestart = RestartOpenedSlug = ReadArg(ModRelaunch.OpenGameArgument);
     }
 
@@ -55,6 +65,9 @@ public partial class BootFlow
 
     /// <summary>The mod set this process has loaded.</summary>
     public ModSet LoadedMods => ModInfo().Loaded;
+
+    /// <summary>Plan 1746: the main menu's mods page changed: the ticks become the set the next start loads.</summary>
+    private void SaveEnabledMods(ModSet enabled) => _settings.Update(file => EnabledModsSettings.Write(file, enabled));
 
     private ModChoiceDialog ShowModDialog(StartMenu menu, string title, List<string> lines, List<(string Name, string Text, Action Action)> choices)
     {

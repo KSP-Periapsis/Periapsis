@@ -621,6 +621,7 @@ public partial class BootFlow : Node
             AddBackdrop();
         var menu = new StartMenu(folder, CareerTextsForInstall()) { TransparentBackdrop = scene, ModInfo = ModInfo() };
         menu.RestartWithModsRequested += mods => RestartWith(mods, null, null);
+        menu.EnabledModsChanged += SaveEnabledMods; // plan 1746
         menu.NewGameRequested += (name, overwrite) =>
         {
             // Plan 1449: a game made with other mods than the loaded ones needs a restart; it is created only when the player agrees.

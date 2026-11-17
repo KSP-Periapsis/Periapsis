@@ -43,15 +43,21 @@ public sealed class SettingsService
     /// <param name="harnessOutputDirectory">When the run is a harness run, its output folder; null in a normal run.</param>
     public static SettingsService Open(string? explicitPath, string? harnessOutputDirectory)
     {
+        var service = new SettingsService(PathFor(explicitPath, harnessOutputDirectory));
+        service.ApplyConicPatchLimit(); // plan 1573: the path builder's limit comes from the settings from the first time they are opened
+        return service;
+    }
+
+    /// <summary>Plan 1746: the file <see cref="Open(string?, string?)"/> opens, for code that reads the mod set before the service exists.</summary>
+    public static string PathFor(string? explicitPath, string? harnessOutputDirectory)
+    {
         if (string.IsNullOrWhiteSpace(explicitPath)
             && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(GameSettingsStore.EnvSettingsPath))
             && harnessOutputDirectory is not null)
         {
             explicitPath = System.IO.Path.Combine(harnessOutputDirectory, GameSettingsStore.FileName);
         }
-        var service = new SettingsService(GameSettingsStore.ResolveSettingsPath(explicitPath));
-        service.ApplyConicPatchLimit(); // plan 1573: the path builder's limit comes from the settings from the first time they are opened
-        return service;
+        return GameSettingsStore.ResolveSettingsPath(explicitPath);
     }
 
     /// <summary>Re-reads the file.</summary>
