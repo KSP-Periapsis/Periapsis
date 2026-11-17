@@ -4414,6 +4414,22 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             + System.Math.Abs(_controls.RollRate) > 1e-9);
 
     /// <summary>
+    /// Plan 1739: whether the attitude controller (reaction wheels, SAS) must run this step on a craft that is landed or held on the ground, where the
+    /// flight session would otherwise stay on rails with no throttle and never integrate rotation. A command the controller acts on is a rotation
+    /// command (the roll key; a rover's pitch and yaw drive its wheels and are not an attitude command), or a spin the craft still carries, which SAS
+    /// then damps and holds. Without this a craft parked on rails never runs its controller when the roll key is pressed.
+    /// </summary>
+    private bool AttitudeCommandDemanded()
+    {
+        if (!AttitudeDynamicsAvailable())
+            return false;
+        var commanded = _isRover
+            ? System.Math.Abs(_controls.RollRate)
+            : System.Math.Abs(_controls.PitchRate) + System.Math.Abs(_controls.YawRate) + System.Math.Abs(_controls.RollRate);
+        return commanded > 1e-9 || (_attitude is { } attitude && attitude.AngularVelocity.Magnitude > 1e-6);
+    }
+
+    /// <summary>
     /// Advance rotation alone under real control torque — the rails-coast counterpart to the
     /// attitude integration <see cref="StepPowered"/> gets from <c>AdvancePowered</c>. No
     /// aerodynamic torque here: a vessel on rails is by definition not in atmosphere thick enough
@@ -5853,11 +5869,12 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         // Plan 138: on rails the call below passes no atmosphere, so FlightSession's own "enter physics where the density
         // is above zero" check could never fire and only firing an engine left the rails. Inside the air, leave them here.
-        if (_flight.Mode == FlightMode.Rails && (PrimaryInsideAtmosphere() || RcsFiringDemanded()))
+        if (_flight.Mode == FlightMode.Rails && (PrimaryInsideAtmosphere() || RcsFiringDemanded() || AttitudeCommandDemanded()))
             _flight = _flight.EnterPhysics(World.Bodies, inventory.TotalMassKg);
 
         var inventoryBefore = inventory;
-        var tryHandoff = RailsHandoffAllowed() && CanHandoffFromSurface(_flight.ActivePhysics);
+        // Plan 1739: a craft that is turning under its reaction wheels stays in physics; a coasting handoff would drop the wheel torque (and its charge) at the step's end.
+        var tryHandoff = RailsHandoffAllowed() && CanHandoffFromSurface(_flight.ActivePhysics) && !AttitudeCommandDemanded();
         if (_flight.ActivePhysics is not { } phys)
         {
             // No physics state yet — nothing to advance with real aero/torque.
@@ -9089,7 +9106,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         _attitude = attitude;
         _controls = _controls with { Attitude = attitude.Orientation };
         var name = _flight?.Name ?? World.Vessels[PrimaryVesselIndex].Vessel.Name;
-        _flight = FlightSession.FromPhysics(resolved, _flight?.Policy, name).WithAttitude(attitude);
+        // Plan 1739: a session in physics keeps the step's control torques (reaction wheels, gimbals, RCS), which the force readout reads.
+        // FromPhysics cleared them, so the readout showed no wheel torque after the ground step that follows the flight step.
+        _flight = (_flight is { Mode: FlightMode.Physics } kept
+            ? kept.WithPhysics(resolved)
+            : FlightSession.FromPhysics(resolved, _flight?.Policy, name)).WithAttitude(attitude);
     }
 
     /// <summary>
