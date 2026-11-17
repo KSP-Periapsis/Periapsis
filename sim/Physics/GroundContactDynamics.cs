@@ -264,6 +264,49 @@ public static class GroundContactDynamics
     /// <summary>[H] Rolling resistance as a fraction of load.</summary>
     public const double RollingResistanceCoefficient = 0.02;
 
+    /// <summary>[H] Plan 1743: the slip angle (degrees) at which a rolling tyre's sideways grip peaks. The owner's shape: 6 to 10 degrees, midpoint taken.</summary>
+    public const double TyrePeakSlipDegrees = 8.0;
+
+    /// <summary>[H] Plan 1743: the slip angle (degrees) at which the sideways grip has fallen to its floor, <see cref="TyreLimitShare"/> of the peak.</summary>
+    public const double TyreLimitSlipDegrees = 20.0;
+
+    /// <summary>
+    /// [P] Plan 1743: the sideways grip's floor as a share of its peak. The install's stock rover wheel (roverWheelM1.cfg, <c>ModuleWheelBase</c>
+    /// with <c>useNewFrictionModel</c>) declares frictionPeak 1.5 and frictionLimit 1.3; their ratio is taken. The slip axis of those
+    /// keys is not documented in the install, so only the ratio is read from it, not the slip values.
+    /// </summary>
+    public const double TyreLimitShare = 1.3 / 1.5;
+
+    /// <summary>[H] Plan 1743: the contact speed (m/s) below which a rolling tyre's sideways grip keeps the stuck-tyre cap (no slip-angle fall-off).</summary>
+    public const double TyreSlipSpeedMetresPerSecond = 0.5;
+
+    /// <summary>Plan 1743: standard gravity (m/s²), for a wheel's equal static share of the craft's weight.</summary>
+    public const double TyreStandardGravity = 9.80665;
+
+    /// <summary>[H] Plan 1743: grip per newton falls as load^-exponent against the wheel's rated load (tyre practice is roughly 0.1 to 0.2).</summary>
+    public const double TyreLoadExponent = 0.15;
+
+    /// <summary>[H] Plan 1743: the load factor's bounds, so a wheel far below its rated load does not gain unbounded grip.</summary>
+    public const double TyreLoadFactorMin = 0.8;
+    public const double TyreLoadFactorMax = 1.2;
+
+    /// <summary>
+    /// Plan 1743: the sideways grip of a rolling tyre as a multiple of its friction coefficient, at this load and slip angle. The slip
+    /// term is 1 up to <see cref="TyrePeakSlipDegrees"/>, then falls linearly to <see cref="TyreLimitShare"/> at <see cref="TyreLimitSlipDegrees"/>.
+    /// The load term is (load / reference)^-<see cref="TyreLoadExponent"/>, clamped, where the reference is the wheel's equal share of the craft
+    /// (its rated load is not used: a stock rover's rating is far above what a wheel carries, which would clamp every stock rover alike).
+    /// Stateless and allocation-free; called only for a rolling wheel's sideways force.
+    /// </summary>
+    public static double TyreSidewaysGripFactor(double normalForce, double referenceLoadNewtons, double slipAngleRadians)
+    {
+        var loadFactor = 1.0;
+        if (referenceLoadNewtons > 0 && normalForce > 0)
+            loadFactor = System.Math.Clamp(System.Math.Pow(normalForce / referenceLoadNewtons, -TyreLoadExponent), TyreLoadFactorMin, TyreLoadFactorMax);
+        var slipDegrees = slipAngleRadians * (180.0 / System.Math.PI);
+        var fall = System.Math.Clamp((slipDegrees - TyrePeakSlipDegrees) / (TyreLimitSlipDegrees - TyrePeakSlipDegrees), 0.0, 1.0);
+        return loadFactor * (1.0 - (1.0 - TyreLimitShare) * fall);
+    }
+
     /// <summary>
     /// Numerical ceiling on any one contact's natural frequency, as ω·dt. Springs and dampers stiffer
     /// than this for the element's mass share are clamped so the explicit integrator stays stable.
@@ -1020,7 +1063,13 @@ public static class GroundContactDynamics
         // Lateral: static spring towards the anchor's lateral offset, saturating at what grip remains.
         var lateralOffset = Vec3.Dot(offset, lat);
         var lateral = -lateralOffset * kStick - Vec3.Dot(vTangent, lat) * cStick;
-        var lateralCap = System.Math.Sqrt(System.Math.Max(0.0, limit * limit - longitudinal * longitudinal));
+        // Plan 1743: the sideways grip follows the tyre's slip angle (the contact's sideways speed over its forward speed) and the load it carries.
+        // A stuck tyre has no slip, so its cap is the load term alone; the ellipse still takes the longitudinal force out of the same budget.
+        // Below TyreSlipSpeedMetresPerSecond the contact is parked or creeping, and its angle is not a slip angle (a parked wheel's jitter reads as 90 degrees).
+        var vLat = Vec3.Dot(vTangent, lat);
+        var slipAngle = vTangent.Magnitude < TyreSlipSpeedMetresPerSecond ? 0.0 : System.Math.Atan2(System.Math.Abs(vLat), System.Math.Abs(vLong));
+        var gripLimit = limit * TyreSidewaysGripFactor(normalForce, massShare * TyreStandardGravity, slipAngle);
+        var lateralCap = System.Math.Sqrt(System.Math.Max(0.0, gripLimit * gripLimit - longitudinal * longitudinal));
         var newLateralOffset = lateralOffset;
         if (System.Math.Abs(lateral) > lateralCap)
         {
