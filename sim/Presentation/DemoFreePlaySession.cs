@@ -7427,6 +7427,31 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// The direction a wheel's suspension acts in the part's own frame: its <c>-Y</c> ([H]), unless the wheel's model says otherwise (a mod's wheel whose collider has its own down, plans 1484 and 1531:
     /// a biplane gear that hangs down the part's <c>-Z</c>).
     /// </summary>
+    /// <summary>Plan 1737: one wheel's tyre faces per hull array (the parts of a definition share one), kept for the last axle and radius asked.</summary>
+    private sealed class TyreFaceMemo
+    {
+        public Vec3 Axle;
+        public double Radius;
+        public (double Min, double Max)? Faces;
+        public bool Read;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Data.Geometry.Vec3d[], TyreFaceMemo> TyreFaceMemos = new();
+
+    /// <summary>Plan 1737: the tyre faces of a part's hull along its spin axle (<see cref="Data.Parts.TyreFaces"/>), memoised per hull; null when it has no rim.</summary>
+    private static (double Min, double Max)? TyreFaceOf(Data.Geometry.Vec3d[] hull, Vec3 spinLocal, double radiusMetres)
+    {
+        var memo = TyreFaceMemos.GetOrCreateValue(hull);
+        if (memo.Read && (memo.Axle - spinLocal).Magnitude < 1e-12 && System.Math.Abs(memo.Radius - radiusMetres) < 1e-12)
+            return memo.Faces;
+        var found = Data.Parts.TyreFaces.TryFromHull(hull, (spinLocal.X, spinLocal.Y, spinLocal.Z), radiusMetres, out var min, out var max);
+        memo.Axle = spinLocal;
+        memo.Radius = radiusMetres;
+        memo.Faces = found ? (min, max) : null;
+        memo.Read = true;
+        return memo.Faces;
+    }
+
     private static Vec3 WheelLocalDown(CraftAssemblyPart part, IReadOnlyDictionary<string, Data.Parts.WheelSpec>? specs) =>
         part.PartName is { } name && specs is not null && specs.TryGetValue(name, out var spec) && spec.SuspensionAxisLocal is { } axis ? new Vec3(axis.X, axis.Y, axis.Z) : -Vec3.UnitY;
 
@@ -8455,7 +8480,29 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var forward = DriveFacing.HorizontalAlong(facing, axis) ?? Vec3.UnitZ - axis * Vec3.Dot(Vec3.UnitZ, axis);
             if (forward.SqrMagnitude < 0.01)
                 forward = -Vec3.UnitY - axis * Vec3.Dot(-Vec3.UnitY, axis);
-            elements[i] = ContactElement.FromSpec(part.PartInstanceId, spec, anchor, axis, forward, share);
+
+            // Plan 1737: the tyre's faces along its spin axle (the part's X, or Z when it spins about Z: PartPoseRules). The width is the tyre's own,
+            // read from the rim points of the part's support hull (Data.Parts.TyreFaces), not the drag box, which is the whole part. A part with no
+            // readable model has no width (zero faces): its single cast is the whole contact, as before.
+            var spinLocal = spec.SpinAboutZ ? new Vec3(0, 0, 1) : new Vec3(1, 0, 0);
+            var axle = Vec3.Cross(axis, forward).Normalized;
+            var lateralMin = 0.0;
+            var lateralMax = 0.0;
+            if (_partHullPoints is { } hulls && Data.Parts.PartExtentKey.TryGet(hulls, part.PartName, part.Variant, part.B9Key, out var tyreHull)
+                && TyreFaceOf(tyreHull, spinLocal, spec.RadiusMetres) is { } faces)
+            {
+                // The map from the part's frame to the body frame is a rotation and a mirror (both orthogonal), so the faces along the mapped axle are the
+                // faces along the local one: they are read in the part's frame and the axle is mapped once.
+                axle = CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Rotation.Rotate(part.Flipped(spinLocal))).Normalized;
+                lateralMin = faces.Min;
+                lateralMax = faces.Max;
+            }
+            elements[i] = ContactElement.FromSpec(part.PartInstanceId, spec, anchor, axis, forward, share) with
+            {
+                TyreAxleVesselFrame = lateralMax > lateralMin ? axle : Vec3.Zero,
+                TyreLateralMinMetres = lateralMin,
+                TyreLateralMaxMetres = lateralMax,
+            };
         }
 
         return elements;

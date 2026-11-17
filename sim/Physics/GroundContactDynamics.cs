@@ -30,6 +30,9 @@ namespace Periapsis.Sim.Physics;
 /// <param name="SteerCurve">Steering angle limit (degrees) against ground speed (m/s); overrides <paramref name="SteerRangeRadians"/> when present.</param>
 /// <param name="SteerSign">+1, −1 for a wheel that steers opposite to the command, or 0 for one that stays straight (plan 227: the wheel's mode, <c>Auto</c> by position).</param>
 /// <param name="DriveFrictionCoefficient">μ available to the motor; null uses <see cref="GroundContactDynamics.DriveGripFraction"/> × μ.</param>
+/// <param name="TyreAxleVesselFrame">Plan 1737: unit spin axle of the tyre (the wheel's part X, or Z when it spins about Z), vessel frame. Zero for a body with no tyre width.</param>
+/// <param name="TyreLateralMinMetres">Plan 1737: the tyre's inner face along <paramref name="TyreAxleVesselFrame"/>, from the cast line (the part's origin on its axis), metres.</param>
+/// <param name="TyreLateralMaxMetres">Plan 1737: the tyre's outer face along <paramref name="TyreAxleVesselFrame"/>, from the cast line, metres.</param>
 public readonly record struct ContactElement(
     string PartId,
     WheelKind Kind,
@@ -52,7 +55,10 @@ public readonly record struct ContactElement(
     double SteerSign = 1.0,
     double SpringRatio = 0.0,
     double DamperRatio = 0.0,
-    bool AntiLock = true)
+    bool AntiLock = true,
+    Vec3 TyreAxleVesselFrame = default,
+    double TyreLateralMinMetres = 0.0,
+    double TyreLateralMaxMetres = 0.0)
 {
     /// <summary>[H] Plan 802 (owner design choice): the share of a braked wheel's grip the anti-lock lets the brake use along the track (slip near the friction peak).</summary>
     public const double AntiLockGripShare = 0.95;
@@ -355,6 +361,8 @@ public static class GroundContactDynamics
         // 068 performance row). The cast is lengthened by how far the contact can travel in the
         // step, so a fast descent still finds the ground it will reach.
         var planes = new PlaneGroundProbe?[elements.Count];
+        // Plan 1737: a tyre with a width also has its two shoulders cast (index 2i: the low face, 2i+1: the high face), each on its own plane.
+        var shoulderPlanes = new PlaneGroundProbe?[elements.Count * 2];
         var omega0 = state.Attitude.Rotate(state.AngularVelocity);
         for (var i = 0; i < elements.Count; i++)
         {
@@ -367,6 +375,16 @@ public static class GroundContactDynamics
             // collider preferred over the terrain) replaces the shared probe for that element.
             var elementProbe = elementProbes is { } ep && i < ep.Count && ep[i] is { } own ? own : probe;
             planes[i] = elementProbe.TryCast(anchor, axis, reach, out var hit) ? new PlaneGroundProbe(hit.Point, hit.Normal) : null;
+            if (HasTyreWidth(e))
+            {
+                var axleGround = state.Attitude.Rotate(e.TyreAxleVesselFrame);
+                for (var face = 0; face < 2; face++)
+                {
+                    var shoulder = anchor + axleGround * (face == 0 ? e.TyreLateralMinMetres : e.TyreLateralMaxMetres);
+                    shoulderPlanes[2 * i + face] = elementProbe.TryCast(shoulder, axis, reach, out var shoulderHit)
+                        ? new PlaneGroundProbe(shoulderHit.Point, shoulderHit.Normal) : null;
+                }
+            }
         }
 
         // Plan 105: hull planes, cached once per outer step like the element planes. Ground frame throughout.
@@ -401,7 +419,36 @@ public static class GroundContactDynamics
                 var axis = state.Attitude.Rotate(e.AxisVesselFrame);
                 var reach = e.TravelMetres + e.RadiusMetres;
 
-                if (planes[i] is not { } plane || !plane.TryCast(anchor, axis, reach, out var hit))
+                // Plan 1737: a tyre with a width is cast at its centre and at each shoulder (its two faces along the axle), and the wheel rests on the
+                // deepest of the three: a leaning tyre touches on its low edge, and its contact point, normal and penetration are that edge's. Upright on
+                // flat ground the shoulders tie with the centre (no tie-break to a shoulder), so the contact stays at the centre as before.
+                var found = false;
+                var deepest = double.NegativeInfinity;
+                GroundHit hit = default;
+                var candidates = HasTyreWidth(e) ? 3 : 1;
+                var axleGroundNow = HasTyreWidth(e) ? state.Attitude.Rotate(e.TyreAxleVesselFrame) : Vec3.Zero;
+                for (var which = 0; which < candidates; which++)
+                {
+                    PlaneGroundProbe? candidatePlane;
+                    var origin = anchor;
+                    if (which == 0)
+                        candidatePlane = planes[i];
+                    else
+                    {
+                        candidatePlane = shoulderPlanes[2 * i + which - 1];
+                        origin = anchor + axleGroundNow * (which == 1 ? e.TyreLateralMinMetres : e.TyreLateralMaxMetres);
+                    }
+                    if (candidatePlane is not { } cp || !cp.TryCast(origin, axis, reach, out var candidateHit))
+                        continue;
+                    var depth = reach - candidateHit.Distance;
+                    if (!found || depth > deepest + ShoulderTieMetres)
+                    {
+                        found = true;
+                        deepest = depth;
+                        hit = candidateHit;
+                    }
+                }
+                if (!found)
                 {
                     elementStates[i] = new ContactElementState(false, 0, e.TravelMetres, 0, 0, Vec3.Zero, false, false, Vec3.Zero);
                     continue;
@@ -482,6 +529,12 @@ public static class GroundContactDynamics
 
         return (state, Summarise(elementStates, anyBottom, peakClosing, hullStates, hullCount, peakHullClosing));
     }
+
+    /// <summary>Plan 1737: a shoulder takes the contact from the centre only when it is deeper by more than this (a tie on flat ground keeps the centre).</summary>
+    public const double ShoulderTieMetres = 1e-9;
+
+    /// <summary>Plan 1737: whether an element's tyre has a width (its faces along the axle differ), so it has shoulder casts.</summary>
+    private static bool HasTyreWidth(in ContactElement e) => e.TyreLateralMaxMetres > e.TyreLateralMinMetres;
 
     /// <summary>Plan 341: the leading wheels' share of the wheel load below which the drive starts to be cut (the front wheels are about to lift).</summary>
     public const double LeadLoadFullDriveShare = 0.16;

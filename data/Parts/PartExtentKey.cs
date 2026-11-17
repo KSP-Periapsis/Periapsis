@@ -29,15 +29,15 @@ public static class PartExtentKey
     }
 
     /// <summary>The box of a part for its variant: the variant's own when the table has one, else the part's plain box.</summary>
-    public static bool TryGet(IReadOnlyDictionary<string, DragCube> table, string partKey, string? variant, out DragCube cube)
+    public static bool TryGet<T>(IReadOnlyDictionary<string, T> table, string partKey, string? variant, out T cube)
     {
         if (!string.IsNullOrWhiteSpace(variant) && table.TryGetValue(Of(partKey, variant), out cube!))
             return true;
         return table.TryGetValue(partKey, out cube!);
     }
 
-    /// <summary>The box of a part for its variant and its B9 subtypes' hidden objects (plan 679): the most specific entry the table has (variant and B9, B9 alone), else <see cref="TryGet(IReadOnlyDictionary{string, DragCube}, string, string?, out DragCube)"/>.</summary>
-    public static bool TryGet(IReadOnlyDictionary<string, DragCube> table, string partKey, string? variant, string? b9Key, out DragCube cube)
+    /// <summary>The box of a part for its variant and its B9 subtypes' hidden objects (plan 679): the most specific entry the table has (variant and B9, B9 alone), else <see cref="TryGet{T}(IReadOnlyDictionary{string, T}, string, string?, out T)"/>.</summary>
+    public static bool TryGet<T>(IReadOnlyDictionary<string, T> table, string partKey, string? variant, string? b9Key, out T cube)
     {
         if (b9Key is not null)
         {
