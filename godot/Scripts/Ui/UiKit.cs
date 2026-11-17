@@ -498,6 +498,26 @@ public static class UiKit
         icon.DrawLine(new Vector2(s * 0.58f, s * 0.36f), new Vector2(s * 0.57f, s * 0.78f), tint, line, true);
     }
 
+    /// <summary>Plan 1731: a square outline (a check box) into the square <paramref name="s"/>.</summary>
+    private static void DrawCheckBox(Control icon, float s, Color tint)
+    {
+        var line = Mathf.Max(1.5f, s * 0.09f);
+        var a = s * 0.12f;
+        var b = s * 0.88f;
+        icon.DrawPolyline(new[] { new Vector2(a, a), new Vector2(b, a), new Vector2(b, b), new Vector2(a, b), new Vector2(a, a) }, tint, line, true);
+    }
+
+    /// <summary>Plan 1731: a check box with a tick (select all) into the square <paramref name="s"/>.</summary>
+    public static void DrawSelectAll(Control icon, float s, Color tint)
+    {
+        DrawCheckBox(icon, s, tint);
+        var line = Mathf.Max(1.5f, s * 0.1f);
+        icon.DrawPolyline(new[] { new Vector2(s * 0.26f, s * 0.52f), new Vector2(s * 0.43f, s * 0.7f), new Vector2(s * 0.75f, s * 0.32f) }, tint, line, true);
+    }
+
+    /// <summary>Plan 1731: an empty check box (select none) into the square <paramref name="s"/>.</summary>
+    public static void DrawSelectNone(Control icon, float s, Color tint) => DrawCheckBox(icon, s, tint);
+
     /// <summary>Plan 1479: redraws the glyph of a <see cref="GlyphButton"/> after its state changed.</summary>
     public static void RefreshGlyph(Button button) => button.GetNodeOrNull<Control>("Glyph")?.QueueRedraw();
 

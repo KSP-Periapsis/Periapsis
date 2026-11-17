@@ -6,6 +6,7 @@ using System.Linq;
 using Godot;
 using Periapsis.Data.Content;
 using Periapsis.GodotHead.Ui;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead;
 
@@ -48,6 +49,7 @@ public sealed partial class ModListPanel : VBoxContainer
         _boxes.Clear();
         Folders = mods.Select(m => m.Folder).ToList();
         AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        AddChild(BuildBar());
         var list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         list.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
         foreach (var mod in mods)
@@ -115,5 +117,50 @@ public sealed partial class ModListPanel : VBoxContainer
         foreach (var (folder, box) in _boxes)
             box.ButtonPressed = selected.Includes(folder);
         _syncing = false;
+    }
+
+    /// <summary>Plan 1731: the select-all button (the harness presses it), an icon with a tooltip.</summary>
+    public Button? SelectAllButton => _selectAll;
+
+    /// <summary>Plan 1731: the select-none button (the harness presses it), an icon with a tooltip.</summary>
+    public Button? SelectNoneButton => _selectNone;
+
+    private Button? _selectAll;
+    private Button? _selectNone;
+
+    /// <summary>Plan 1731: the toolbar above the list: select all and select none, as icons with tooltips.</summary>
+    private HBoxContainer BuildBar()
+    {
+        var bar = new HBoxContainer { Name = "ModListBar", Alignment = AlignmentMode.End, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        bar.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        _selectAll = UiKit.GlyphButton("SelectAllMods", Txt.Get("#PERI_menu_mods_select_all_tip"), false, (icon, _, s, tint) => UiKit.DrawSelectAll(icon, s, tint));
+        _selectAll.Pressed += SelectAll;
+        _selectNone = UiKit.GlyphButton("SelectNoneMods", Txt.Get("#PERI_menu_mods_select_none_tip"), false, (icon, _, s, tint) => UiKit.DrawSelectNone(icon, s, tint));
+        _selectNone.Pressed += SelectNone;
+        bar.AddChild(_selectAll);
+        bar.AddChild(_selectNone);
+        return bar;
+    }
+
+    /// <summary>Plan 1731: ticks every listed mod, as if each box were clicked; the mods page's note and restart button follow <see cref="SelectionChanged"/>.</summary>
+    public void SelectAll() => SetAll(true);
+
+    /// <summary>Plan 1731: unticks every listed mod (the stock folders stay on), as if each box were clicked.</summary>
+    public void SelectNone() => SetAll(false);
+
+    private void SetAll(bool on)
+    {
+        var changed = false;
+        _syncing = true;
+        foreach (var box in _boxes.Values)
+        {
+            if (box.ButtonPressed == on)
+                continue;
+            box.ButtonPressed = on;
+            changed = true;
+        }
+        _syncing = false;
+        if (changed)
+            SelectionChanged?.Invoke();
     }
 }

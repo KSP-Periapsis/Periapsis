@@ -22,6 +22,20 @@ public sealed class ModSetTests
     }
 
     [Fact]
+    public void Select_all_and_select_none_are_the_installed_mods_and_no_mod()
+    {
+        // Plan 1731: the mods page's buttons build these sets; stock folders in the listing never become mods.
+        var installed = new[] { "Squad", "ModB", "ModA", "SquadExpansion" };
+        var all = ModSet.AllOf(installed);
+        Assert.Equal(new[] { "ModA", "ModB" }, all.Folders);
+        Assert.True(all.Equals(ModSet.AllOf(new[] { "ModA", "modb" })));
+        Assert.Empty(ModSet.NoneOf.Folders);
+        Assert.True(ModSet.NoneOf.Equals(new ModSet(Array.Empty<string>())));
+        Assert.False(ModSet.NoneOf.Equals(all));
+        Assert.True(ModSet.NoneOf.Includes("Squad"));
+    }
+
+    [Fact]
     public void A_set_drops_stock_folders_and_ignores_case()
     {
         var set = new ModSet(new[] { "Squad", "SquadExpansion", "ModA", "moda", " ModB ", "" });

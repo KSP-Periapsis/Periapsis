@@ -30,6 +30,9 @@ public sealed class ModSet : IEquatable<ModSet>
     /// <summary>The set of every mod folder in <paramref name="installed"/>.</summary>
     public static ModSet AllOf(IEnumerable<string> installed) => new(installed);
 
+    /// <summary>The set with no mod folder ticked (the stock folders are always read anyway).</summary>
+    public static ModSet NoneOf => new(Array.Empty<string>());
+
     /// <summary>The mod folders installed in <paramref name="gameData"/> (directories other than the stock ones), in name order.</summary>
     public static IReadOnlyList<string> InstalledFolders(string gameData) =>
         ConfigDatabase.TopFolders(gameData).Where(f => !ModFolderReport.IsStockFolder(f)).ToList();

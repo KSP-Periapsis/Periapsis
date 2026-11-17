@@ -67,6 +67,9 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
         Write(gameData, "ModBeta/Patch.cfg", "@PART[stockPod]:NEEDS[ModBeta]\n{\n    %beta = 1\n}\n");
         Write(gameData, "ModGamma/Parts/g.cfg", Part("gammaOne") + Part("gammaTwo"));
         Write(gameData, "Patcher.dll", "");
+        // Plan 1731: the install check (InstallValidator) needs Physics.cfg and a data folder beside GameData; without them the boot shows the install picker instead of the mods page.
+        Write(install, "Physics.cfg", "");
+        Directory.CreateDirectory(Path.Combine(install, "KSP_x64_Data"));
         // Plan 1470: -mod-filler <n> adds n more mod folders and ends the scenario after the mods page (its size at this window size is what is looked at).
         var filler = int.TryParse(FlowCheckInput.Arg(args, "-mod-filler"), out var fillerCount) ? Math.Max(0, fillerCount) : 0;
         for (var i = 1; i <= filler; i++)
@@ -285,6 +288,15 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
             }
             RealClick(_menu.ModsHelpHeader);
             Check(_menu.ModsHelpBody is { Visible: false }, "a real click on the header again folds the help");
+        });
+        _steps.Add(() =>
+        {
+            // Plan 1731: the toolbar's select none and select all are real clicks; they tick and untick every mod and end with all ticked (the default the next steps expect).
+            Check(_menu!.ModPanel.SelectAllButton is not null && _menu.ModPanel.SelectNoneButton is not null, "the mods page has select all and select none buttons");
+            RealClick(_menu.ModPanel.SelectNoneButton);
+            Check(_menu.ModPanel.Selected.Folders.Count == 0 && _menu.ModsNoteText.Length > 0, "select none unticks every mod");
+            RealClick(_menu.ModPanel.SelectAllButton);
+            Check(_menu.ModPanel.Selected.Folders.Count == _menu.ModPanel.Folders.Count, "select all ticks every mod");
         });
         _steps.Add(() =>
         {
