@@ -716,6 +716,9 @@ public partial class BootFlow : Node
     {
         if (!keepBackdrop)
             RemoveBackdrop();
+        // Plan 1787: the settings window opened over the menu belongs to that menu. A screen that replaces the menu (the install picker, the menu rebuilt after it)
+        // closes it; otherwise the new screen is added after the window and drawn over it, and the window stays on screen behind it.
+        CloseMenuSettings();
         if (_screen is null)
             return;
         _layer.RemoveChild(_screen);
@@ -865,11 +868,17 @@ public partial class BootFlow : Node
         if (_menuSettings is not null)
             return;
         _menuSettings = new SettingsWindow(_settings, _installRoot, () => ShowPicker(_installRoot), _cachePath, openDebug: null, showWindowReset: false);
-        _menuSettings.CloseRequested += () =>
-        {
-            _menuSettings?.QueueFree();
-            _menuSettings = null;
-        };
+        _menuSettings.CloseRequested += CloseMenuSettings;
         _layer.AddChild(_menuSettings);
+    }
+
+    /// <summary>Plan 1787: closes the settings window opened over the main menu, if one is open (its own close, or a screen that replaces the menu).</summary>
+    private void CloseMenuSettings()
+    {
+        if (_menuSettings is null)
+            return;
+        _layer.RemoveChild(_menuSettings);
+        _menuSettings.QueueFree();
+        _menuSettings = null;
     }
 }

@@ -14,7 +14,8 @@ namespace Periapsis.GodotHead;
 /// <summary>
 /// The <c>settings-menu</c> scenario (plan 1488): the main menu's Settings entry opens the same window as in the game, without the window-position reset (a game's layout); a page's Apply / Reset / Clear row is
 /// pinned under the scroll area and stays visible with the page scrolled to the top and to the bottom (run it at <c>--resolution 1152x648</c> and <c>1920x1080</c>); a Graphics change applied from the menu
-/// is kept when the window is closed and opened again. Arguments: <c>-install</c>, <c>-saves</c>, <c>-content-settings</c>, <c>-game-settings</c> (all required), <c>-out</c>. Writes
+/// is kept when the window is closed and opened again; Change install folder from that window (plan 1787) shows the picker, and Use this folder returns to the menu with the window closed,
+/// the menu's own Change install folder button does the same. Arguments: <c>-install</c>, <c>-saves</c>, <c>-content-settings</c>, <c>-game-settings</c> (all required), <c>-out</c>. Writes
 /// <c>harness-settings-menu.json</c> and <c>settings-menu-*.png</c>.
 /// </summary>
 public sealed partial class SettingsMenuCheck : Node, IBootFlowCheck
@@ -28,6 +29,7 @@ public sealed partial class SettingsMenuCheck : Node, IBootFlowCheck
     private readonly List<string> _failures = new();
     private BootFlow _flow = null!;
     private string _outDir = "";
+    private string _install = "";
     private StartMenu? _menu;
     private int _index;
     private int _frames;
@@ -54,7 +56,7 @@ public sealed partial class SettingsMenuCheck : Node, IBootFlowCheck
             GD.PushError($"-install '{install}' is not a valid install folder.");
             return null;
         }
-        var check = new SettingsMenuCheck { _flow = flow, _outDir = FlowCheckInput.Arg(args, "-out") ?? OS.GetUserDataDir() };
+        var check = new SettingsMenuCheck { _flow = flow, _install = install, _outDir = FlowCheckInput.Arg(args, "-out") ?? OS.GetUserDataDir() };
         Directory.CreateDirectory(check._outDir);
         Directory.CreateDirectory(saves);
         ContentRootSettingsStore.Save(ContentRootSettings.WithInstall(install), settings);
@@ -226,7 +228,62 @@ public sealed partial class SettingsMenuCheck : Node, IBootFlowCheck
             Shot("settings-menu-reopened.png");
             return true;
         });
+        // Plan 1787: Change install folder in the settings window leaves for the picker; Use this folder returns to the menu with the window closed (the menu must not be
+        // drawn over an open settings window). The menu's own Change install folder button takes the same route, and comes back the same way.
+        DoThenWait(() =>
+        {
+            if (Window?.General.FindChild("ChangeInstall", true, false) is BaseButton change)
+                change.EmitSignal(BaseButton.SignalName.Pressed);
+        }, 6);
+        _steps.Add(() =>
+        {
+            Check(_flow.Screen is PathPicker, "Change install folder in the settings window must show the install folder picker");
+            Check(Window is null, "the settings window must close when the picker replaces the menu");
+            if (_flow.Screen is PathPicker picker)
+            {
+                Shot("settings-menu-picker.png");
+                picker.SetPath(_install);
+            }
+            return true;
+        });
+        DoThenWait(() => AcceptPicker(), 6);
+        _steps.Add(() =>
+        {
+            Check(_flow.Screen is StartMenu, "Use this folder must return to the main menu");
+            Check(Window is null, "the settings window must stay closed on the menu after the picker");
+            Check(!HasSettingsWindow(_flow), "no settings window may be left in the scene after the picker");
+            Shot("settings-menu-after-picker.png");
+            return true;
+        });
+        DoThenWait(() =>
+        {
+            if (_menu?.FindChildren("*", "Button", true, false).OfType<Button>().FirstOrDefault(b => b.Text == Periapsis.Data.Localization.OwnText.Get("#PERI_menu_change_install")) is { } button)
+                button.EmitSignal(BaseButton.SignalName.Pressed);
+        }, 6);
+        _steps.Add(() =>
+        {
+            Check(_flow.Screen is PathPicker, "the main menu's Change install folder must show the install folder picker");
+            Shot("settings-menu-menu-picker.png");
+            return true;
+        });
+        DoThenWait(() => AcceptPicker(), 6);
+        _steps.Add(() =>
+        {
+            Check(_flow.Screen is StartMenu, "Use this folder from the menu's picker must return to the main menu");
+            Check(!HasSettingsWindow(_flow), "no settings window may appear on the menu after the menu's picker");
+            return true;
+        });
     }
+
+    private void AcceptPicker()
+    {
+        if (_flow.Screen is not PathPicker picker)
+            return;
+        Check(picker.CanAccept, "the picker must accept the install folder");
+        picker.Confirm();
+    }
+
+    private static bool HasSettingsWindow(Node node) => node is SettingsWindow || node.GetChildren().Any(HasSettingsWindow);
 
     private void Fail(string what)
     {
