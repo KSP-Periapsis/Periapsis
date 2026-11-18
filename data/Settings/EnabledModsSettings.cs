@@ -30,4 +30,17 @@ public static class EnabledModsSettings
         var section = file.HeadSection(GodotGraphicsSettings.HeadName) ?? HeadSettings.Empty;
         return file.WithHead(GodotGraphicsSettings.HeadName, section.With(Key, enabled.ToArgument()));
     }
+
+    /// <summary>
+    /// Plan 1805: a set that was actually loaded becomes the saved set, whatever started it (a restart with its game's mods, a restart from the New Game list, the
+    /// mods page), so the next start loads the same mods. A file that already holds <paramref name="loaded"/> is returned unchanged, and so is a file with no saved
+    /// set when nothing is loaded (the first run keeps no key).
+    /// </summary>
+    public static GameSettingsFile RecordLoaded(GameSettingsFile file, ModSet loaded)
+    {
+        var saved = Read(file);
+        if (saved is null ? loaded.Folders.Count == 0 : saved.Equals(loaded))
+            return file;
+        return Write(file, loaded);
+    }
 }

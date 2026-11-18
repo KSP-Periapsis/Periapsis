@@ -69,6 +69,19 @@ public partial class BootFlow
     /// <summary>Plan 1746: the main menu's mods page changed: the ticks become the set the next start loads.</summary>
     private void SaveEnabledMods(ModSet enabled) => _settings.Update(file => EnabledModsSettings.Write(file, enabled));
 
+    /// <summary>
+    /// Plan 1805: the set this process loaded is saved as the enabled set. A restart with a game's mods (or from the New Game list) starts the new process with
+    /// <c>-mods</c>; without this its set was never saved, and the next start loaded nothing again. A start that loads the saved set writes nothing.
+    /// </summary>
+    private void RecordLoadedMods()
+    {
+        var loaded = ModSelection.Loaded ?? ModSet.NoneOf;
+        GD.Print("[Periapsis.Godot] Mods loaded: " + loaded);
+        if (ReferenceEquals(EnabledModsSettings.RecordLoaded(_settings.Current, loaded), _settings.Current))
+            return; // the file already holds this set: nothing is rewritten
+        _settings.Update(file => EnabledModsSettings.RecordLoaded(file, loaded));
+    }
+
     private ModChoiceDialog ShowModDialog(StartMenu menu, string title, List<string> lines, List<(string Name, string Text, Action Action)> choices)
     {
         _modDialog = new ModChoiceDialog(title, lines, choices);

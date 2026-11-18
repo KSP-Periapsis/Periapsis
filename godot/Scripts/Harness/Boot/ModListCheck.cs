@@ -86,6 +86,10 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
         folder.WriteMods(folder.CreateGame("Everything"), all);
         folder.WriteMods(folder.CreateGame("Wants a gone mod"), new ModSet(new[] { "ModAlpha", "ModLost" }));
         folder.WriteMods(folder.CreateGame("Plain"), new ModSet(Array.Empty<string>()));
+        // Plan 1805: -last-mods first|second: a game whose save lists ModAlpha and ModBeta (the restart it asks for, then the start after it).
+        var lastMods = FlowCheckInput.Arg(args, "-last-mods");
+        if (lastMods is not null && folder.FindGameByName("Two mods") is null)
+            folder.WriteMods(folder.CreateGame("Two mods"), new ModSet(new[] { "ModAlpha", "ModBeta" }));
         var check = new ModListCheck { _flow = flow, _outDir = outDir, _saves = saves, _filler = filler };
         check._report["savesRoot"] = Path.GetFullPath(saves);
         check._report["install"] = Path.GetFullPath(install);
@@ -94,6 +98,12 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
             check._remember = remember;
             check._addedMod = args.Contains("-remember-add-mod");
             check.BuildRememberSteps();
+            return check;
+        }
+        if (lastMods is not null)
+        {
+            check._lastModsRun = lastMods;
+            check.BuildLastModsSteps();
             return check;
         }
         check.BuildSteps();
@@ -144,6 +154,7 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
             ["arguments"] = OS.GetCmdlineArgs(),
             ["loadedMods"] = loaded.Folders.ToArray(),
             ["loadedPartsInDatabase"] = ConfigDatabase.ForInstall(_flow.InstallRoot).TopLevel("PART").Count(),
+            ["savedEnabledMods"] = EnabledModsSettings.Read(GameSettingsStore.Load(_flow.Settings.Path))?.ToArgument(),
             ["openGameNamed"] = _flow.RestartOpenedSlug,
             ["openGameRequested"] = _flow.RestartOpenRequested,
             ["backgroundWindow"] = BackgroundWindow.Report(),
@@ -504,6 +515,71 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
         _steps.Add(() => Finish());
     }
 
+    private string? _lastModsRun;
+
+    /// <summary>
+    /// Plan 1805: the start after a restart. <c>first</c> (no saved set): the game whose save lists ModAlpha and ModBeta asks for a restart; the real restart
+    /// (<c>PERIAPSIS_REAL_RESTART=1</c>) starts the process that loads them, and that process saves them as the enabled set. <c>second</c> (the same settings file):
+    /// the start loads ModAlpha and ModBeta, the Mods button reads 2/3, and the game needs no restart (Continue).
+    /// </summary>
+    private void BuildLastModsSteps()
+    {
+        var folder = new GameFolder(_saves);
+        string SlugOf(string name) => folder.FindGameByName(name)!.Slug;
+        var ab = new[] { "ModAlpha", "ModBeta" };
+        if (_lastModsRun == "first")
+        {
+            _steps.Add(() =>
+            {
+                Check(_flow.LoadedMods.Folders.Count == 0, "a first start (no saved set) loads no mod: " + _flow.LoadedMods);
+                Check(_menu!.MainModsButton.Text.Contains("0/3"), "the Mods button reads 0/3 on a first start, not " + _menu.MainModsButton.Text);
+                _menu.StartUnsaved(SlugOf("Two mods"));
+            });
+            _steps.Add(() =>
+            {
+                var d = Dialog;
+                Check(d is not null, "a game whose save lists ModAlpha and ModBeta asks before it loads (none is loaded)");
+                Check(d?.Choice("Restart") is not null, "the question offers Restart");
+                Shot("modlist-last-first-warning.png");
+                _restartSlug = SlugOf("Two mods");
+                if (System.Environment.GetEnvironmentVariable("PERIAPSIS_REAL_RESTART") == "1")
+                {
+                    GameRelauncher.Stub = false;
+                    System.Environment.SetEnvironmentVariable(RestartChildVariable, "1");
+                    _realRestart = true;
+                    File.Delete(_childFile);
+                }
+                Press(d?.Choice("Restart"));
+                GameRelauncher.Stub = true;
+            });
+            _steps.Add(() =>
+            {
+                var line = GameRelauncher.Launched.LastOrDefault()?.ToArray() ?? Array.Empty<string>();
+                _report["restartLine"] = line;
+                Check(line.Contains("-mods") && line[Array.IndexOf(line, "-mods") + 1] == string.Join(",", ab), "the restart line loads ModAlpha and ModBeta");
+                Check(line.Contains("-open-game") && line[Array.IndexOf(line, "-open-game") + 1] == _restartSlug, "the restart line opens the game");
+                Finish();
+            });
+            return;
+        }
+        _steps.Add(() =>
+        {
+            Check(_flow.LoadedMods.Folders.SequenceEqual(ab), "the second start loads the mods left enabled: " + _flow.LoadedMods);
+            var text = _menu!.MainModsButton.Text;
+            _report["mainButtonSecond"] = text;
+            Check(text.Contains("2/3"), "the Mods button reads 2/3 at the second start, not " + text);
+            var saved = EnabledModsSettings.Read(GameSettingsStore.Load(_flow.Settings.Path));
+            _report["savedEnabledModsSecond"] = saved?.ToArgument();
+            Check(saved is not null && saved.Equals(new ModSet(ab)), "the settings file keeps ModAlpha,ModBeta: " + saved?.ToArgument());
+            Shot("modlist-last-second-main.png");
+            var info = _flow.ModInfo();
+            var installed = info.Installed.Select(i => i.Folder).ToList();
+            Check(ModSetDiff.Compare(folder.ReadMods(SlugOf("Two mods")), installed, info.Loaded).IsEmpty, "Continue on the game with ModAlpha and ModBeta needs no restart");
+            Check(GameRelauncher.Launched.Count == 0, "the second start started no restart: " + GameRelauncher.Launched.Count);
+            Finish();
+        });
+    }
+
     private void Finish()
     {
         _done = true;
@@ -529,9 +605,18 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
                 var root = doc.RootElement;
                 var mods = root.GetProperty("loadedMods").EnumerateArray().Select(e => e.GetString()).ToArray();
                 _report["child"] = JsonSerializer.Deserialize<object>(root.GetRawText());
-                Check(mods.SequenceEqual(new[] { "ModAlpha" }), "the restarted process loaded exactly ModAlpha: " + string.Join(",", mods));
+                if (_lastModsRun is not null)
+                {
+                    Check(mods.SequenceEqual(new[] { "ModAlpha", "ModBeta" }), "the restarted process loaded ModAlpha and ModBeta: " + string.Join(",", mods));
+                    Check(root.GetProperty("savedEnabledMods").GetString() == "ModAlpha,ModBeta", "the restarted process saved them as the enabled set: " + root.GetProperty("savedEnabledMods").GetString());
+                    Check(root.GetProperty("loadedPartsInDatabase").GetInt32() == 2 + 3 + 1, "the restarted process read stock (2), ModAlpha (3) and ModBeta (1) parts: " + root.GetProperty("loadedPartsInDatabase").GetInt32());
+                }
+                else
+                {
+                    Check(mods.SequenceEqual(new[] { "ModAlpha" }), "the restarted process loaded exactly ModAlpha: " + string.Join(",", mods));
+                    Check(root.GetProperty("loadedPartsInDatabase").GetInt32() == 2 + 3, "the restarted process read stock (2) and ModAlpha (3) parts only: " + root.GetProperty("loadedPartsInDatabase").GetInt32());
+                }
                 Check(root.GetProperty("openGameNamed").GetString() == _restartSlug && root.GetProperty("openGameRequested").GetBoolean(), "the restarted process was told to open the game and asked the start menu to");
-                Check(root.GetProperty("loadedPartsInDatabase").GetInt32() == 2 + 3, "the restarted process read stock (2) and ModAlpha (3) parts only: " + root.GetProperty("loadedPartsInDatabase").GetInt32());
                 var bg = root.GetProperty("backgroundWindow");
                 Check(bg.TryGetProperty("foregroundSamples", out var fg) && fg.GetInt32() == 0, "the restarted process never took the foreground");
             }

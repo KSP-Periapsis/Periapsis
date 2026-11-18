@@ -134,6 +134,7 @@ public partial class BootFlow : Node
         var harness = ReadArg("-harness");
         // Plan 273: the settings file, with the harness rule (a scripted run never reads or writes the player's own file), applied to the window now and on every change.
         _settings = SettingsService.Open(ReadArg("-game-settings"), harness is null ? null : ReadArg("-out") ?? OS.GetUserDataDir());
+        RecordLoadedMods(); // plan 1805: the set this start loaded is the one the next start loads
         // Plan 718: the self-updater (a scripted run checks nothing unless it names a fake server).
         _updates = new Updates.UpdateService(_settings, Updates.UpdateEnvironment.Create(_args, _settings, harness is not null));
         _updates.OfferFound += OnUpdateOffer;
