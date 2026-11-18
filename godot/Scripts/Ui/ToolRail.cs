@@ -77,12 +77,38 @@ public sealed partial class ToolRail : VBoxContainer
     private readonly Dictionary<string, (Button Button, TextureRect Icon)> _buttons = new();
     private (PanelContainer Badge, Label Label)? _messageBadge;
 
+    /// <summary>Plan 1797: the buttons, top to bottom in the order they were added (stock tools, then the contracts tool, then the extras).</summary>
+    private readonly List<Button> _order = new();
+
+    /// <summary>Plan 1797: the holder of the rail's columns; one column until the window is too short for the buttons (then they wrap, as the original game's app launcher does).</summary>
+    private readonly HBoxContainer _columns = new() { MouseFilter = MouseFilterEnum.Ignore };
+
+    private readonly Action<string> _onPressed;
+    private readonly List<VBoxContainer> _columnBoxes = new();
+    private int _builtColumns;
+    private int _builtCount;
+    private float _builtScale = 1f;
+
+    /// <summary>Plan 1797: a button's height is scaled down to this share of its full height before the rail wraps into a second column.</summary>
+    public const float MinButtonScale = 0.8f;
+
+    /// <summary>Plan 1797: the buttons' full height in unscaled units.</summary>
+    public const float FullButtonHeight = UiTheme.RailButtonHeight;
+
+    /// <summary>The number of columns the buttons are in now (1 unless the window is too short for them, plan 1797).</summary>
+    public int ColumnCount => _columnBoxes.Count;
+
+    /// <summary>The height of each button now, in pixels (the scale that fits the window, plan 1797).</summary>
+    public float ButtonHeight => _order.Count == 0 ? 0f : (float)_order[0].CustomMinimumSize.Y;
+
+    /// <summary>Every button of the rail, in the order they were added (the harness checks each one is on the screen).</summary>
+    public IEnumerable<Button> Buttons => _order;
+
     /// <summary>Builds the rail; <paramref name="onPressed"/> gets the id of a tool when its button is clicked (a disabled one never fires).</summary>
     public ToolRail(Action<string> onPressed, bool contracts = false)
     {
         MouseFilter = MouseFilterEnum.Ignore;
-        var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        _onPressed = onPressed;
         foreach (var tool in Tools)
         {
             var (button, icon) = UiKit.RailButton(ToolIcons.Get(tool.Icon), tool.Label, tool.Tooltip);
@@ -92,7 +118,7 @@ public sealed partial class ToolRail : VBoxContainer
             UiKit.SetButtonLook(button, tool.Enabled ? UiKit.ButtonLook.Idle : UiKit.ButtonLook.Disabled);
             icon.Modulate = tool.Enabled ? UiTheme.IconTint : UiTheme.TextDisabled;
             _buttons[tool.Id] = (button, icon);
-            column.AddChild(button);
+            _order.Add(button);
             if (tool.Id == MessagesId)
                 _messageBadge = UiKit.AttachBadge(button);
         }
@@ -104,10 +130,88 @@ public sealed partial class ToolRail : VBoxContainer
             UiKit.SetButtonLook(button, UiKit.ButtonLook.Idle);
             icon.Modulate = UiTheme.IconTint;
             _buttons[ContractsId] = (button, icon);
-            column.AddChild(button);
+            _order.Add(button);
         }
+        _columns.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
         // Plan 327: the rail is a column of square buttons; the full pill radius made a fat capsule, so it takes the same corner radius as the other panels.
-        AddChild(UiKit.PillPanel(column, UiTheme.CornerRadius));
+        AddChild(UiKit.PillPanel(_columns, UiTheme.CornerRadius));
+        Relayout(1, 1f);
+    }
+
+    /// <summary>Plan 1797: a tool added after the stock set (a mod's button) goes at the end of the rail, under the same press handler.</summary>
+    public void AddExtra(string id, string label, Texture2D? icon, string tooltip)
+    {
+        var (button, glyph) = UiKit.RailButton(icon, label, tooltip);
+        button.Name = id;
+        button.Pressed += () => _onPressed(id);
+        UiKit.SetButtonLook(button, UiKit.ButtonLook.Idle);
+        glyph.Modulate = UiTheme.IconTint;
+        _buttons[id] = (button, glyph);
+        _order.Add(button);
+        Relayout(_builtColumns, _builtScale);
+    }
+
+    /// <summary>
+    /// Plan 1797: fits the buttons into <paramref name="availableHeight"/> pixels (from the top of the rail to the lowest point it may reach). The buttons keep their
+    /// width and shrink in height to <see cref="MinButtonScale"/> of their full height; when they still do not fit, they wrap into more columns, top to bottom in each.
+    /// The flight's layout calls it whenever the window changes; a call that changes nothing does nothing.
+    /// </summary>
+    public void FitTo(float availableHeight)
+    {
+        var count = _order.Count;
+        if (count == 0)
+            return;
+        var gap = UiTheme.PxI(UiTheme.Gap * 0.5f);
+        // The pill's own vertical margins (PillPanel) are a Gap at each end.
+        var content = availableHeight - 2f * UiTheme.Px(UiTheme.Gap);
+        var full = UiTheme.Px(FullButtonHeight);
+        var fitScale = (((content + gap) / count) - gap) / full;
+        if (fitScale >= MinButtonScale)
+        {
+            Relayout(1, Mathf.Min(1f, fitScale));
+            return;
+        }
+        var minHeight = UiTheme.Px(FullButtonHeight * MinButtonScale);
+        var rows = Mathf.Max(1, Mathf.FloorToInt((content + gap) / (minHeight + gap)));
+        Relayout(Mathf.CeilToInt(count / (float)rows), MinButtonScale);
+    }
+
+    /// <summary>Puts the buttons into <paramref name="columns"/> columns at <paramref name="scale"/> of their full height, column-major (the first column holds the first buttons).</summary>
+    private void Relayout(int columns, float scale)
+    {
+        columns = Mathf.Max(1, columns);
+        var count = _order.Count;
+        if (columns == _builtColumns && count == _builtCount && Mathf.Abs(scale - _builtScale) < 0.001f)
+            return;
+        var buttonSize = new Vector2(UiTheme.Px(UiTheme.RailButtonWidth), UiTheme.Px(FullButtonHeight * scale));
+        foreach (var button in _order)
+            button.CustomMinimumSize = buttonSize;
+        if (columns != _builtColumns || count != _builtCount)
+        {
+            foreach (var button in _order)
+                button.GetParent()?.RemoveChild(button);
+            foreach (var box in _columnBoxes)
+            {
+                _columns.RemoveChild(box);
+                box.QueueFree();
+            }
+            _columnBoxes.Clear();
+            var rows = Mathf.CeilToInt(count / (float)columns);
+            for (var c = 0; c < columns; c++)
+            {
+                var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+                box.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+                _columns.AddChild(box);
+                _columnBoxes.Add(box);
+                for (var r = c * rows; r < Math.Min(count, (c + 1) * rows); r++)
+                    box.AddChild(_order[r]);
+            }
+            _builtColumns = columns;
+            _builtCount = count;
+        }
+        _builtScale = scale;
+        // A Control keeps its last size when its minimum shrinks, so the rail is reset to its new minimum (the layout places it by its size).
+        ResetSize();
     }
 
     /// <summary>The ids of the tools, top to bottom.</summary>

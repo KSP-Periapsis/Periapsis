@@ -158,6 +158,7 @@ public partial class Boot : Node3D
     private PartWindowCheck? _partWindowCheck;
     private MessagesCheck? _messagesCheck;
     private HudLayoutCheck? _hudLayoutCheck;
+    private RailFitCheck? _railFitCheck;
     private AscentCheck? _ascentCheck;
     private EffectsCheck? _effectsCheck;
     private MirrorParityCheck? _mirrorCheck;
@@ -579,7 +580,7 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.DeployScenario && harnessScenario != Harness.ChuteScenario && harnessScenario != Harness.LinkedScenario
             && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario && harnessScenario != Harness.NavballScenario
             && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
-            && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.HudLayoutScenario && harnessScenario != Harness.AscentScenario
+            && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.HudLayoutScenario && harnessScenario != Harness.RailFitScenario && harnessScenario != Harness.AscentScenario
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario && !ShadeRayCheck.IsScenario(harnessScenario)
             && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !AeroStressCheck.IsScenario(harnessScenario) && !WreckCheck.IsScenario(harnessScenario) && !CrashCheck.IsScenario(harnessScenario) &&!RoverTerrainCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !ScienceCheck.IsScenario(harnessScenario) && !KalCheck.IsScenario(harnessScenario) &&!VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !FuelFlowCheck.IsScenario(harnessScenario) && !CheatsCheck.IsScenario(harnessScenario) && !TransferCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !MapPlumeCheck.IsScenario(harnessScenario) && Periapsis.Sim.Presentation.Mods.ModHeads.FindScenario(harnessScenario) is null &&!Iva.IvaCheck.IsScenario(harnessScenario) && !SoundCheck.IsScenario(harnessScenario) && !PrecisionCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
         {
@@ -1221,6 +1222,8 @@ public partial class Boot : Node3D
             _messagesCheck = new MessagesCheck(_hud, _input, () => _harness!.FinishNow(), SaveShot, outDir);
         if (harnessScenario == Harness.HudLayoutScenario)
             _hudLayoutCheck = new HudLayoutCheck(_hud, () => _harness!.FinishNow(), SaveShot, outDir);
+        if (harnessScenario == Harness.RailFitScenario)
+            _railFitCheck = new RailFitCheck(_hud, _map, int.TryParse(ReadArg(args, "-rail-extra"), out var railExtra) ? railExtra : 0, () => _harness!.FinishNow(), SaveShot, outDir);
         if (harnessScenario == Harness.AscentScenario)
             _ascentCheck = new AscentCheck(_session, _hud, _input, () => _harness!.FinishNow(), SaveShot, outDir, Log);
         if (harnessScenario == Harness.MapScenario)
@@ -2315,6 +2318,7 @@ public partial class Boot : Node3D
             _resourcesCheck?.DriveBeforeStep(_harness.SimSeconds);
             _messagesCheck?.DriveBeforeStep(_harness.SimSeconds);
             _hudLayoutCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _railFitCheck?.DriveBeforeStep(_harness.SimSeconds);
             _partWindowCheck?.DriveBeforeStep(_harness.SimSeconds);
             _shadeRayCheck?.DriveBeforeStep(_harness.SimSeconds);
             _ascentCheck?.DriveBeforeStep(_harness.SimSeconds);
@@ -2376,6 +2380,7 @@ public partial class Boot : Node3D
             _shadeRayCheck?.Sample(_harness.SimSeconds);
             _messagesCheck?.Sample(_harness.SimSeconds);
             _hudLayoutCheck?.Sample(_harness.SimSeconds);
+            _railFitCheck?.Sample(_harness.SimSeconds);
             _ascentCheck?.Sample(_harness.SimSeconds);
             _navCheck?.Sample(_harness.SimSeconds, Harness.FixedStepSeconds);
             _stagingCheck?.Sample(_harness.SimSeconds);
@@ -2712,10 +2717,10 @@ public partial class Boot : Node3D
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
             _terrainCheck?.Report(), _siteCheck?.Report() ?? _surfaceObjectsCheck?.Report() ?? _bodyLookCheck?.Report() ?? _terrainLodCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _aeroStressCheck?.Report() ?? _wreckCheck?.Report() ?? _crashCheck?.Report() ?? _roverTerrainCheck?.Report() ?? _evaCheck?.Report() ?? _vesselsCheck?.Report() ?? _surfaceCheck?.Report() ?? _ivaCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _precisionCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
-                ?? _soundCheck?.Report() ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _hudLayoutCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report() ?? _fuelFlowCheck?.Report() ?? _cheatsCheck?.Report() ?? _transferCheck?.Report() ?? _glowCheck?.Report() ?? _mapPlumeCheck?.Report() ?? _modHeadCheck?.Report() ?? _scienceCheck?.Report() ?? _kalCheck?.Report());
+                ?? _soundCheck?.Report() ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _hudLayoutCheck?.Report() ?? _railFitCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report() ?? _fuelFlowCheck?.Report() ?? _cheatsCheck?.Report() ?? _transferCheck?.Report() ?? _glowCheck?.Report() ?? _mapPlumeCheck?.Report() ?? _modHeadCheck?.Report() ?? _scienceCheck?.Report() ?? _kalCheck?.Report());
         if (_terrainCheck is { Failed: true } || _bodyLookCheck is { Failed: true } || _terrainLodCheck is { Failed: true } || _surfaceObjectsCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _aeroStressCheck is { Failed: true } || _wreckCheck is { Failed: true } || _crashCheck is { Failed: true } || _roverTerrainCheck is { Failed: true } || _evaCheck is { Failed: true } || _vesselsCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _ivaCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _precisionCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _fuelFlowCheck is { Failed: true } || _cheatsCheck is { Failed: true } || _mapPlumeCheck is { Failed: true } || _transferCheck is { Failed: true } || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
-            || _soundCheck is { Failed: true } || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _hudLayoutCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true } || _scienceCheck is { Failed: true } || _kalCheck is { Failed: true })
+            || _soundCheck is { Failed: true } || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _hudLayoutCheck is { Failed: true } || _railFitCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true } || _scienceCheck is { Failed: true } || _kalCheck is { Failed: true })
             _harnessFailed = true;
     }
 

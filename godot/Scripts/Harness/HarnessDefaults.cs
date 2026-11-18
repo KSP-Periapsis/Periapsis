@@ -39,6 +39,7 @@ public static class HarnessDefaults
         ["transfer"] = new(SlimShuttle, null), // plan 758
         ["partwindow"] = new(KerbalX, null),
         ["hud-layout"] = new(KerbalX, null),
+        ["rail-fit"] = new(KerbalX, null), // plan 1797
         ["ascent"] = new(KerbalX, null),
         ["plumes"] = new(KerbalX, null),
         ["smoke"] = new(KerbalX, null),

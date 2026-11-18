@@ -595,6 +595,9 @@ public partial class Hud : CanvasLayer
                 box.Scale = new Vector2(navScale, navScale);
         // Right-hand column: the tool rail at the top right, the warp bar at the bottom right, the stage stack on the bottom left of the rail
         // and above the bar (it grows upward), the resources panel left of the stack, below the altitude readout (so it covers no card).
+        // Plan 1797: the rail fits between its top margin and the warp bar's top (the bar is under it at the right); a short window scales its buttons down,
+        // then wraps them into a second column, so no button goes under the screen edge or the bar.
+        Rail.FitTo((float)(size.Y - margin - WarpBar.Size.Y - gap - margin));
         Rail.Position = new Vector2(size.X - margin - Rail.Size.X, margin);
         WarpBar.Position = new Vector2(size.X - margin - WarpBar.Size.X, size.Y - margin - WarpBar.Size.Y);
         // Plan 321: the stack keeps right of the clear centre; on a screen too small for the full width its cards narrow (to a floor) instead.
