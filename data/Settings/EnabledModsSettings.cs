@@ -18,6 +18,12 @@ public static class EnabledModsSettings
     public static ModSet? Read(GameSettingsFile file) =>
         file.HeadSection(GodotGraphicsSettings.HeadName)?.Get(Key) is { } text ? ModSet.ParseArgument(text) : null;
 
+    /// <summary>
+    /// Plan 1802: the set a normal start loads (<c>ModSelection.Loaded</c>): the saved set, or none when the file has none. An installed mod the saved set does not
+    /// list is not in it, so it starts disabled.
+    /// </summary>
+    public static ModSet StartSet(GameSettingsFile file) => Read(file) ?? ModSet.NoneOf;
+
     /// <summary>A copy of <paramref name="file"/> with <paramref name="enabled"/> saved (an empty set is saved too; it is not the same as no set).</summary>
     public static GameSettingsFile Write(GameSettingsFile file, ModSet enabled)
     {

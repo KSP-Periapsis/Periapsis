@@ -59,6 +59,30 @@ public sealed class EnabledModsSettingsTests
     }
 
     [Fact]
+    public void A_normal_start_enables_the_saved_mods_and_leaves_a_newly_installed_one_off()
+    {
+        // Plan 1802: saved ModA and ModB; ModNew was installed after the save. Read back from the file, the start set lists ModA and ModB only.
+        var path = TempSettings();
+        GameSettingsStore.Save(EnabledModsSettings.Write(GameSettingsFile.Default, new ModSet(new[] { "ModA", "ModB" })), path);
+        var installed = new[] { "ModA", "ModB", "ModNew" };
+
+        var start = EnabledModsSettings.StartSet(GameSettingsStore.Load(path));
+
+        Assert.Equal(new[] { "ModA", "ModB" }, installed.Where(start.Includes).ToArray());
+    }
+
+    [Fact]
+    public void A_start_with_no_saved_set_enables_no_installed_mod()
+    {
+        // Plan 1802: the first run (no key in the file) starts with every installed mod off.
+        var installed = new[] { "ModA", "ModB" };
+
+        var start = EnabledModsSettings.StartSet(GameSettingsFile.Default);
+
+        Assert.Empty(installed.Where(start.Includes));
+    }
+
+    [Fact]
     public void A_mod_missing_from_the_saved_set_is_disabled_and_stock_folders_never_enter_it()
     {
         // A mod installed since the save is not in the set, so it is not read: it starts disabled.

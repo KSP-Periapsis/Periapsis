@@ -465,6 +465,19 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
                 var saved = GameSettingsStore.Load(_flow.Settings.Path).HeadSection(GodotGraphicsSettings.HeadName)?.Get(EnabledModsSettings.Key);
                 _report["savedEnabledMods"] = saved;
                 Check(saved == "ModAlpha,ModBeta", "the settings file keeps the enabled set ModAlpha,ModBeta: " + saved);
+                Press(_menu.MainModsButton); // Plan 1802: reopen the page in the same run
+            });
+            _steps.Add(() =>
+            {
+                Check(_menu!.ModsPageVisible, "the Mods button reopens the mods page");
+                var reopened = _menu.ModPanel.Selected;
+                _report["reopenedSelection"] = reopened.ToString();
+                Check(reopened.Folders.SequenceEqual(new[] { "ModAlpha", "ModBeta" }), "reopening the page shows the set left ticked (ModAlpha, ModBeta), not " + reopened);
+                Press(back());
+            });
+            _steps.Add(() =>
+            {
+                Check(_menu!.MainModsButton.Text.Contains("2/3"), "after reopening, the Mods button still reads 2/3, not " + _menu.MainModsButton.Text);
                 Finish();
             });
             return;

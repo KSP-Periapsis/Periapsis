@@ -48,7 +48,7 @@ public partial class BootFlow
         {
             var harness = ReadArg("-harness");
             var path = SettingsService.PathFor(ReadArg("-game-settings"), harness is null ? null : ReadArg("-out") ?? OS.GetUserDataDir());
-            ModSelection.Loaded = EnabledModsSettings.Read(GameSettingsStore.Load(path)) ?? ModSet.NoneOf;
+            ModSelection.Loaded = EnabledModsSettings.StartSet(GameSettingsStore.Load(path));
         }
         _openedByRestart = RestartOpenedSlug = ReadArg(ModRelaunch.OpenGameArgument);
     }

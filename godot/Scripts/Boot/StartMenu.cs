@@ -80,6 +80,12 @@ public sealed partial class StartMenu : Control
     /// <summary>Plan 1449: the mods installed (with part counts) and the set this process loaded; null shows no mods page content.</summary>
     public ModMenuInfo? ModInfo { get; init; }
 
+    /// <summary>
+    /// Plan 1802: the set the player left enabled on the main menu's mods page (the saved set, what the next start loads). The page and the Mods button show it, not the set this
+    /// process loaded, so a reopened page (or the menu after a flight) keeps the ticks. Null: the loaded set is shown.
+    /// </summary>
+    public ModSet? SavedEnabledMods { get; init; }
+
     /// <summary>Plan 1449: the mods the new game is made with: the loaded set until the player changes it on the mods page.</summary>
     public ModSet NewGameMods => _newGameMods ?? ModInfo?.Loaded ?? new ModSet(Array.Empty<string>());
 
@@ -109,7 +115,7 @@ public sealed partial class StartMenu : Control
             _mainModsButton.Text = Txt.Get("#PERI_menu_mods");
             return;
         }
-        var enabled = _mainEnabled ?? ModInfo?.Loaded ?? NoneOfMods;
+        var enabled = _mainEnabled ?? SavedEnabledMods ?? ModInfo?.Loaded ?? NoneOfMods;
         var count = installed.Count(i => enabled.Includes(i.Folder));
         _mainModsButton.Text = Txt.Get("#PERI_menu_mods_short", count.ToString(), installed.Count.ToString());
     }
@@ -136,7 +142,8 @@ public sealed partial class StartMenu : Control
     {
         _modsFromNewGame = fromNewGame;
         var loaded = ModInfo?.Loaded ?? new ModSet(Array.Empty<string>());
-        _modPanel.Show(ModInfo?.Installed ?? Array.Empty<ModFolderInfo>(), fromNewGame ? NewGameMods : loaded);
+        // Plan 1802: the main page shows the enabled set (the ticks it last saved), not this process's loaded set.
+        _modPanel.Show(ModInfo?.Installed ?? Array.Empty<ModFolderInfo>(), fromNewGame ? NewGameMods : _mainEnabled ?? SavedEnabledMods ?? loaded);
         _modsBack.Text = fromNewGame ? Txt.Get("#PERI_menu_done") : Txt.Get("#PERI_menu_back");
         UpdateModsNote();
         ShowPage(_modsPage);

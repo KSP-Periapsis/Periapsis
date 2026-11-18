@@ -5,6 +5,7 @@ using Txt = Periapsis.Data.Localization.OwnText;
 using System.IO;
 using Godot;
 using Periapsis.Data.Content;
+using Periapsis.Data.Settings;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Diagnostics;
@@ -631,7 +632,8 @@ public partial class BootFlow : Node
         var scene = sceneEnv == "on" || (sceneEnv != "off" && ReadArg("-harness") is null && !string.IsNullOrEmpty(_installRoot) && Periapsis.Data.Content.InstallLayout.ResolveDataDirectory(_installRoot) is not null);
         if (scene)
             AddBackdrop();
-        var menu = new StartMenu(folder, CareerTextsForInstall()) { TransparentBackdrop = scene, ModInfo = ModInfo() };
+        // Plan 1802: the mods page shows the enabled set as saved now (what the next start loads), read from the settings this menu was made with.
+        var menu = new StartMenu(folder, CareerTextsForInstall()) { TransparentBackdrop = scene, ModInfo = ModInfo(), SavedEnabledMods = EnabledModsSettings.Read(_settings.Current) ?? ModSet.NoneOf };
         menu.RestartWithModsRequested += mods => RestartWith(mods, null, null);
         menu.EnabledModsChanged += SaveEnabledMods; // plan 1746
         menu.NewGameRequested += (name, overwrite) =>
