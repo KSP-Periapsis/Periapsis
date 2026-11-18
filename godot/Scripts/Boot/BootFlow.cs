@@ -89,6 +89,18 @@ public partial class BootFlow : Node
             GetTree().Quit(2);
             return;
         }
+        // Plan 1793: a harness run keeps its log in its own folder; the engine's --log-file must name it (before the separator), or the log goes to the shared user log folder.
+        // OS.GetCmdlineArgs() is empty of the engine's own options here (the process argv has them), so the engine's part is read from the process.
+        var engineArgs = System.Environment.GetCommandLineArgs();
+        if (BootRouting.HarnessWithoutLogFile(engineArgs, _args))
+        {
+            BackgroundWindow.Apply(new[] { "-harness" });
+            GD.PushError("-harness needs Godot's --log-file before the '--' separator, e.g. --log-file <out>/godot.log, so its log stays in the run's folder. Nothing was started.");
+            GetTree().Quit(2);
+            return;
+        }
+        if (BootRouting.EngineLogFile(engineArgs) is { } harnessLog && ReadArg("-harness") is not null)
+            GD.Print("[Periapsis.Godot] harness log file: " + harnessLog);
         // Plan 718: a copy of this build started by the updater only swaps the builds and quits: no window, no menu.
         if (Updates.UpdateApplyMode.TryRun(_args, out var applyExit))
         {

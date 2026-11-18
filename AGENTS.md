@@ -307,6 +307,7 @@ framerate when it did not need to.
     it; edit files with an editor tool), no long `cd … &&` chains. These trigger permission prompts that stop the work.
   - Harness runs cap the frame rate: add `--max-fps 30` to every launch unless the check measures frame time (owner,
     2026-10-31: the laptop runs several agents). A harness window that shows on the desktop is a bug: stop it and report it.
+  - Harness logs go to the run folder: launch with `--log-file <out>/godot.log` before `--` (plan 1793; a harness run without it is refused), and read the log there, not in the shared `app_userdata\Periapsis\logs`.
   - Harness runs are silent: launch Godot with `--audio-driver Dummy` (the owner may be in a meeting). The `sound` scenario reads
     player state, not the audio device, so it works the same.
   - Every Godot launch is in the background (`-harness`, or `-background` outside a harness run), including an exported build

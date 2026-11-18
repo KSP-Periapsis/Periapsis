@@ -48,6 +48,27 @@ public static class BootRouting
 
     private static bool IsHarnessFlag(string a) => string.Equals(a, "-harness", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Plan 1793: the file Godot's <c>--log-file</c> engine argument names (it sits before the separator), or null when the engine was not given one.
+    /// The engine opens its log before any script runs, so only this argument keeps a harness run's log out of the shared user log folder.
+    /// </summary>
+    public static string? EngineLogFile(string[] engineArgs)
+    {
+        for (var i = 0; i < engineArgs.Length; i++)
+        {
+            if (string.Equals(engineArgs[i], "--log-file", StringComparison.OrdinalIgnoreCase))
+                return i + 1 < engineArgs.Length && engineArgs[i + 1].Length > 0 ? engineArgs[i + 1] : null;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Plan 1793: true when a harness request among the user arguments comes with no <c>--log-file</c> engine argument, so its log would go to the shared folder.
+    /// The launch is refused (exit 2) with the command to use.
+    /// </summary>
+    public static bool HarnessWithoutLogFile(string[] engineArgs, string[] userArgs) =>
+        Array.Exists(userArgs, a => IsHarnessFlag(a)) && EngineLogFile(engineArgs) is null;
+
     /// <param name="installPath">The remembered or passed install folder; null or empty when none.</param>
     /// <param name="entry">What was asked for at start-up.</param>
     public static BootDestination Decide(string? installPath, BootEntry entry)
