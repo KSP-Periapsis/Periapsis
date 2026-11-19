@@ -465,6 +465,13 @@ public sealed class FacilityContactProbe
         var hits = new ContactSurfaceHit?[points.Count];
         for (var i = 0; i < points.Count; i++)
         {
+            // Plan 1809: an upright wheel's tyre body carries no load, so a surface under it is no surface for the craft (it would be a roof that the
+            // whole craft then rests on, tipping the stock plane 8 degrees on its gear).
+            if (!session.TyreBodyHullPointMayTouch(i, up, attitude))
+            {
+                hits[i] = null;
+                continue;
+            }
             var point = com + attitude.Rotate(points[i]);
             var from = point + up * ContactRayLiftMetres;
             if (!_world.TryRaycast(from, -up, length, out var hit, SupportMinNormalDotUp))

@@ -8713,6 +8713,29 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     }
 
     /// <summary>
+    /// Plan 1809: whether hull point <paramref name="index"/> can carry load this step, for the surface report that the facility probe makes
+    /// (<see cref="HullPointsVesselFrame"/>). A tyre body is read by the contact step only while its wheel is tilted (or broken, or has no contact
+    /// element): an upright wheel's tyre has weight 0 (<c>GroundContactDynamics.TyreBodyWeights</c>), so a surface under it is not reported. Any
+    /// other point is always true. <paramref name="bodyFixedUp"/> is the craft's up in the body-fixed frame; <paramref name="vesselToBodyFixed"/> its attitude.
+    /// </summary>
+    public bool TyreBodyHullPointMayTouch(int index, Vec3 bodyFixedUp, Quat vesselToBodyFixed)
+    {
+        if (_hullPointWheelIds is not { } ids || index < 0 || index >= ids.Length || ids[index] is not { } id)
+            return true;
+        if (_hullBrokenWheelIds is { } broken && broken.Contains(id))
+            return true;
+        if (_contactElements is not { } elements)
+            return true;
+        for (var e = 0; e < elements.Length; e++)
+            if (elements[e].PartId == id)
+            {
+                var axisGround = vesselToBodyFixed.Rotate(elements[e].AxisVesselFrame);
+                return Vec3.Dot(axisGround, -bodyFixedUp) < GroundContactDynamics.TyreBodyTiltCos;
+            }
+        return true;
+    }
+
+    /// <summary>
     /// Plan 1742 (harness and tests): the tyre-body points of the active vessel, vessel frame relative to the CoM, with the wheel each belongs to.
     /// </summary>
     public IReadOnlyList<(string WheelId, Vec3 Point)> TyreBodyPointsVesselFrame

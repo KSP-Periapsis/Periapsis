@@ -509,7 +509,7 @@ public static class GroundContactDynamics
                     if (candidatePlane is not { } cp || !cp.TryCast(origin, axis, reach, out var candidateHit))
                         continue;
                     var depth = reach - candidateHit.Distance;
-                    if (!found || depth > deepest + ShoulderTieMetres)
+                    if (!found || depth > deepest + (which == 0 ? ShoulderTieMetres : ShoulderSwitchMetres))
                     {
                         found = true;
                         deepest = depth;
@@ -622,7 +622,13 @@ public static class GroundContactDynamics
     {
         var weight = new double[hullCount];
         var gravityMagnitude = gravityGroundFrame.Magnitude;
-        var down = gravityMagnitude > 0 ? gravityGroundFrame * (1.0 / gravityMagnitude) : Vec3.Zero;
+        // Plan 1809 (roll test): the lean is measured against the local vertical, towards the body's centre (state.Position is body-fixed,
+        // about the body's centre). gravityGroundFrame is every non-contact acceleration, lift and thrust included, so a plane taking off
+        // read its level wheels as leaning (tilt 1.0), and the tyre bodies took the whole load as the springs unloaded: a drag and a
+        // yaw step of 4.3 degrees of surface on the roll.
+        var radial = state.Position.Magnitude;
+        var down = radial > 0 ? state.Position * (-1.0 / radial)
+            : gravityMagnitude > 0 ? gravityGroundFrame * (1.0 / gravityMagnitude) : Vec3.Zero;
         for (var j = 0; j < hullCount; j++)
         {
             weight[j] = 1.0;
@@ -645,6 +651,9 @@ public static class GroundContactDynamics
 
     /// <summary>Plan 1737: a shoulder takes the contact from the centre only when it is deeper by more than this (a tie on flat ground keeps the centre).</summary>
     public const double ShoulderTieMetres = 1e-9;
+
+    /// <summary>Plan 1809: a shoulder must be deeper than the contact found so far by this much to take it (metres).</summary>
+    public const double ShoulderSwitchMetres = 0.001;
 
     /// <summary>Plan 1737: whether an element's tyre has a width (its faces along the axle differ), so it has shoulder casts.</summary>
     private static bool HasTyreWidth(in ContactElement e) => e.TyreLateralMaxMetres > e.TyreLateralMinMetres;
