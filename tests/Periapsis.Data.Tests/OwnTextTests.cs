@@ -139,7 +139,8 @@ public class OwnTextTests
         if (root is null)
             return;
         var wanted = new HashSet<string>();
-        foreach (var dir in new[] { "godot/Scripts", "sim", "data" })
+        // Plan 1808: the mods (mods/) ask for keys too, so their folder is read with the core's; plan 1808 pass A moved the UI kit to godot-modapi/, which asks too.
+        foreach (var dir in new[] { "godot/Scripts", "godot-modapi", "sim", "data", "mods" })
         {
             var path = Path.Combine(root, dir);
             if (!Directory.Exists(path))
@@ -185,7 +186,8 @@ public class OwnTextTests
         if (root is null)
             return;
         var bare = new HashSet<string>();
-        foreach (var dir in new[] { "godot/Scripts", "sim", "data" })
+        // Plan 1808: the mods (mods/) ask for keys too, so their folder is read with the core's.
+        foreach (var dir in new[] { "godot/Scripts", "sim", "data", "mods" })
         {
             var path = Path.Combine(root, dir);
             if (!Directory.Exists(path))

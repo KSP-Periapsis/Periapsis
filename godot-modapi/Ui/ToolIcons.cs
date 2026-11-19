@@ -14,7 +14,7 @@ public static class ToolIcons
     /// <summary>The names of the icons.</summary>
     public const string Menu = "menu", StepBack = "step-back", StepForward = "step-forward", Drop = "drop", Bolt = "bolt",
         Sun = "sun", Resources = "resources", Manoeuvre = "manoeuvre", Transfer = "transfer", Crew = "crew", Vessels = "vessels", Overlays = "overlays",
-        Fan = "fan", Message = "message", Info = "info", Contract = "contract", Science = "science", Alarm = "alarm", ScanMap = "scan", ScanSmallMap = "scan-small", ScanInstruments = "scan-instruments",
+        Fan = "fan", Message = "message", Info = "info", Contract = "contract", Science = "science", ScanMap = "scan", ScanSmallMap = "scan-small", ScanInstruments = "scan-instruments",
         // Plan 573: the vessel editor's toolbar.
         CentreOfMass = "com", CentreOfThrust = "cot", CentreOfLift = "col", Trash = "trash",
         // Plan 1426: the vessel type filter row.
@@ -39,8 +39,6 @@ public static class ToolIcons
         [Message] = Head + "<rect x='8' y='14' width='48' height='36' rx='5'/><path d='M8 20l24 18 24-18'/></svg>",
         [Info] = Head + "<circle cx='32' cy='32' r='24'/><path d='M32 28v16'/><circle cx='32' cy='19' r='2.5' fill='white'/></svg>",
         [Contract] = Head + "<path d='M16 8h24l10 10v38H16z'/><path d='M40 8v10h10M24 32h18M24 42h18'/></svg>",
-        // Plan 1391: the alarm clock (a clock with two bells).
-        [Alarm] = Head + "<circle cx='32' cy='35' r='20'/><path d='M32 22v14l9 6M8 18 18 8M56 18 46 8'/></svg>",
         // Plan 1404: the scan map (a framed world map with a grid).
         [ScanMap] = Head + "<rect x='6' y='12' width='52' height='40' rx='4'/><path d='M6 32h52M32 12v40M19 12v40M45 12v40'/></svg>",
         // Plan 1443: the small scan map (a small framed map with one grid line each way).
@@ -69,12 +67,33 @@ public static class ToolIcons
             return cached;
         ImageTexture? texture = null;
         if (Svg.TryGetValue(name, out var svg))
-        {
-            var image = new Image();
-            if (image.LoadSvgFromString(svg, UiTheme.IconRasterScale) == Error.Ok)
-                texture = ImageTexture.CreateFromImage(image);
-        }
+            texture = FromSvg(name, svg);
         Cache[name] = texture;
         return texture;
     }
+
+    /// <summary>
+    /// Plan 1808 pass A: builds an icon from a whole SVG document (a mod's icon, not one of the stock names). <paramref name="key"/> names the cache entry, so a mod's icon
+    /// is drawn once however many rails and windows show it. Returns null when the engine cannot draw the document.
+    /// </summary>
+    public static ImageTexture? FromSvg(string key, string svg)
+    {
+        // Step 1: a drawn icon is kept under its key; the cache is shared with the stock names, so a mod must pick a key no stock name uses (the mod's id prefix does).
+        if (Cache.TryGetValue(key, out var cached))
+            return cached;
+        // Step 2: the engine rasterises the SVG at the UI's icon scale (UiTheme.IconRasterScale), so an icon stays sharp at the interface scale.
+        var image = new Image();
+        ImageTexture? texture = null;
+        if (image.LoadSvgFromString(svg, UiTheme.IconRasterScale) == Error.Ok)
+            texture = ImageTexture.CreateFromImage(image);
+        // Step 3: a failed draw is cached as null too, so a bad icon is not re-parsed every time a rail is built.
+        Cache[key] = texture;
+        return texture;
+    }
+
+    /// <summary>
+    /// Plan 1808 pass A: wraps the body of a 64-unit icon (its paths and shapes) in the stock icon document (white strokes on transparent, like the stock icons), so a mod
+    /// writes only what it draws. The body is the same markup the stock icons use.
+    /// </summary>
+    public static string Document(string body) => Head + body + "</svg>";
 }

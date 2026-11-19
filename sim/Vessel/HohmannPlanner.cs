@@ -398,7 +398,7 @@ public static class HohmannPlanner
         if (targetBody.Value.ParentId != chaser.DominantBodyId
             && FindBody(bodies, chaser.DominantBodyId) is var homeBody0 && homeBody0.ParentId is int starId0
             && CheapestTransfer.TryPlan(chaser, bodies, homeBody0, FindBody(bodies, starId0), targetBody.Value,
-                Alarms.TransferWindows.Next(bodies, homeBody0.Id, targetBodyId, chaser.UniversalTime, out _) is { } window ? window.DepartureUt : chaser.UniversalTime + wait,
+                Periapsis.Sim.Transfer.TransferWindows.Next(bodies, homeBody0.Id, targetBodyId, chaser.UniversalTime, out _) is { } window ? window.DepartureUt : chaser.UniversalTime + wait,
                 System.Math.Abs(transfer.DeltaV1Prograde), transfer.TransferTime, asap, out var cheapest)
             && cheapest.MissMetres < InterplanetaryAim.GoodShareOfSphere * targetBody.Value.SphereOfInfluenceRadius)
         {

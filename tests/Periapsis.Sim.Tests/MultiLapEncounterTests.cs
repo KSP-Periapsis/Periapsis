@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
-using Periapsis.Sim.Alarms;
+using Periapsis.Sim.Transfer;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
@@ -75,7 +75,7 @@ public class MultiLapEncounterTests
         // It arrives about when the plan says.
         Assert.True(System.Math.Abs(patch!.EntryUt - plan.Value.Node2.UniversalTime) < 0.2 * period);
         // The alarm of the crossing is at that time too, not at the end of the drawn turn.
-        Assert.Equal(patch.EntryUt, AlarmEvents.SoiCrossings(path, bodies, StarId)[0].Ut, 3);
+        Assert.Equal(patch.EntryUt, OrbitEvents.SoiCrossings(path, bodies, StarId)[0].Ut, 3);
         if (turns <= 1.0)
         {
             // Met within the first turn: the segment ends at the crossing, as before.

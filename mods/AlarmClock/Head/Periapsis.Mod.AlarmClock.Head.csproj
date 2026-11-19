@@ -1,0 +1,25 @@
+<Project Sdk="Godot.NET.Sdk/4.7.2">
+  <!-- SPDX-License-Identifier: Apache-2.0 -->
+  <!-- Copyright 2026 Onack and the Periapsis contributors -->
+  <!--
+    Plan 1808 pass A: the alarm clock's head (its window, its rail, hub and station entries, its sound). It references the godot-modapi library (the UI kit and the
+    contribution seams) and the mod's own Sim project. It never references the Godot head (Periapsis.Godot): the head imports mods/Heads.props, so a reference back
+    would close a cycle. The mod head is the example of a Godot-side mod head (see ../README.md).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Periapsis.Mod.AlarmClock.Head</AssemblyName>
+    <RootNamespace>Periapsis.Mod.AlarmClock.Head</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Optimize>true</Optimize>
+    <Description>The alarm clock's head: its window, its rail, hub and station entries, its sound and its requests, as a bundled mod.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\godot-modapi\Periapsis.Godot.ModApi.csproj" />
+    <ProjectReference Include="..\Sim\Periapsis.Mod.AlarmClock.csproj" />
+  </ItemGroup>
+
+</Project>

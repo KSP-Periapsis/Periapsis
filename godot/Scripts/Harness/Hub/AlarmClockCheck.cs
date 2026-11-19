@@ -9,7 +9,8 @@ using Godot;
 using Periapsis.Data.Content;
 using Periapsis.Data.Craft;
 using Periapsis.GodotHead.Ui;
-using Periapsis.Sim.Alarms;
+using Periapsis.Mod.AlarmClock;
+using Periapsis.Mod.AlarmClock.Head;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
 
@@ -57,7 +58,7 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
     private Hud FlightHud => Flight.FlightHud!;
     private DemoFreePlaySession Session => Flight.Session!;
     private Viewport View => Flight.GetViewport();
-    private string AlarmsPath => Path.Combine(_folder.GameDirectoryPath(_slug), GameFolder.AlarmsFileName);
+    private string AlarmsPath => Path.Combine(_folder.GameDirectoryPath(_slug), AlarmClockMod.FileName);
 
     public static AlarmClockCheck? Create(BootFlow flow, string[] args)
     {
@@ -219,7 +220,7 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
 
         Do(() =>
         {
-            Check(Session.Alarms.Count == 0, "a new game has no alarms");
+            Check(Session.Alarms().Count == 0, "a new game has no alarms");
             Check(Flight.Sound is not null, "the head has a sound player");
         });
 
@@ -230,9 +231,9 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
             Check(view.AlarmsButton.IsVisibleInTree(), "the space centre's right-hand rail must show the Alarms button");
             Check(view.AlarmClock is { Visible: false }, "the hub's alarm window starts closed");
             Session.AddManualAlarm("Hub alarm", 120.0);
-            _alarmId = Session.Alarms.Alarms.First().Id;
-            _alarmUt = Session.Alarms.Alarms.First().Ut;
-            _soundsBefore = Flight.Sound?.AlarmSoundsStarted ?? 0;
+            _alarmId = Session.Alarms().Alarms.First().Id;
+            _alarmUt = Session.Alarms().Alarms.First().Ut;
+            _soundsBefore = Flight.AlarmSoundsStarted;
             _firedBeforeHub = Flight.AlarmsFired;
         });
         DoThenWait(() => ClickOn(Flight.Hub!.View.AlarmsButton, "the hub's Alarms button"), 4);
@@ -254,16 +255,16 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
             _report["hubOvershootSeconds"] = Math.Round(overshoot, 3);
             Check(overshoot >= -0.01 && overshoot < 3.0, $"the hub's warp must end on the alarm: {overshoot} s late");
             Check(Flight.HubWarp <= 1.0 + 1e-9 && Flight.HubSkipTargetUt is null, "the hub's warp has stopped");
-            Check(Session.Alarms.Find(_alarmId) is { Triggered: true }, "the hub's alarm fired");
+            Check(Session.Alarms().Find(_alarmId) is { Triggered: true }, "the hub's alarm fired");
             var window = Flight.Hub!.View.AlarmClock!;
             Check(window.Visible && (window.CountdownOf(_alarmId) ?? "").StartsWith("fired"), $"the hub's window shows it fired: {window.CountdownOf(_alarmId)}");
             Check(window.WarpButtonFor(_alarmId) is null, "a fired alarm has no Warp to button");
         });
-        WaitUntil(() => (Flight.Sound?.AlarmSoundsStarted ?? 0) - _soundsBefore >= Session.Alarms.Settings.SoundRepeats, 20, "the hub's alarm sound repeats");
+        WaitUntil(() => (Flight.AlarmSoundsStarted) - _soundsBefore >= Session.Alarms().Settings.SoundRepeats, 20, "the hub's alarm sound repeats");
         DoThenWait(() => ClickOn(Flight.Hub!.View.AlarmClock!.DeleteButtonFor(_alarmId), "the hub's Delete button"), 4);
         Do(() =>
         {
-            Check(Session.Alarms.Count == 0 && Flight.Hub!.View.AlarmClock!.RowCount == 0, "Delete in the hub must remove the alarm and its row");
+            Check(Session.Alarms().Count == 0 && Flight.Hub!.View.AlarmClock!.RowCount == 0, "Delete in the hub must remove the alarm and its row");
             // Plan 1566: a transfer-window alarm from the home body to another planet, set through the form.
             var window = Flight.Hub!.View.AlarmClock!;
             window.SetType(AlarmType.TransferWindow);
@@ -275,7 +276,7 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
         Do(() =>
         {
             var window = Flight.Hub!.View.AlarmClock!;
-            var made = Session.Alarms.Alarms.FirstOrDefault(a => a.Type == AlarmType.TransferWindow);
+            var made = Session.Alarms().Alarms.FirstOrDefault(a => a.Type == AlarmType.TransferWindow);
             Check(made is not null, $"the form must make a transfer-window alarm: {window.StatusText}");
             if (made is not null)
             {
@@ -285,7 +286,7 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
                 Check(made.Ut > Session.UniversalTime && made.VesselId is null, "the transfer window lies ahead and needs no vessel");
                 Check(made.Title.Contains("transfer window"), $"title: {made.Title}");
                 Check(window.WarpButtonFor(made.Id) is { Disabled: false }, "the transfer-window alarm has Warp to");
-                Session.Alarms.Remove(made.Id);
+                Session.Alarms().Remove(made.Id);
             }
             window.SetType(AlarmType.Raw);
             Flight.Hub!.View.ToggleAlarms(false);
@@ -313,8 +314,8 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
         Do(() =>
         {
             var window = Flight.Tracking!.View.AlarmClock!;
-            var alarm = Session.Alarms.Alarms.FirstOrDefault();
-            Check(Session.Alarms.Count == 1 && alarm is not null, "Add must make one alarm");
+            var alarm = Session.Alarms().Alarms.FirstOrDefault();
+            Check(Session.Alarms().Count == 1 && alarm is not null, "Add must make one alarm");
             if (alarm is null)
                 return;
             _alarmId = alarm.Id;
@@ -324,7 +325,7 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
             Check(window.RowCount == 1 && (window.CountdownOf(alarm.Id) ?? "").StartsWith("in "), $"the row must count down: {window.CountdownOf(alarm.Id)}");
             Check(window.HeaderText == "1 alarm, 0 fired", $"header: {window.HeaderText}");
             _maxRate = 1.0;
-            _soundsBefore = Flight.Sound?.AlarmSoundsStarted ?? 0;
+            _soundsBefore = Flight.AlarmSoundsStarted;
         });
         // Step the warp bar up; the session cuts it as the alarm nears and the clock stops on the alarm.
         _steps.Add(() =>
@@ -349,8 +350,8 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
             Check(_maxRate >= 10.0, $"the warp must have climbed with the bar: {_maxRate}");
             Check(overshoot >= -0.01 && overshoot < 3.0, $"the clock must stop on the alarm, not past it: {overshoot} s late");
             Check(Flight.HubWarp <= 1.0 + 1e-9, $"the warp must be 1x after the alarm: {Flight.HubWarp}");
-            Check(Session.Alarms.Find(_alarmId) is { Triggered: true }, "the alarm must be marked fired");
-            Check(Session.Messages.NewestFirst().Any(m => m.Title == DemoFreePlaySession.AlarmMessageTitlePrefix + "Station check"), "a message must be posted for it");
+            Check(Session.Alarms().Find(_alarmId) is { Triggered: true }, "the alarm must be marked fired");
+            Check(Session.Messages.NewestFirst().Any(m => m.Title == AlarmClockSession.AlarmMessageTitlePrefix + "Station check"), "a message must be posted for it");
             Check(Flight.LastAlarmTitle == "Station check", $"the head took it: {Flight.LastAlarmTitle}");
             var window = Flight.Tracking!.View.AlarmClock!;
             Check(window.Visible && (window.CountdownOf(_alarmId) ?? "").StartsWith("fired"), $"the window shows it fired: {window.CountdownOf(_alarmId)}");
@@ -358,17 +359,17 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
             _report["stationCountdownText"] = window.CountdownOf(_alarmId);
         });
         // The sound plays as often as the settings say: Classic from Squad/Alarms/Sounds, 3 times.
-        WaitUntil(() => (Flight.Sound?.AlarmSoundsStarted ?? 0) - _soundsBefore >= Session.Alarms.Settings.SoundRepeats, 20, "the alarm sound repeats");
+        WaitUntil(() => (Flight.AlarmSoundsStarted) - _soundsBefore >= Session.Alarms().Settings.SoundRepeats, 20, "the alarm sound repeats");
         Do(() =>
         {
-            var started = (Flight.Sound?.AlarmSoundsStarted ?? 0) - _soundsBefore;
+            var started = (Flight.AlarmSoundsStarted) - _soundsBefore;
             _report["alarmSoundsStarted"] = started;
-            _report["alarmSoundName"] = Session.Alarms.Settings.SoundName;
-            Check(started == Session.Alarms.Settings.SoundRepeats, $"the sound must start {Session.Alarms.Settings.SoundRepeats} times, started {started}");
-            Check(Flight.Sound?.ShotsWithClip("Squad/Alarms/Sounds/" + Session.Alarms.Settings.SoundName) > 0, "the alarm clip must have decoded and played");
+            _report["alarmSoundName"] = Session.Alarms().Settings.SoundName;
+            Check(started == Session.Alarms().Settings.SoundRepeats, $"the sound must start {Session.Alarms().Settings.SoundRepeats} times, started {started}");
+            Check(Flight.Sound?.ShotsWithClip("Squad/Alarms/Sounds/" + Session.Alarms().Settings.SoundName) > 0, "the alarm clip must have decoded and played");
         });
         DoThenWait(() => ClickOn(Flight.Tracking!.View.AlarmClock!.DismissButtonFor(_alarmId), "Dismiss"), 4);
-        Do(() => Check(Session.Alarms.Find(_alarmId) is { Actioned: true } && Flight.Tracking!.View.AlarmClock!.DismissButtonFor(_alarmId) is null, "Dismiss must acknowledge the alarm"));
+        Do(() => Check(Session.Alarms().Find(_alarmId) is { Actioned: true } && Flight.Tracking!.View.AlarmClock!.DismissButtonFor(_alarmId) is null, "Dismiss must acknowledge the alarm"));
         Do(() =>
         {
             Check(File.Exists(AlarmsPath), "the game's folder must hold alarms.cfg");
@@ -392,11 +393,11 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
         WaitSeconds(4.0);
         Do(() =>
         {
-            Check(FlightHud.Rail is not null && FlightHud.Rail.ButtonFor(ToolRail.AlarmsId) is not null, "the flight's tool rail must have the Alarms button");
+            Check(FlightHud.Rail is not null && FlightHud.Rail.ButtonFor(AlarmClockHead.Key) is not null, "the flight's tool rail must have the Alarms button");
             Check(FlightHud.AlarmClock is { Visible: false }, "the flight's alarm window starts closed");
-            Check(Session.Alarms.Count == 1, $"the clock carries over from the station into the flight: {Session.Alarms.Count} alarm(s)");
+            Check(Session.Alarms().Count == 1, $"the clock carries over from the station into the flight: {Session.Alarms().Count} alarm(s)");
         });
-        DoThenWait(() => ClickOn(FlightHud.Rail!.ButtonFor(ToolRail.AlarmsId), "the rail's Alarms button"), 4);
+        DoThenWait(() => ClickOn(FlightHud.Rail!.ButtonFor(AlarmClockHead.Key), "the rail's Alarms button"), 4);
         Do(() =>
         {
             var window = FlightHud.AlarmClock!;
@@ -421,7 +422,7 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
         {
             var window = FlightHud.AlarmClock!;
             Check(window.StatusText.Contains("manoeuvre node"), $"no node, no manoeuvre alarm: {window.StatusText}");
-            Check(Session.Alarms.Count == 1, "none of the refused alarms was made");
+            Check(Session.Alarms().Count == 1, "none of the refused alarms was made");
             // Plan 1566: the transfer-window alarm is in the flight's form too.
             window.SetType(AlarmType.TransferWindow);
             Check(window.DestinationChoice.ItemCount >= 1, "the flight's form lists destination planets");
@@ -434,19 +435,19 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
         Do(() =>
         {
             var window = FlightHud.AlarmClock!;
-            var made = Session.Alarms.Alarms.FirstOrDefault(a => a.Type == AlarmType.TransferWindow);
+            var made = Session.Alarms().Alarms.FirstOrDefault(a => a.Type == AlarmType.TransferWindow);
             Check(made is not null && made.Ut > Session.UniversalTime, $"the flight's form must make a transfer-window alarm: {window.StatusText}");
             if (made is not null)
-                Session.Alarms.Remove(made.Id);
+                Session.Alarms().Remove(made.Id);
             window.SetType(AlarmType.Raw);
-            Check(Session.Alarms.Count == 1, "back to the one carried-over alarm");
+            Check(Session.Alarms().Count == 1, "back to the one carried-over alarm");
         });
         // A manual alarm for the controlled vessel, with a title and a delay.
         DoThenWait(() => MakeManual(FlightHud.AlarmClock!, "Flight check", "25s", vesselItem: 1), 4);
         Do(() =>
         {
             var window = FlightHud.AlarmClock!;
-            var made = Session.Alarms.Alarms.FirstOrDefault(a => a.Title == "Flight check");
+            var made = Session.Alarms().Alarms.FirstOrDefault(a => a.Title == "Flight check");
             Check(made is not null, "the form must make the flight alarm");
             if (made is null)
                 return;
@@ -456,7 +457,7 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
             Check(made.VesselId == Session.AlarmVesselId(DemoFreePlaySession.PrimaryVesselIndex), $"the alarm is about the controlled vessel: {made.VesselId}");
             var sw = window.SwitchButtonFor(made.Id);
             Check(sw is { Disabled: true }, "the controlled vessel cannot be switched to: the Switch button is disabled");
-            Check(window.RowCount == Session.Alarms.Count, "one row per alarm");
+            Check(window.RowCount == Session.Alarms().Count, "one row per alarm");
         });
         // Edit: the form takes the alarm, Save moves it.
         DoThenWait(() => ClickOn(FlightHud.AlarmClock!.EditButtonFor(_alarmId), "the Edit button"), 3);
@@ -471,7 +472,7 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
         DoThenWait(() => { }, 3);
         Do(() =>
         {
-            var edited = Session.Alarms.Find(_alarmId)!;
+            var edited = Session.Alarms().Find(_alarmId)!;
             Check(edited.Title == "Flight check (edited)", $"the title must change: {edited.Title}");
             Check(Math.Abs(edited.Ut - (Session.UniversalTime + 30.0)) < 2.0, $"the time must move to 30 s ahead: {edited.Ut - Session.UniversalTime}");
             Check(FlightHud.AlarmClock!.EditingId == 0, "Save ends the editing");
@@ -486,9 +487,9 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
             _report["flightViewSize"] = View.GetVisibleRect().Size.ToString();
             MakeManual(w, "Delete me", "10m");
         }, 12);
-        Do(() => Check(Session.Alarms.Alarms.Any(a => a.Title == "Delete me"), $"the third alarm must be made: {FlightHud.AlarmClock!.StatusText}"));
-        DoThenWait(() => ClickOn(FlightHud.AlarmClock!.DeleteButtonFor(Session.Alarms.Alarms.First(a => a.Title == "Delete me").Id), "the Delete button"), 4);
-        Do(() => Check(!Session.Alarms.Alarms.Any(a => a.Title == "Delete me") && FlightHud.AlarmClock!.RowCount == Session.Alarms.Count, "Delete must remove the alarm and its row"));
+        Do(() => Check(Session.Alarms().Alarms.Any(a => a.Title == "Delete me"), $"the third alarm must be made: {FlightHud.AlarmClock!.StatusText}"));
+        DoThenWait(() => ClickOn(FlightHud.AlarmClock!.DeleteButtonFor(Session.Alarms().Alarms.First(a => a.Title == "Delete me").Id), "the Delete button"), 4);
+        Do(() => Check(!Session.Alarms().Alarms.Any(a => a.Title == "Delete me") && FlightHud.AlarmClock!.RowCount == Session.Alarms().Count, "Delete must remove the alarm and its row"));
         DoThenWait(() => MakeManual(FlightHud.AlarmClock!, "Later", "2h"), 4);
         Do(() => Shot("alarm-clock-flight.png"));
         // A rails warp from the rail's bar: the rate is cut as the alarm nears and the warp ends at the alarm.
@@ -524,12 +525,12 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
             Check(Flight.FlightKeys!.Warp <= 1.0 + 1e-9, $"the flight's warp is 1x after the alarm: {Flight.FlightKeys.Warp}");
             Check(FlightHud.AlarmClock!.Visible, "the window must open itself when an alarm fires");
             Check(FlightHud.AlarmClock.DismissButtonFor(_alarmId) is not null, "the fired alarm offers Dismiss");
-            Check(Session.Messages.NewestFirst().Any(m => m.Title == DemoFreePlaySession.AlarmMessageTitlePrefix + "Flight check (edited)"), "the message");
+            Check(Session.Messages.NewestFirst().Any(m => m.Title == AlarmClockSession.AlarmMessageTitlePrefix + "Flight check (edited)"), "the message");
         });
         DoThenWait(() => { }, 20);
         Do(() => Shot("alarm-clock-fired.png"));
         DoThenWait(() => ClickOn(FlightHud.AlarmClock!.DismissButtonFor(_alarmId), "Dismiss in flight"), 4);
-        Do(() => Check(Session.Alarms.Find(_alarmId) is { Actioned: true }, "Dismiss in flight"));
+        Do(() => Check(Session.Alarms().Find(_alarmId) is { Actioned: true }, "Dismiss in flight"));
 
         // ---- plan 1654: an alarm on the flown craft, warped to at the space centre, then Switch: the flight of that craft --------------
         Do(() =>
@@ -571,9 +572,9 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
             var text = File.ReadAllText(AlarmsPath);
             _report["alarmsCfg"] = text;
             var onDisk = AlarmClock.Parse(text);
-            Check(onDisk.Count == Session.Alarms.Count, "the file must hold what the clock holds");
+            Check(onDisk.Count == Session.Alarms().Count, "the file must hold what the clock holds");
             Check(text.Contains("warpChangeTimeSafteyMultiplier") && text.Contains("soundName = Classic") && text.Contains("vesselId = "), "the scenario's keys: warp multiplier, sound, vesselId");
-            _countBeforeReload = Session.Alarms.Count;
+            _countBeforeReload = Session.Alarms().Count;
         });
         Do(() => _oldFlight = Flight);
         Do(() => _flow.StartFlight(new BootRequest(_flow.InstallRoot, _flow.SavesRoot, _slug, GameFolder.PersistentName, null)));
@@ -581,10 +582,10 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
         WaitUntil(() => _flow.Flight is { } f && !ReferenceEquals(f, _oldFlight) && f.Session is not null && _stepSeconds > 6.0, 240, "the game loaded again");
         Do(() =>
         {
-            Check(Session.Alarms.Count == _countBeforeReload, $"the alarms must come back: {Session.Alarms.Count} against {_countBeforeReload}");
-            Check(Session.Alarms.Alarms.Any(a => a.Title == "Station check" && a.Triggered && a.Actioned), "the fired, acknowledged station alarm comes back as such");
-            Check(Session.Alarms.Alarms.Any(a => a.Title == "Later" && !a.Triggered), "the pending alarm comes back pending");
-            _report["reloadedAlarms"] = Session.Alarms.Alarms.Select(a => $"{a.Type}: {a.Title} ut {a.Ut:F1} triggered {a.Triggered}").ToArray();
+            Check(Session.Alarms().Count == _countBeforeReload, $"the alarms must come back: {Session.Alarms().Count} against {_countBeforeReload}");
+            Check(Session.Alarms().Alarms.Any(a => a.Title == "Station check" && a.Triggered && a.Actioned), "the fired, acknowledged station alarm comes back as such");
+            Check(Session.Alarms().Alarms.Any(a => a.Title == "Later" && !a.Triggered), "the pending alarm comes back pending");
+            _report["reloadedAlarms"] = Session.Alarms().Alarms.Select(a => $"{a.Type}: {a.Title} ut {a.Ut:F1} triggered {a.Triggered}").ToArray();
         });
     }
 

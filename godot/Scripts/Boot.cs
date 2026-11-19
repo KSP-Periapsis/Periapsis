@@ -802,10 +802,10 @@ public partial class Boot : Node3D
             MessageStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
             _session.UseMessageLog(MessageStore.Log);
             // Plan 1391: the alarm clock is kept in the game's folder as well (alarms.cfg).
-            AlarmStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
+            // Plan 1808: every mod that has session hooks is given the game's folder (its own save files by name); the alarm clock reads its alarms.cfg here.
+            Periapsis.Sim.Presentation.Mods.ModSessions.AttachAll(_session, new Periapsis.Sim.Presentation.Mods.ModGameFiles(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug));
             // Plan 1426: so is the vessel type filter the lists and maps share (vesseltypes.cfg).
             VesselTypeFilterStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
-            _session.UseAlarmClock(AlarmStore.Clock);
             // Plan 406: so is the science ledger (the points and each subject's progress): read from the game's folder, written at every change.
             CareerFiles.Close();
             ScienceStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug, _session.RealScienceLedger);
@@ -1534,10 +1534,11 @@ public partial class Boot : Node3D
                     Periapsis.Sim.Diagnostics.FrameProfiler.Add("physics.ticks-per-frame", ticks); // plan 1485: not milliseconds, the steps this frame ran
                 if (ticks > 0)
                 {
-                    // Plan 1391: an alarm that fired (any vessel) kills the warp, sounds and is shown.
+                    // Plan 1391: an alarm that fired (any vessel) kills the warp, sounds and is shown. Plan 1808: the warp kill is the core's; the sound and the window are the
+                    // alarm clock's head, reached through the generic dispatch of the mods' requests.
                     if (_session.TakeWarpKillRequest())
                         _input.RequestWarp(1.0);
-                    HandleFiredAlarms();
+                    DispatchModRequests();
                 }
                 // Plan 310: the interval autosave counts real play time (not warped), into the active game only.
                 _quick?.Tick(delta);

@@ -397,6 +397,18 @@ that this repo holds no decompiled or reverse-engineered source.
 200 most used game names) and recommended against building the layer now; this ADR stays proposed until a layer, or a narrow shim, is
 actually started. Per-mod support under `mods/` (ADR-019) is unaffected.
 
+**Amendment 2026-11-19 (plan 1808, owner decision, option (a)).** A mod's Godot-side `Head` project (`mods/<ModName>/Head`) references
+`godot-modapi/` (project `Periapsis.Godot.ModApi`: the UI kit `UiKit`, `UiTheme`, `DraggablePanel` and the mod contribution seams in
+`godot-modapi/Mods`), and never the Godot head (`godot/`). The Sim part stays engine-neutral: a `Periapsis.Mod.<ModName>` Sim project references
+`data/` and `sim/` and no engine, as before. Why: a mod with a window needs the engine's UI, and the alarm clock is the reference example mod authors
+copy. Mechanism: the Godot head references `godot-modapi/` and imports `mods/Heads.props`, which lists the mod Head projects; `godot-modapi/` is a
+library both sides share, so no project cycle forms (a mod head that referenced the Godot head would close one, which is why it may not). The
+contribution seams (a mod's tool for the flight rail, the hub rail and the station top bar; a request dispatch; a sound hook the head implements) are
+in `godot-modapi/Mods`, and the head names no mod. The alarm clock's head is `mods/AlarmClock/Head` (plan 1808 pass A).
+Also amended by plan 1808: the core gives a mod session hooks (`IPeriapsisModSession` in `sim/Presentation/Mods`: attach to a game, end-of-step,
+warp and step limits, next stop) and save files (`IPeriapsisMod.SaveFiles`, copied beside save points); `IPeriapsisMod` gains `Id` and `DisplayName`
+(defaults: `Name`).
+
 ---
 
 ## Open

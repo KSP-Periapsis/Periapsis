@@ -4,7 +4,7 @@ using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
 
-namespace Periapsis.Sim.Alarms;
+namespace Periapsis.Sim.Transfer;
 
 /// <summary>A planned interplanetary transfer window: the departure from the origin body's orbit, the arrival, and the lead angle the destination has at departure.</summary>
 public readonly record struct TransferWindow(double DepartureUt, double ArrivalUt, double LeadAngle);

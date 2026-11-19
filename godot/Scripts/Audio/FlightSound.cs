@@ -28,7 +28,7 @@ public readonly record struct SoundPlayerReading(string Key, string Clip, bool P
 /// position each frame. Godot's current <see cref="Camera3D"/> is the listener. A clip this build cannot decode (none in the install since plan 399, which decodes the embedded
 /// Vorbis clips, docs/08 section 2.2.9) is logged once and plays nothing; the rules still list its voice, so the harness reads the same numbers either way.
 /// </remarks>
-public sealed partial class FlightSound : Node
+public sealed partial class FlightSound : Node, Periapsis.GodotHead.Mods.IModSoundHost
 {
     /// <summary>
     /// Distance, metres, within which an engine plays at its full level and beyond which it falls by the inverse-distance rule (the 3D player's unit size, with the
@@ -509,33 +509,42 @@ public sealed partial class FlightSound : Node
         PlayShot(_director.UiClick());
     }
 
-    /// <summary>Plan 1391: how many times an alarm sound was started (each repeat counts; harness).</summary>
-    public int AlarmSoundsStarted { get; private set; }
+    /// <summary>
+    /// Plan 1808 pass A: the sound hook a mod's head plays through (<see cref="IModSoundHost"/>). The mod builds its own shot and asks for the interface volume, the
+    /// clip's length and a delayed call; this class only does what the flight sound does (the mix, the stream, the timer). It replaces the alarm sound that used to
+    /// live here (plan 1391), which named the alarm clock.
+    /// </summary>
+    /// <returns>The interface volume now: the interface slider times the master, from the settings read at the call (plan 477).</returns>
+    public double UiVolume()
+    {
+        // Step 1: the director's mix follows the settings only in a flight frame, so the settings are read here, as the interface click does (plan 477).
+        _director.Mix = _settings?.Current.Sound ?? SoundSettings.CreateDefault();
+        // Step 2: the interface category's gain under that mix (the volume the sound system applies to an interface shot).
+        return SoundRules.Gain(_director.Mix, SoundCategory.Ui);
+    }
+
+    /// <summary>The length of a clip in seconds, or 1.0 when the clip has no stream (the caller then waits one second).</summary>
+    public double ClipSeconds(string clip) => StreamFor(clip, loop: false)?.GetLength() ?? 1.0;
+
+    /// <summary>Plays a shot now (the same path every other shot takes).</summary>
+    public void Play(SoundShot shot) => PlayShot(shot);
 
     /// <summary>
-    /// Plan 1391: plays the alarm clock's sound (<c>Squad/Alarms/Sounds/&lt;name&gt;</c>, the original's <c>Classic</c> by default) <paramref name="repeats"/> times, one after the other
-    /// (a repeat starts when the clip ends), at the interface volume.
+    /// Runs <paramref name="action"/> after <paramref name="seconds"/> of scene-tree time (a lambda, because a signal takes a lambda and not a delegate value).
+    /// Plan 1808 pass B: the timer outlives this sound when the scene changes (a flight to the hub while an alarm repeats). The action is then dropped, not run on a freed node.
     /// </summary>
-    public void PlayAlarm(string soundName, int repeats)
+    public void After(double seconds, Action action)
     {
-        _director.Mix = _settings?.Current.Sound ?? SoundSettings.CreateDefault();
-        var clip = Periapsis.Sim.Alarms.AlarmClock.SoundFolder + soundName;
-        var shot = _director.AlarmShot(clip);
-        var length = StreamFor(clip, loop: false)?.GetLength() ?? 1.0;
-        for (var i = 0; i < Math.Max(1, repeats); i++)
+        // The sound is not in a scene tree any more (it was freed or removed): there is no timer to make, so the call does nothing.
+        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+            return;
+        // The timer belongs to the scene tree and fires once; the callback checks again, because the node may have been freed while the timer was waiting.
+        GetTree().CreateTimer(seconds).Timeout += () =>
         {
-            if (i == 0)
-            {
-                AlarmSoundsStarted++;
-                PlayShot(shot);
-                continue;
-            }
-            GetTree().CreateTimer(i * (length + 0.2)).Timeout += () =>
-            {
-                AlarmSoundsStarted++;
-                PlayShot(shot);
-            };
-        }
+            // A freed sound must not play: the action (an alarm repeat's Play) would touch the freed nodes and throw ObjectDisposedException.
+            if (GodotObject.IsInstanceValid(this))
+                action();
+        };
     }
 
     private void ApplyLoops(SoundFrame sound)

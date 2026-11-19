@@ -30,6 +30,8 @@
     <ProjectReference Include="..\data\Periapsis.Data.csproj" />
     <!-- Plan 288: the plugin host (collectible load contexts) and the API it serves; the head loads mods through it. -->
     <ProjectReference Include="..\modhost\Periapsis.ModHost.csproj" />
+    <!-- Plan 1808 pass A: the Godot UI kit and the mod contribution seams (godot-modapi/), shared with the mod heads. -->
+    <ProjectReference Include="..\godot-modapi\Periapsis.Godot.ModApi.csproj" />
   </ItemGroup>
 
   <!-- Plan 641: the head's assembly version is the build's calendar version (the same git query as the sim's). -->

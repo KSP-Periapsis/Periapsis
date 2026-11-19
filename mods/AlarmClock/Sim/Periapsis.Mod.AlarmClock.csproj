@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Plan 1808 (ADR-019): the alarm clock as a bundled mod, and the reference example of a Periapsis mod (see ../README.md). Engine-free: it references the sim and the data layer, no engine (ADR-002). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.Mod.AlarmClock</RootNamespace>
+    <AssemblyName>Periapsis.Mod.AlarmClock</AssemblyName>
+    <Optimize>true</Optimize>
+    <Description>The alarm clock: alarms, their times, their save file and the warp they cut, as a bundled mod.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\data\Periapsis.Data.csproj" />
+    <ProjectReference Include="..\..\..\sim\Periapsis.Sim.csproj" />
+  </ItemGroup>
+
+  <!-- Plan 1808 pass B: the mod's own text tables, one per shipped language, read by OwnText from this assembly (same logical names as the core's data/Strings). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Strings\*.cfg" LogicalName="strings/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

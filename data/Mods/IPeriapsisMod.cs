@@ -14,6 +14,21 @@ public interface IPeriapsisMod
     /// <summary>The mod's name, for reports.</summary>
     string Name { get; }
 
+    /// <summary>
+    /// Plan 1808: the mod's stable id (the owner of its save files and requests, and what the head looks it up by). Defaults to <see cref="Name"/>; a bundled mod that is the
+    /// reference example sets its own (the alarm clock is <c>AlarmClock</c>).
+    /// </summary>
+    string Id => Name;
+
+    /// <summary>Plan 1808: the name shown for the mod in reports and menus (defaults to <see cref="Name"/>).</summary>
+    string DisplayName => Name;
+
+    /// <summary>
+    /// Plan 1808: the file names the mod keeps in each game's folder (for example <c>alarms.cfg</c>). The core copies each one beside every save point (as
+    /// <c>&lt;save&gt;.&lt;stem&gt;.snap</c>) and copies it back on a revert; the mod reads and writes it through <c>Periapsis.Sim.Presentation.Mods.ModGameFiles</c>. Empty by default.
+    /// </summary>
+    IReadOnlyList<string> SaveFiles => Array.Empty<string>();
+
     /// <summary>The behaviour definitions of the modules only this mod has (added to <see cref="ModuleBehaviourRegistry"/>'s built-in set).</summary>
     IReadOnlyList<ModuleBehaviourDefinition> Modules => Array.Empty<ModuleBehaviourDefinition>();
 

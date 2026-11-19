@@ -795,6 +795,13 @@ Shader list and localization schema are grounded in `02` / `01` / corpus recount
 
 Designed in, not retrofitted. Note §1.1 — the licence choice gates this.
 
+- [~] **Alarm clock as a bundled mod (plan 1808)** — the core seams (session hooks, requests, per-save mod files, `Id`/`DisplayName`), the clock's
+  session side and head window (`mods/AlarmClock/Sim` and `Head`, id `AlarmClock`), its strings (`mods/AlarmClock/Sim/Strings`, read by `OwnText` from every
+  mod assembly), the Alarms rail button back before Messages, the freed-sound guard, the documented reference files and `ModBoundaryTests` are in
+  (branch `1808-alarm-clock-as-mod`, pass B; `alarm-clock` harness unchanged, numbers in the plan Outcome). Open: the head's wiring in eight `godot/`
+  files (hub warp, tracking switch, window handles, harness dispatch: the ratchet list in `ModBoundaryTests`), the enable gate (owner: none), and
+  the `mods/AlarmClock/Head` build arrangement for the Godot head. Not pushed.
+
 **Requirements surface:** `12-moddability.md` (first revision). Capabilities and acceptance for M6;
 concrete patch syntax and ADR-011 still open.
 

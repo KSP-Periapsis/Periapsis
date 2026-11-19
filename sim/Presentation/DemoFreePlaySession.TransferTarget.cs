@@ -71,9 +71,20 @@ public sealed partial class DemoFreePlaySession
         if (TargetBodyId is not int targetId || World.Vessels.Count <= PrimaryVesselIndex)
             return null;
         var dominant = World.Vessels[PrimaryVesselIndex].Vessel.DominantBodyId;
-        if (!Periapsis.Sim.Alarms.TransferWindows.TryPhaseAngles(World.Bodies, dominant, targetId, World.UniversalTime, out var current, out var ideal))
+        if (!Periapsis.Sim.Transfer.TransferWindows.TryPhaseAngles(World.Bodies, dominant, targetId, World.UniversalTime, out var current, out var ideal))
             return null;
-        return (current * 180.0 / System.Math.PI, ideal * 180.0 / System.Math.PI, AlarmBodyName(targetId));
+        return (current * 180.0 / System.Math.PI, ideal * 180.0 / System.Math.PI, BodyDisplayName(targetId));
+    }
+
+    /// <summary>Plan 1808: the name of a body for a readout: its name, or the generic "body &lt;id&gt;" text when it has none.</summary>
+    private string BodyDisplayName(int id)
+    {
+        foreach (var body in World.Bodies)
+        {
+            if (body.Id == id)
+                return string.IsNullOrEmpty(body.Name) ? Periapsis.Data.Localization.OwnText.Get("#PERI_al_body", id.ToString(System.Globalization.CultureInfo.InvariantCulture)) : body.Name!;
+        }
+        return Periapsis.Data.Localization.OwnText.Get("#PERI_al_body", id.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     /// <summary>

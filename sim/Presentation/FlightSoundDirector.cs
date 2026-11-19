@@ -241,9 +241,6 @@ public sealed class FlightSoundDirector
     /// <summary>A button click, final volume (the interface slider times the master).</summary>
     public SoundShot UiClick() => new(SoundRules.UiClickClip, SoundCategory.Ui, SoundRules.Gain(Mix, SoundCategory.Ui), 1.0, null);
 
-    /// <summary>Plan 1391: the alarm clock's sound (a clip under <c>Squad/Alarms/Sounds</c>), at the interface volume.</summary>
-    public SoundShot AlarmShot(string clip) => new(clip, SoundCategory.Ui, SoundRules.Gain(Mix, SoundCategory.Ui), 1.0, null);
-
     /// <summary>Forgets every engine state and the staging count (a new flight): the next frame only records state.</summary>
     public void Reset()
     {

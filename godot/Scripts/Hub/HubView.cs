@@ -5,7 +5,10 @@ using System.Collections.Generic;
 using Txt = Periapsis.Data.Localization.OwnText;
 using System.Globalization;
 using Godot;
+using Periapsis.GodotHead.Mods;
 using Periapsis.GodotHead.Ui;
+using Periapsis.Mod.AlarmClock;
+using Periapsis.Mod.AlarmClock.Head;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Messages;
 using Periapsis.Sim.Presentation;
@@ -72,15 +75,21 @@ public sealed partial class HubView : CanvasLayer
         _contractsButton = contractsButton;
         var railColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
         railColumn.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
-        // Plan 1566: the alarm clock's icon (the flight tool rail's), the last in the rail; it opens the same AlarmClockWindow as the flight and the station, with Warp to on each pending alarm.
-        var (alarmsButton, alarmsIcon) = UiKit.RailButton(ToolIcons.Get(ToolIcons.Alarm), Txt.Get("#PERI_tool_alarms"), Txt.Get("#PERI_tool_alarms_tip"));
-        alarmsButton.Name = "Alarms";
-        alarmsIcon.Modulate = UiTheme.IconTint;
-        UiKit.SetButtonLook(alarmsButton, UiKit.ButtonLook.Idle);
-        _alarmsButton = alarmsButton;
         railColumn.AddChild(messageButton);
         railColumn.AddChild(contractsButton);
-        railColumn.AddChild(alarmsButton);
+        // Plan 1808 pass A: the mods' tools of the hub, last in the rail (the alarm clock's button was the last one here, and still is). Each button's label, tooltip and
+        // icon come from the tool's contribution; a press toggles the tool's window (the window is made by BindAlarms, once the view is in the tree).
+        foreach (var tool in ModUi.ToolsFor(ModSurface.Hub))
+        {
+            var (button, icon) = UiKit.RailButton(tool.Icon(), Txt.Get(tool.LabelKey), Txt.Get(tool.TooltipKey));
+            button.Name = tool.ToolId;
+            icon.Modulate = UiTheme.IconTint;
+            UiKit.SetButtonLook(button, UiKit.ButtonLook.Idle);
+            var key = tool.Key;
+            button.Pressed += () => ToggleTool(key);
+            _modButtons[key] = button;
+            railColumn.AddChild(button);
+        }
         _messageRail = UiKit.PillPanel(railColumn, UiTheme.CornerRadius);
         _messageRail.Name = "MessageRail";
 
@@ -270,7 +279,6 @@ public sealed partial class HubView : CanvasLayer
             FlagRequested?.Invoke();
         };
         _messageButton.Pressed += () => ToggleInbox();
-        _alarmsButton.Pressed += () => ToggleAlarms();
         _root.Resized += Place;
         _title.Resized += Place;
         _messageRail.Resized += Place;
@@ -520,35 +528,58 @@ public sealed partial class HubView : CanvasLayer
         }
     }
 
-    private readonly Button _alarmsButton;
-    private AlarmClockWindow? _alarms;
+    /// <summary>Plan 1808 pass A: the hub's mod tool windows, by the tool's key (null until <see cref="BindAlarms"/>).</summary>
+    private ModToolWindows? _modWindows;
 
-    /// <summary>Plan 1566: the alarm clock window (null until <see cref="BindAlarms"/>).</summary>
-    public AlarmClockWindow? AlarmClock => _alarms;
+    /// <summary>Plan 1808 pass A: the hub rail's button of each mod tool, by the tool's key.</summary>
+    private readonly Dictionary<string, Button> _modButtons = new();
 
-    /// <summary>Plan 1566: the rail's Alarms button.</summary>
-    public Button AlarmsButton => _alarmsButton;
+    /// <summary>Plan 1566: the alarm clock window (null until <see cref="BindAlarms"/>): the clock's window among the hub's mod tools.</summary>
+    public AlarmClockWindow? AlarmClock => _modWindows?.Window(AlarmClockHead.Key) as AlarmClockWindow;
 
-    /// <summary>Plan 1566: adds the alarm clock window of <paramref name="session"/> (call once, after the view is in the tree); <paramref name="warpTo"/> is what each row's Warp to button does.</summary>
-    public void BindAlarms(Periapsis.Sim.Presentation.DemoFreePlaySession session, Func<int, string?> switchTo, Func<Periapsis.Sim.Alarms.Alarm, string?> warpTo)
+    /// <summary>Plan 1566: the rail's Alarms button (the clock's button, one of the hub rail's mod tool buttons).</summary>
+    public Button AlarmsButton => _modButtons[AlarmClockHead.Key];
+
+    /// <summary>
+    /// Plan 1566 (plan 1808 pass A: the hub's mod tools): makes the windows of the tools that appear on the hub, for <paramref name="session"/> (call once, after the view is in
+    /// the tree). <paramref name="switchTo"/> and <paramref name="warpTo"/> are the hub's own callbacks: a window's Warp to on each alarm calls <paramref name="warpTo"/>.
+    /// </summary>
+    public void BindAlarms(Periapsis.Sim.Presentation.DemoFreePlaySession session, Func<int, string?> switchTo, Func<Alarm, string?> warpTo)
     {
-        if (_alarms is not null)
+        // Step 1: bound once; a second call (a harness rebuild) is ignored, as before.
+        if (_modWindows is not null)
             return;
-        _alarms = new AlarmClockWindow(session, switchTo, warpTo, outsideFlight: true); // plan 1654: Switch at the space centre goes to the craft's flight
-        _alarms.Resized += Place;
-        _alarms.VisibilityChanged += () => UiKit.SetButtonLook(_alarmsButton, _alarms.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
-        _root.AddChild(_alarms);
+        // Step 2: the hub's windows read the hub's warp; the alarm is the payload the window passes, so a non-alarm payload is refused (no warp).
+        _modWindows = new ModToolWindows(ModSurface.Hub, session, switchTo, payload => payload is Alarm alarm ? warpTo(alarm) : null);
+        // Step 3: each window joins the tree, is placed when resized, and lights its button while open (plan 1566's look).
+        foreach (var tool in _modWindows.Tools)
+        {
+            var window = _modWindows.Window(tool.Key)!;
+            var button = _modButtons[tool.Key];
+            window.Resized += Place;
+            window.VisibilityChanged += () => UiKit.SetButtonLook(button, window.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+            _root.AddChild(window);
+        }
         CallDeferred(nameof(Place));
     }
 
-    /// <summary>Plan 1566: opens or closes the alarm clock window (the rail's button, or an alarm that fired).</summary>
-    public void ToggleAlarms(bool? open = null)
+    /// <summary>Plan 1566: opens or closes the alarm clock window (the harness's handle on the clock's button).</summary>
+    public void ToggleAlarms(bool? open = null) => ToggleTool(AlarmClockHead.Key, open);
+
+    /// <summary>
+    /// Plan 1808 pass A: opens or closes a mod tool's window on the hub (by its key); <paramref name="open"/> null toggles. Nothing happens until the windows are bound,
+    /// or for a tool the hub does not show.
+    /// </summary>
+    public void ToggleTool(string key, bool? open = null)
     {
-        if (_alarms is null)
+        if (_modWindows?.Window(key) is not { } window)
             return;
-        _alarms.Visible = open ?? !_alarms.Visible;
+        window.Visible = open ?? !window.Visible;
         Place();
     }
+
+    /// <summary>Plan 1808 pass A: opens a mod tool's window on the hub (a fired alarm asks for it); the head calls this, not the clock.</summary>
+    public void OpenModTool(string key) => ToggleTool(key, true);
 
     /// <summary>Plan 1488: draw order, bottom to top: the building windows (as created), then the messages and contracts windows, then the right-hand button row. Moves only what is out of order.</summary>
     private void RestackAboveBuildings()
@@ -556,7 +587,12 @@ public sealed partial class HubView : CanvasLayer
         if (_root is null)
             return;
         var order = new List<Control>(3);
-        foreach (Control? top in new Control?[] { _inbox, _contractsPanel, _alarms, _messageRail })
+        // Plan 1808 pass A: the mods' windows stand with the messages and contracts windows (a window of any mod is restacked like the clock's was).
+        var tops = new List<Control?> { _inbox, _contractsPanel };
+        if (_modWindows is not null)
+            tops.AddRange(_modWindows.Windows);
+        tops.Add(_messageRail);
+        foreach (Control? top in tops)
             if (top is not null && top.GetParent() == _root)
                 order.Add(top);
         var inOrder = true;
@@ -589,13 +625,19 @@ public sealed partial class HubView : CanvasLayer
         if (_inbox is not null && !_inbox.Moved)
             _inbox.Position = new Vector2(size.X - margin - _inbox.Size.X, railTop + _messageRail.Size.Y + UiTheme.Px(UiTheme.Gap));
         // Plan 1566: the alarm clock opens left of the rail, level with its top (as the contracts panel does), inside the screen.
-        if (_alarms is not null && !_alarms.Moved)
+        // Plan 1808 pass A: every mod window of the hub (the clock's among them) gets the same placement, unless the player moved it.
+        if (_modWindows is not null)
         {
-            var left = _messageRail.Position.X - UiTheme.Px(UiTheme.Gap) - _alarms.Size.X;
-            var top = Mathf.Max(railTop, UiTheme.Px(UiTheme.WindowTopInset));
-            _alarms.Position = new Vector2(
-                Mathf.Clamp(left, margin, Mathf.Max(margin, size.X - margin - _alarms.Size.X)),
-                Mathf.Clamp(top, margin, Mathf.Max(margin, size.Y - margin - _alarms.Size.Y)));
+            foreach (var window in _modWindows.Windows)
+            {
+                if (window is not DraggablePanel { Moved: false } panel)
+                    continue;
+                var left = _messageRail.Position.X - UiTheme.Px(UiTheme.Gap) - panel.Size.X;
+                var top = Mathf.Max(railTop, UiTheme.Px(UiTheme.WindowTopInset));
+                panel.Position = new Vector2(
+                    Mathf.Clamp(left, margin, Mathf.Max(margin, size.X - margin - panel.Size.X)),
+                    Mathf.Clamp(top, margin, Mathf.Max(margin, size.Y - margin - panel.Size.Y)));
+            }
         }
         if (_archive is not null && !_archive.Moved)
             _archive.Position = new Vector2(Mathf.Max(margin, Mathf.Min(_title.Position.X + _title.Size.X + UiTheme.Px(UiTheme.Gap), size.X - margin - _archive.Size.X)), UiTheme.Px(UiTheme.WindowTopInset));

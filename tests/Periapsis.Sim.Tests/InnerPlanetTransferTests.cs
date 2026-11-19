@@ -293,7 +293,7 @@ public class InnerPlanetTransferTests
         var problems = new List<string>();
         foreach (var start in new[] { 0.0, 5.0e6, 2.0e7 })
         {
-            var window = Periapsis.Sim.Alarms.TransferWindows.Next(all, home.Id, inner.Id, start, out var why);
+            var window = Periapsis.Sim.Transfer.TransferWindows.Next(all, home.Id, inner.Id, start, out var why);
             Assert.True(window is not null, why);
             var ut = window!.Value.DepartureUt;
             var chaser = new RailsVessel(home.Id, new OrbitalElements(radius, 0.0, 0.0, 0.0, 0.0, 0.3, ut, home.Id), ut);

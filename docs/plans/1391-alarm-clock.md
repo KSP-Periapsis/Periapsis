@@ -2,6 +2,11 @@
 
 **Status:** DONE. Shared `sim/` plus the Godot head. **Branch:** `1391-alarm-clock`. Replaces the backlog stub `alarm-clock` (deleted).
 
+> **Dated note, 2026-11-19 (plan 1808).** The decision below that the clock "belongs in the game itself, not as support for the alarm-clock mod" is reversed on the owner's
+> new request. The clock is now a bundled mod (`mods/AlarmClock`, id `AlarmClock`), reached from the core only through the session hooks and save files of plan 1808. Its
+> session side moved to `mods/AlarmClock/Sim`; the window and the rail, hub and station buttons still sit in the Godot head (plan 1808, Head step, open). The file
+> (`alarms.cfg`) and its save-point copies keep their names, so existing saves are read unchanged.
+
 ## Owner request (2026-11-02)
 
 An alarm clock belongs in the game itself (the original's `AlarmClockScenario`), not as support for the alarm-clock mod. At least: manual alarms (a time and a title, optionally a vessel), manoeuvre-node alarms (a margin, and the burn-time margin option), sphere-of-influence change alarms (before the vessel leaves or enters a sphere on its predicted path), and apoapsis/periapsis if cheap. The warp drops out before an alarm and stops at it; an alarm sound; a list window on the tool rail in flight, the map and the tracking station (add, delete, edit); alarms fire for any vessel (message plus a switch-to option); saved as the original's scenario keys.

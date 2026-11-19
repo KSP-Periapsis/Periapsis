@@ -10,6 +10,7 @@ using Periapsis.Data.Craft;
 using Periapsis.Data.Scene;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Career;
+using Periapsis.Mod.AlarmClock;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
@@ -1200,7 +1201,7 @@ public partial class Boot
     }
 
     /// <summary>Plan 1566: the alarm window's Warp to: skips the hub's clock to the alarm as the sun button skips to the morning (the step ends on the alarm, the alarm fires and the warp stops). Returns why not, or null.</summary>
-    private string? WarpHubToAlarm(Periapsis.Sim.Alarms.Alarm alarm)
+    private string? WarpHubToAlarm(Periapsis.Mod.AlarmClock.Alarm alarm)
     {
         _session!.DestroyDoomedUnloadedVessels(leavingFlight: true);
         if (_session.AlarmWarpRefusal(alarm) is { } refusal)
@@ -1220,9 +1221,9 @@ public partial class Boot
         var closing = false;
         if (_hubWarp > 1.0)
         {
-            var limited = Math.Max(1.0, session.AlarmLimitedRate(_hubWarp));
+            var limited = Math.Max(1.0, session.ModLimitedRate(_hubWarp));
             // The warp ran down to 1x ahead of an alarm; the space centre's clock stands still at 1x, so the last seconds pass in one step that ends on the alarm.
-            if (limited <= 1.0 + 1e-9 && session.Alarms.NextPendingUt(session.UniversalTime) is double due)
+            if (limited <= 1.0 + 1e-9 && session.ModNextStopUt() is double due)
             {
                 seconds = Math.Max(due - session.UniversalTime, 0.0) + 1e-3;
                 closing = true;
@@ -1248,7 +1249,7 @@ public partial class Boot
         }
         if (seconds > 0.0)
         {
-            seconds = session.AlarmLimitedStep(seconds);
+            seconds = session.ModLimitedStep(seconds);
             session.Frozen = false;
             try
             {
@@ -1263,7 +1264,7 @@ public partial class Boot
                 _hubWarp = 1.0;
                 _hubSkipTargetUt = null;
             }
-            HandleFiredAlarms();
+            DispatchModRequests(); // Plan 1808: the mods' requests (a fired alarm), dispatched generically.
         }
         _hubRefusedAge += delta;
         if (_hubRefusedRate is not null && _hubRefusedAge >= UiTheme.WarpRefusedShownSeconds)

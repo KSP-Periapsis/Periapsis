@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
-using Periapsis.Sim.Alarms;
+using Periapsis.Mod.AlarmClock;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Time;
 using Xunit;

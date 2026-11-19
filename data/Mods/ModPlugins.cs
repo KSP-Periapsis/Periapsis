@@ -20,6 +20,23 @@ public static class ModPlugins
     /// <summary>Every installed mod, in assembly-name order.</summary>
     public static IReadOnlyList<IPeriapsisMod> Installed => Found.Value;
 
+    /// <summary>
+    /// Plan 1808: every save file name the installed mods declare (<see cref="IPeriapsisMod.SaveFiles"/>), each once, in mod order. The core copies these beside each save point; a mod that is off
+    /// keeps its files untouched (nothing reads or writes them, the copy is still made).
+    /// </summary>
+    public static IReadOnlyList<string> SaveFileNames
+    {
+        get
+        {
+            var names = new List<string>();
+            foreach (var mod in Installed)
+                foreach (var name in mod.SaveFiles)
+                    if (!names.Contains(name, StringComparer.Ordinal))
+                        names.Add(name);
+            return names;
+        }
+    }
+
     /// <summary>Plan 1525: the model objects of <paramref name="part"/> that installed mods say are never drawn (see <see cref="IPeriapsisMod.HiddenObjects"/>); empty when none. Asked once per definition by the head.</summary>
     public static IReadOnlyList<string> HiddenObjectsOf(Periapsis.Data.Parts.PartDefinition part)
     {

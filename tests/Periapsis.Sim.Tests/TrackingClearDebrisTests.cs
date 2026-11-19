@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Collections.Generic;
 using System.IO;
+using Periapsis.Mod.AlarmClock;
 using System.Linq;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Config;

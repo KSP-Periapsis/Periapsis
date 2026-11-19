@@ -55,7 +55,20 @@ public sealed class GameFolder
     /// <summary>Plan 850: an autosave written within this many seconds of the previous one replaces it without shifting the older ones (a Save then an autosave must not push a good point out).</summary>
     public const double AutosaveRotateMinSeconds = 1.0;
 
-    private static readonly string[] PointExtensions = { ".sfs", ".meta.json", ".camera.cfg", CareerSnapshotExtension, MessagesSnapshotExtension, AlarmsSnapshotExtension, ThumbnailExtension };
+    /// <summary>
+    /// The extensions a save point is made of: its own files, the career and message copies, its thumbnail, and (plan 1808) one snapshot per save file a mod declares, so a save point is
+    /// moved or removed with all of them.
+    /// </summary>
+    private static string[] PointExtensions
+    {
+        get
+        {
+            var all = new List<string> { ".sfs", ".meta.json", ".camera.cfg", CareerSnapshotExtension, MessagesSnapshotExtension, ThumbnailExtension };
+            foreach (var file in Periapsis.Data.Mods.ModPlugins.SaveFileNames)
+                all.Add(ModSnapshotExtension(file));
+            return all.ToArray();
+        }
+    }
 
     /// <summary>
     /// Plan 850: keeps the last three autosaves. Moves <c>autosave-1</c> to <c>autosave-2</c> (the oldest is dropped) and <c>persistent</c> to <c>autosave-1</c>, every companion file of a
@@ -490,7 +503,9 @@ public sealed class GameFolder
         // Plan 814: the career state and the message log are per game, not per save point; a copy of each goes beside the save point so a load puts them back as they were.
         CopyIfExists(Path.Combine(gameDir, Periapsis.Sim.Career.CareerStore.FileName), Path.Combine(gameDir, name + CareerSnapshotExtension));
         CopyIfExists(Path.Combine(gameDir, MessagesFileName), Path.Combine(gameDir, name + MessagesSnapshotExtension));
-        CopyIfExists(Path.Combine(gameDir, AlarmsFileName), Path.Combine(gameDir, name + AlarmsSnapshotExtension)); // plan 1391
+        // Plan 1391 / 1808: each save file a mod declares (the alarm clock's alarms.cfg) is copied beside the save point, whether or not the mod is on: a file copy, never a read.
+        foreach (var file in Periapsis.Data.Mods.ModPlugins.SaveFileNames)
+            CopyIfExists(Path.Combine(gameDir, file), Path.Combine(gameDir, name + ModSnapshotExtension(file)));
 
         // Plan 649: the picture of the previous save under this name shows another moment; the head writes the new one after this call.
         var oldThumb = SavePointThumbnailPath(slug, name);
@@ -512,8 +527,11 @@ public sealed class GameFolder
     /// <summary>Plan 814: the extension of a save point's copy of <c>messages.cfg</c>.</summary>
     public const string MessagesSnapshotExtension = ".messages.snap";
 
-    /// <summary>Plan 1391: the extension of a save point's copy of <c>alarms.cfg</c>.</summary>
-    public const string AlarmsSnapshotExtension = ".alarms.snap";
+    /// <summary>
+    /// Plan 1808: the extension of a save point's copy of one of a mod's save files: <c>.&lt;stem&gt;.snap</c>, the stem being the file name without its extension (<c>alarms.cfg</c> gives
+    /// <c>.alarms.snap</c>, the extension the alarm clock always used, so existing save points keep matching).
+    /// </summary>
+    public static string ModSnapshotExtension(string fileName) => "." + Path.GetFileNameWithoutExtension(fileName) + ".snap";
 
     private static void CopyIfExists(string from, string to)
     {
@@ -541,9 +559,13 @@ public sealed class GameFolder
         var messages = Path.Combine(gameDir, name + MessagesSnapshotExtension);
         if (File.Exists(messages))
             File.Copy(messages, Path.Combine(gameDir, MessagesFileName), overwrite: true);
-        var alarms = Path.Combine(gameDir, name + AlarmsSnapshotExtension);
-        if (File.Exists(alarms))
-            File.Copy(alarms, Path.Combine(gameDir, AlarmsFileName), overwrite: true);
+        // Plan 1808: each of a mod's save files comes back as it was at the save point (a copy made before the mod existed leaves the file as it is).
+        foreach (var file in Periapsis.Data.Mods.ModPlugins.SaveFileNames)
+        {
+            var snapshot = Path.Combine(gameDir, name + ModSnapshotExtension(file));
+            if (File.Exists(snapshot))
+                File.Copy(snapshot, Path.Combine(gameDir, file), overwrite: true);
+        }
         return restored;
     }
 
@@ -664,34 +686,35 @@ public sealed class GameFolder
     /// <summary>The file a game keeps its messages in.</summary>
     public const string MessagesFileName = "messages.cfg";
 
-    /// <summary>Plan 1391: the game's alarm clock (<c>alarms.cfg</c>, the original's <c>AlarmClockScenario</c> node; per game, with a copy beside each save point); an empty clock when the game or the file is missing.</summary>
-    public Periapsis.Sim.Alarms.AlarmClock ReadAlarms(string? slug)
+    /// <summary>
+    /// Plan 1808: the text of one of a game's files by name (a mod's save file, such as <c>alarms.cfg</c>), or null when the game or the file is missing. The core does not parse it:
+    /// the mod that owns the file does, through <c>ModGameFiles</c>.
+    /// </summary>
+    public string? ReadGameFile(string slug, string fileName)
     {
-        if (string.IsNullOrEmpty(slug))
-            return new Periapsis.Sim.Alarms.AlarmClock();
-        var path = Path.Combine(GameDirectoryPath(slug!), AlarmsFileName);
+        if (string.IsNullOrEmpty(slug) || string.IsNullOrEmpty(fileName))
+            return null;
+        var path = Path.Combine(GameDirectoryPath(slug), fileName);
         try
         {
-            return Periapsis.Sim.Alarms.AlarmClock.Parse(File.Exists(path) ? File.ReadAllText(path) : null);
+            return File.Exists(path) ? File.ReadAllText(path) : null;
         }
         catch (IOException)
         {
-            return new Periapsis.Sim.Alarms.AlarmClock();
+            // A file that cannot be read (locked by another process) reads as missing, as the alarm clock always did: the mod starts empty, the file stays.
+            return null;
         }
     }
 
-    /// <summary>Plan 1391: writes a game's alarm clock. False when the game's folder does not exist.</summary>
-    public bool WriteAlarms(string slug, Periapsis.Sim.Alarms.AlarmClock clock)
+    /// <summary>Plan 1808: writes one of a game's files (atomically). False when the game's folder does not exist, so nothing is written.</summary>
+    public bool WriteGameFile(string slug, string fileName, string text)
     {
         var dir = GameDirectoryPath(slug);
         if (!Directory.Exists(dir))
             return false;
-        WriteAtomic(Path.Combine(dir, AlarmsFileName), clock.ToCfg());
+        WriteAtomic(Path.Combine(dir, fileName), text);
         return true;
     }
-
-    /// <summary>The file a game keeps its alarm clock in.</summary>
-    public const string AlarmsFileName = "alarms.cfg";
 
     /// <summary>Delete a single save point (the .sfs, sidecar, and camera files).</summary>
     public void DeleteSavePoint(string slug, string name)
@@ -709,8 +732,12 @@ public sealed class GameFolder
         if (File.Exists(careerSnap)) File.Delete(careerSnap);
         var messagesSnap = Path.Combine(gameDir, name + MessagesSnapshotExtension);
         if (File.Exists(messagesSnap)) File.Delete(messagesSnap);
-        var alarmsSnap = Path.Combine(gameDir, name + AlarmsSnapshotExtension);
-        if (File.Exists(alarmsSnap)) File.Delete(alarmsSnap);
+        // Plan 1808: each mod's snapshot of the save point goes with it.
+        foreach (var file in Periapsis.Data.Mods.ModPlugins.SaveFileNames)
+        {
+            var modSnap = Path.Combine(gameDir, name + ModSnapshotExtension(file));
+            if (File.Exists(modSnap)) File.Delete(modSnap);
+        }
         var thumb = Path.Combine(gameDir, name + ThumbnailExtension);
         if (File.Exists(thumb)) File.Delete(thumb);
     }

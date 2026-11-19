@@ -90,7 +90,7 @@ public sealed partial class DemoFreePlaySession
         return taken;
     }
 
-    private string DateText(double universalTime) => TrackingStationModel.FormatUniversalTime(universalTime);
+    public string DateText(double universalTime) => TrackingStationModel.FormatUniversalTime(universalTime);
 
     /// <summary>The names of the people lost, in the message's words, with the date a missing one returns when the mode sends them missing.</summary>
     private void PostCrewLost(IReadOnlyList<string> lost, string vessel)

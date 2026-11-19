@@ -43,8 +43,7 @@ public sealed partial class ToolRail : VBoxContainer
     /// <summary>The id of the messages tool (plan 364).</summary>
     public const string MessagesId = "messages";
 
-    /// <summary>The id of the alarm clock tool (plan 1391).</summary>
-    public const string AlarmsId = "alarms";
+    // Plan 1808 pass A: the alarm clock is no longer a stock tool. A mod's tool is added with AddExtra, after the stock tools (see Hud).
 
     /// <summary>Plan 422: the contract tracker's tool; present only in a career game (<see cref="ToolRail"/>'s <c>contracts</c> argument), so <see cref="ToolIds"/> does not list it.</summary>
     public const string ContractsId = "contracts";
@@ -70,7 +69,6 @@ public sealed partial class ToolRail : VBoxContainer
         new(ScanMapId, "#PERI_tool_scan_map", ToolIcons.ScanMap, "#PERI_tool_scan_map_tip", true),
         new(ScanSmallMapId, "#PERI_tool_mini_map", ToolIcons.ScanSmallMap, "#PERI_tool_mini_map_tip", true),
         new(ScanInstrumentsId, "#PERI_tool_scan_data", ToolIcons.ScanInstruments, "#PERI_tool_scan_data_tip", true),
-        new(AlarmsId, "#PERI_tool_alarms", ToolIcons.Alarm, "#PERI_tool_alarms_tip", true),
         new(MessagesId, "#PERI_tool_messages", ToolIcons.Message, "#PERI_tool_messages_tip", true),
     };
 
@@ -138,8 +136,11 @@ public sealed partial class ToolRail : VBoxContainer
         Relayout(1, 1f);
     }
 
-    /// <summary>Plan 1797: a tool added after the stock set (a mod's button) goes at the end of the rail, under the same press handler.</summary>
-    public void AddExtra(string id, string label, Texture2D? icon, string tooltip)
+    /// <summary>
+    /// Plan 1797: a tool added after the stock set (a mod's button) goes at the end of the rail, under the same press handler. Plan 1808 pass B: with
+    /// <paramref name="beforeId"/> it goes in front of that tool's button instead (the stock tool's name), so a mod keeps its place among the stock buttons.
+    /// </summary>
+    public void AddExtra(string id, string label, Texture2D? icon, string tooltip, string? beforeId = null)
     {
         var (button, glyph) = UiKit.RailButton(icon, label, tooltip);
         button.Name = id;
@@ -147,7 +148,12 @@ public sealed partial class ToolRail : VBoxContainer
         UiKit.SetButtonLook(button, UiKit.ButtonLook.Idle);
         glyph.Modulate = UiTheme.IconTint;
         _buttons[id] = (button, glyph);
-        _order.Add(button);
+        // The rail's order is its list; Relayout puts the buttons into columns from it. An anchor the rail does not hold means the end of the rail.
+        var at = beforeId is null ? -1 : _order.FindIndex(b => b.Name == beforeId);
+        if (at < 0)
+            _order.Add(button);
+        else
+            _order.Insert(at, button);
         Relayout(_builtColumns, _builtScale);
     }
 

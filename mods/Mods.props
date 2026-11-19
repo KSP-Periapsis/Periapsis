@@ -12,5 +12,6 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)Firespitter\Sim\Periapsis.Mod.Firespitter.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)SystemHeat\Sim\Periapsis.Mod.SystemHeat.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)NearFuture\Sim\Periapsis.Mod.NearFuture.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)AlarmClock\Sim\Periapsis.Mod.AlarmClock.csproj" />
   </ItemGroup>
 </Project>

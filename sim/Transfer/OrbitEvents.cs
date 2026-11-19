@@ -3,7 +3,7 @@
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Orbit;
 
-namespace Periapsis.Sim.Alarms;
+namespace Periapsis.Sim.Transfer;
 
 /// <summary>One crossing of a sphere-of-influence boundary on a predicted path.</summary>
 /// <param name="Ut">When the path crosses it.</param>
@@ -13,7 +13,7 @@ namespace Periapsis.Sim.Alarms;
 public readonly record struct SoiCrossing(double Ut, int FromBodyId, int ToBodyId, bool Entering);
 
 /// <summary>When the events an alarm waits for happen: the times of a vessel's apsides and of its sphere-of-influence crossings. Pure functions of an orbit or a predicted path.</summary>
-public static class AlarmEvents
+public static class OrbitEvents
 {
     /// <summary>An orbit rounder than this has no apsis worth an alarm.</summary>
     public const double MinEccentricity = 1e-4;

@@ -3722,8 +3722,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tick.commnet", ref lapStep);
             TickSpaceObjects(); // plan 688
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tick.space-objects", ref lapStep);
-            TickAlarms(); // plan 1391
-            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tick.alarms", ref lapStep);
+            StepModSessions(); // plan 1808: the mods' end-of-step hooks (the alarm clock fires its alarms here)
+            Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tick.mods", ref lapStep);
         }
         // Plan 334: a missing crew member whose time has come is back in the roster.
         if (deltaTime > 0 && World.Roster.ReleaseRespawned(World.UniversalTime) is { Count: > 0 } back)
@@ -5594,8 +5594,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
     private double ClampWarpRateCore(double requestedRate)
     {
-        // Plan 1391: the rate falls as an alarm nears (the original's warp safety multiplier) and is 1x by the alarm, so the warp stops at it.
-        requestedRate = Alarms.LimitWarpRate(requestedRate, World.UniversalTime);
+        // Plan 1391 / 1808: the mods may cut the rate (the alarm clock lowers it as an alarm nears, to 1x at the alarm, so the warp stops at it).
+        requestedRate = ModLimitedRate(requestedRate);
 
         // Plan 384: a warp to a chosen time (the map path menu): the rate falls as the time nears so the step never passes it, and the warp
         // ends WarpStopLeadSeconds before. Everything below (the node stop, the space-boundary rule) still applies to what is left.

@@ -579,7 +579,7 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>The controlled vessel's orbit now: from the live physics state when one is running (a burn changes it every step), else its record.</summary>
-    private RailsVessel? PrimaryRailsNow()
+    public RailsVessel? PrimaryRailsNow()
     {
         if (World.Vessels.Count <= PrimaryVesselIndex)
             return null;

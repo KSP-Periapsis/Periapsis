@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
-using Periapsis.Sim.Alarms;
+using Periapsis.Mod.AlarmClock;
+using Periapsis.Sim.Transfer;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
@@ -223,7 +224,7 @@ public class AlarmClockTests
         var steps = 0;
         while (session.UniversalTime < alarm.Ut && steps++ < 100)
             session.Step(1.0, 1.0);
-        Assert.True(session.Alarms.Find(alarm.Id)!.Triggered, "the alarm must have fired at its time");
+        Assert.True(session.Alarms().Find(alarm.Id)!.Triggered, "the alarm must have fired at its time");
 
         var fired = session.TakeFiredAlarms();
         Assert.Single(fired);
@@ -231,7 +232,7 @@ public class AlarmClockTests
         Assert.Empty(session.TakeFiredAlarms());
         Assert.True(session.TakeWarpKillRequest());
         Assert.False(session.TakeWarpKillRequest());
-        Assert.Contains(session.Messages.NewestFirst(), m => m.Title == DemoFreePlaySession.AlarmMessageTitlePrefix + "Check the burn");
+        Assert.Contains(session.Messages.NewestFirst(), m => m.Title == AlarmClockSession.AlarmMessageTitlePrefix + "Check the burn");
         // Fired: it no longer holds the warp back.
         Assert.Equal(free, session.ClampWarpRate(100000.0), Eps);
     }
@@ -264,8 +265,8 @@ public class AlarmClockTests
         var due = session.AddManualAlarm("Now", 0.0);
         Assert.Equal("already due", session.AlarmWarpRefusal(due));
         session.Step(1.0, 1.0);
-        Assert.Equal("already fired", session.AlarmWarpRefusal(session.Alarms.Find(due.Id)!));
-        Assert.Null(session.AlarmWarpRefusal(session.Alarms.Find(pending.Id)!));
+        Assert.Equal("already fired", session.AlarmWarpRefusal(session.Alarms().Find(due.Id)!));
+        Assert.Null(session.AlarmWarpRefusal(session.Alarms().Find(pending.Id)!));
     }
 
     // Plan 1566: three bodies of one star on circular coplanar orbits (an inner, the home body, an outer), mean anomalies chosen arbitrarily.
@@ -372,7 +373,7 @@ public class AlarmClockTests
         var path = ForwardOrbitPath.Sample(vessel, Catalogue, positions, null, 0.0, 96);
         Assert.Equal(ChildId, path.NextBodyId);
 
-        var crossings = AlarmEvents.SoiCrossings(path, Catalogue, ParentId);
+        var crossings = OrbitEvents.SoiCrossings(path, Catalogue, ParentId);
         // A fly-by: it enters the child's sphere, then leaves it again for the parent's.
         Assert.Equal(2, crossings.Count);
         var first = crossings[0];
@@ -386,12 +387,12 @@ public class AlarmClockTests
         var last = path.Current[^1].Relative;
         Assert.InRange((last - positions[ChildId]).Magnitude, 5e6 * 0.99, 5e6 * 1.01);
 
-        Assert.Equal(first.Ut, AlarmEvents.NextSoiCrossing(path, Catalogue, ParentId, 0.0)!.Value.Ut, Eps);
-        Assert.Equal(crossings[1].Ut, AlarmEvents.NextSoiCrossing(path, Catalogue, ParentId, first.Ut + 1.0)!.Value.Ut, Eps);
-        Assert.Null(AlarmEvents.NextSoiCrossing(path, Catalogue, ParentId, crossings[1].Ut + 1.0));
+        Assert.Equal(first.Ut, OrbitEvents.NextSoiCrossing(path, Catalogue, ParentId, 0.0)!.Value.Ut, Eps);
+        Assert.Equal(crossings[1].Ut, OrbitEvents.NextSoiCrossing(path, Catalogue, ParentId, first.Ut + 1.0)!.Value.Ut, Eps);
+        Assert.Null(OrbitEvents.NextSoiCrossing(path, Catalogue, ParentId, crossings[1].Ut + 1.0));
 
         var clock = new AlarmClock();
-        var alarm = clock.AddEvent(AlarmType.Soi, AlarmEvents.SoiTitle("Probe", first, id => Catalogue.First(b => b.Id == id).Name!), first.Ut, 120.0, "pid");
+        var alarm = clock.AddEvent(AlarmType.Soi, OrbitEvents.SoiTitle("Probe", first, id => Catalogue.First(b => b.Id == id).Name!), first.Ut, 120.0, "pid");
         Assert.Equal(first.Ut - 120.0, alarm.Ut, Eps);
         Assert.Contains("enters the sphere of influence of Body B", alarm.Title);
     }
@@ -404,13 +405,13 @@ public class AlarmClockTests
         var patch = new ForwardOrbitPath.Patch(ChildId, points, elements, entryUt: 10.0, exitUt: 900.0, captured: false);
         var path = new ForwardOrbitPath.Result(points, points, ChildId, loop: false, patches: new[] { patch });
 
-        var crossings = AlarmEvents.SoiCrossings(path, Catalogue, ParentId);
+        var crossings = OrbitEvents.SoiCrossings(path, Catalogue, ParentId);
         Assert.Equal(2, crossings.Count);
         Assert.True(crossings[0].Entering);
         Assert.False(crossings[1].Entering);
         Assert.Equal(900.0, crossings[1].Ut, Eps);
         Assert.Equal(ParentId, crossings[1].ToBodyId);
-        Assert.Contains("leaves the sphere of influence of Body B", AlarmEvents.SoiTitle(null, crossings[1], id => Catalogue.First(b => b.Id == id).Name!));
+        Assert.Contains("leaves the sphere of influence of Body B", OrbitEvents.SoiTitle(null, crossings[1], id => Catalogue.First(b => b.Id == id).Name!));
     }
 
     [Fact]
@@ -430,13 +431,13 @@ public class AlarmClockTests
         var el = new OrbitalElements(1e7, 0.3, 0, 0, 0, System.Math.PI * 0.5, 0.0, ParentId);
         const double mu = 1e14;
         var n = TwoBody.MeanMotion(mu, el.SemiMajorAxis);
-        Assert.Equal(System.Math.PI * 0.5 / n, AlarmEvents.NextApsisUt(el, mu, 0.0, apoapsis: true)!.Value, 1e-6);
-        Assert.Equal(System.Math.PI * 1.5 / n, AlarmEvents.NextApsisUt(el, mu, 0.0, apoapsis: false)!.Value, 1e-6);
+        Assert.Equal(System.Math.PI * 0.5 / n, OrbitEvents.NextApsisUt(el, mu, 0.0, apoapsis: true)!.Value, 1e-6);
+        Assert.Equal(System.Math.PI * 1.5 / n, OrbitEvents.NextApsisUt(el, mu, 0.0, apoapsis: false)!.Value, 1e-6);
         // Later: the same orbit, a quarter of a period on, the apoapsis is behind.
         var later = 0.5 * System.Math.PI / n; // M is now pi
-        Assert.Equal(later + 2.0 * System.Math.PI / n, AlarmEvents.NextApsisUt(el, mu, later + 1e-3, apoapsis: true)!.Value, 1e-1);
-        Assert.Null(AlarmEvents.NextApsisUt(el with { Eccentricity = 0.0 }, mu, 0.0, true));
-        Assert.Null(AlarmEvents.NextApsisUt(el with { Eccentricity = 1.2, SemiMajorAxis = -1e7 }, mu, 0.0, false));
+        Assert.Equal(later + 2.0 * System.Math.PI / n, OrbitEvents.NextApsisUt(el, mu, later + 1e-3, apoapsis: true)!.Value, 1e-1);
+        Assert.Null(OrbitEvents.NextApsisUt(el with { Eccentricity = 0.0 }, mu, 0.0, true));
+        Assert.Null(OrbitEvents.NextApsisUt(el with { Eccentricity = 1.2, SemiMajorAxis = -1e7 }, mu, 0.0, false));
     }
 
     // ---- the file ------------------------------------------------------------------------------------------------------------------
@@ -563,7 +564,7 @@ public class AlarmClockTests
             Assert.Equal("Before the save", restored.Alarms[0].Title);
 
             folder.DeleteSavePoint(slug, "quicksave");
-            Assert.False(File.Exists(Path.Combine(folder.GameDirectoryPath(slug), "quicksave" + GameFolder.AlarmsSnapshotExtension)));
+            Assert.False(File.Exists(Path.Combine(folder.GameDirectoryPath(slug), "quicksave" + GameFolder.ModSnapshotExtension(AlarmClockMod.FileName))));
         }
         finally
         {

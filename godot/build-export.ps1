@@ -39,7 +39,9 @@ if ((Split-Path $GodotBin -Leaf) -notlike "*double*") { throw "$GodotBin is not 
 # MSBuild fails with "could not copy ... because it was not found" (Windows MAX_PATH). Use a short checkout path or a subst drive.
 if ($repo.Length -gt 90) { Write-Warning "repository path is $($repo.Length) characters; if the export's project build fails with MSB3030, use a shorter path (subst X: <repo>)" }
 $OutDir = [IO.Path]::GetFullPath($OutDir)
-if ($OutDir.StartsWith($repo, [StringComparison]::OrdinalIgnoreCase)) { throw "OutDir must be outside the repository ($repo)" }
+# Plan 1808 pass B: compare whole path segments. A folder named "<repo>-export" starts with the repository's path but is outside it.
+$repoSegments = $repo.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+if (($OutDir.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar).StartsWith($repoSegments, [StringComparison]::OrdinalIgnoreCase)) { throw "OutDir must be outside the repository ($repo)" }
 if ((Test-Path $OutDir) -and (Get-ChildItem $OutDir -Force | Select-Object -First 1)) { throw "OutDir $OutDir is not empty; use a fresh folder" }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 

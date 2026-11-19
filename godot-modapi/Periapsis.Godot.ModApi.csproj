@@ -1,0 +1,26 @@
+<Project Sdk="Godot.NET.Sdk/4.7.2">
+  <!-- SPDX-License-Identifier: Apache-2.0 -->
+  <!-- Copyright 2026 Onack and the Periapsis contributors -->
+  <!--
+    Plan 1808 pass A: the Godot-side library that the presentation head and every mod's head share. It holds the UI kit (UiKit, UiTheme,
+    DraggablePanel, WindowLayoutStore), the contribution registry a mod uses to add a rail tool, and the sound hook the head implements.
+    It references the engine-free sim and data layers and Godot; it must NEVER reference the Godot head (Periapsis.Godot), or a mod head
+    that references this library would close a cycle (the head imports mods/Heads.props and so references the mod heads).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Periapsis.Godot.ModApi</AssemblyName>
+    <RootNamespace>Periapsis.GodotHead</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Optimize>true</Optimize>
+    <Description>The Godot UI kit and the mod contribution seams shared by the Periapsis head and the mod heads (ADR-019 amendment, plan 1808).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\sim\Periapsis.Sim.csproj" />
+    <ProjectReference Include="..\data\Periapsis.Data.csproj" />
+  </ItemGroup>
+
+</Project>

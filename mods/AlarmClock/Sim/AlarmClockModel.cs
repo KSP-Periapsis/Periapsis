@@ -3,7 +3,7 @@
 using System.Globalization;
 using Periapsis.Data.Config;
 
-namespace Periapsis.Sim.Alarms;
+namespace Periapsis.Mod.AlarmClock;
 
 /// <summary>
 /// What an alarm waits for. The file names (<see cref="AlarmClock.TypeName"/>) are the original's <c>type</c> values: only <c>AlarmTypeManeuver</c> occurs in the install's saves (census, 6 alarms in 45 saves,
@@ -150,6 +150,7 @@ public sealed class AlarmClock
     /// <summary>The most alarms kept.</summary>
     public const int Capacity = 200;
 
+    /// <summary>The alarms, unsorted: the order they were added in. <see cref="Alarms"/> sorts a copy for the readers, so the storage never has to be kept in order.</summary>
     private readonly List<Alarm> _alarms = new();
 
     /// <summary>Raised after any change to the list or to an alarm.</summary>
@@ -211,11 +212,16 @@ public sealed class AlarmClock
         _ => Periapsis.Data.Localization.OwnText.Get("#PERI_sim_al_manual"),
     };
 
+    /// <summary>
+    /// The id a new alarm takes: one more than the largest id held (1 for an empty clock). Ids are never reused while an alarm with the larger one is kept, so an id names one alarm.
+    /// </summary>
     private long NextId()
     {
+        // Step 1: the largest id in use is found by a scan; the clock holds at most <see cref="Capacity"/> alarms, so the scan is short.
         long max = 0;
         foreach (var a in _alarms)
             max = System.Math.Max(max, a.Id);
+        // Step 2: the next id is the one after it, so it is unique among the alarms held.
         return max + 1;
     }
 
@@ -447,10 +453,21 @@ public sealed class AlarmClock
 
     // ---- the file -----------------------------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// Writes a number for the file: the shortest text that reads back as the same double ("R"), in the invariant culture, so a file written on one machine reads on another.
+    /// </summary>
+    /// <param name="v">The number.</param>
     private static string F(double v) => v.ToString("R", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// Makes a text safe to write as one value of the file: a line break becomes the two characters <c>\n</c> (one value stays on one line), and <c>//</c> becomes <c>/ /</c>, because the
+    /// shared format treats <c>//</c> as the start of a comment, so a title with it would be cut short on the next read.
+    /// </summary>
+    /// <param name="text">The title or description (null is written as an empty text).</param>
     private static string Text(string? text) => (text ?? "").Replace("\r", "").Replace("\n", "\\n").Replace("//", "/ /");
 
+    /// <summary>The reverse of <see cref="Text"/> for a line break: <c>\n</c> becomes a real line break. (The <c>//</c> spacing is not undone: the title keeps the space the writer put in.)</summary>
+    /// <param name="text">The value as read from the file.</param>
     private static string Untext(string text) => text.Replace("\\n", "\n");
 
     /// <summary>
@@ -459,16 +476,21 @@ public sealed class AlarmClock
     /// </summary>
     public string ToCfg()
     {
+        // Step 1: the settings are read once; the file is built from the clock as it is now, so a write is always the whole clock (no partial file).
         var s = Settings;
+        // Step 2: the root node is the scenario node the original names (its name key is what <see cref="Parse"/> looks for); the scene list is the original's, kept as written.
         var scenario = new ConfigNode("SCENARIO");
         scenario.Add(new ConfigPair("name", ScenarioName));
         scenario.Add(new ConfigPair("scene", "5, 6, 7, 8"));
+        // Step 3: the three timing settings, written with the shortest exact text (F) so they read back unchanged.
         scenario.Add(new ConfigPair("UIUpdatePeriod", F(s.UiUpdatePeriod)));
         scenario.Add(new ConfigPair("warpChangeTimeSafteyMultiplier", F(s.WarpChangeTimeSafetyMultiplier))); // sic, the original's key
         scenario.Add(new ConfigPair("warpChangeIndicatorDuration", F(s.WarpChangeIndicatorDuration)));
+        // Step 4: one ALARM node per alarm, in the clock's time order (the readers sort anyway, so the file reads the same as the screen).
         var alarms = new ConfigNode("ALARMS");
         foreach (var a in Alarms)
         {
+            // Step 4a: the type is written by its file name (<see cref="TypeName"/>), not by the enum's number, so a new type does not renumber the old ones.
             var node = new ConfigNode("ALARM");
             node.Add(new ConfigPair("type", TypeName(a.Type)));
             node.Add(new ConfigPair("id", a.Id.ToString(CultureInfo.InvariantCulture)));
@@ -490,6 +512,7 @@ public sealed class AlarmClock
             node.Add(new ConfigPair("useBurnTimeMargin", ConfigWriter.FormatBool(a.UseBurnTimeMargin)));
             alarms.Add(node);
         }
+        // Step 5: the alarms node goes under the scenario, then the SETTINGS node: the defaults for new alarms, the sound and its repeat count.
         scenario.Add(alarms);
         var settings = new ConfigNode("SETTINGS");
         settings.Add(new ConfigPair("defaultRawTime", F(s.DefaultRawTime)));
@@ -498,15 +521,19 @@ public sealed class AlarmClock
         settings.Add(new ConfigPair("soundName", s.SoundName));
         settings.Add(new ConfigPair("soundRepeats", s.SoundRepeats.ToString(CultureInfo.InvariantCulture)));
         scenario.Add(settings);
+        // Step 6: the one root node is written to text in the shared format; the caller writes that text to the game's file.
         return ConfigWriter.WriteToString(new ConfigFile(new ConfigElement[] { scenario }));
     }
 
     /// <summary>Reads a clock file (or any text holding an <c>AlarmClockScenario</c> node). Missing keys take their defaults; an alarm of an unknown type is skipped; null or unreadable text gives an empty clock.</summary>
     public static AlarmClock Parse(string? text)
     {
+        // Step 1: the clock starts empty with the default settings; every early return below hands back this empty clock, so a bad file never half-loads.
         var clock = new AlarmClock();
+        // Step 2: null or blank text (a new game has no file) gives the empty clock at once.
         if (string.IsNullOrWhiteSpace(text))
             return clock;
+        // Step 3: the shared parser reads the text; a text it cannot parse (bad syntax) is logged by nobody and read as empty, so one bad file cannot stop the game.
         ConfigParseResult parsed;
         try
         {
@@ -518,6 +545,7 @@ public sealed class AlarmClock
         }
         if (parsed.File is null)
             return clock;
+        // Step 4: find the scenario node by its name. The file may hold other top-level nodes, so only the one this clock wrote is taken.
         ConfigNode? scenario = null;
         foreach (var node in parsed.File.Nodes)
         {
@@ -529,10 +557,12 @@ public sealed class AlarmClock
         }
         if (scenario is null)
             return clock;
+        // Step 5: the timing settings of the scenario node; a missing key keeps its default (see Number), so an older file still reads.
         var s = clock.Settings;
         s.UiUpdatePeriod = Number(scenario, "UIUpdatePeriod", s.UiUpdatePeriod);
         s.WarpChangeTimeSafetyMultiplier = Number(scenario, "warpChangeTimeSafteyMultiplier", s.WarpChangeTimeSafetyMultiplier);
         s.WarpChangeIndicatorDuration = Number(scenario, "warpChangeIndicatorDuration", s.WarpChangeIndicatorDuration);
+        // Step 6: the SETTINGS node holds the defaults for new alarms and the sound; the repeat count is clamped to 0..20 so a hand-edited file cannot repeat a sound forever.
         foreach (var settings in scenario.Nodes)
         {
             if (settings.Name != "SETTINGS")
@@ -544,14 +574,17 @@ public sealed class AlarmClock
                 s.SoundName = sound;
             s.SoundRepeats = (int)System.Math.Clamp(Number(settings, "soundRepeats", s.SoundRepeats), 0, 20);
         }
+        // Step 7: the ALARMS node holds one ALARM node per alarm; each is read in turn.
         foreach (var container in scenario.Nodes)
         {
             if (container.Name != "ALARMS")
                 continue;
             foreach (var node in container.Nodes)
             {
+                // Step 7a: an alarm whose type this build does not know is skipped (a file from a newer build, or a damaged one); the rest still load.
                 if (node.Name != "ALARM" || TypeFromName(First(node, "type")) is not AlarmType type)
                     continue;
+                // Step 7b: each field is read with its key and its default (Number, Flag, First); the title and description undo the file's escaping (Untext).
                 var alarm = new Alarm
                 {
                     Type = type,
@@ -572,20 +605,36 @@ public sealed class AlarmClock
                     MarginEntry = Number(node, "marginEntry", 0),
                     UseBurnTimeMargin = Flag(node, "useBurnTimeMargin", false),
                 };
+                // Step 7c: an id already held (a duplicate in a damaged file) is dropped to 0, so Add gives the alarm a fresh id instead of two alarms sharing one.
                 if (alarm.Id > 0 && clock.Find(alarm.Id) is not null)
                     alarm.Id = 0;
+                // Step 7d: the alarm joins the clock through Add, which gives an id to one that has none and refuses one past the capacity.
                 clock.Add(alarm);
             }
         }
+        // Step 8: the clock as read; the caller keeps it (the mod's Attach) and writes it back on the next change.
         return clock;
     }
 
+    /// <summary>The first value of a key in a node, trimmed, or null when the key is not there.</summary>
+    /// <param name="node">The node to read.</param>
+    /// <param name="key">The key's name.</param>
     private static string? First(ConfigNode node, string key) => node.GetValues(key) is { Count: > 0 } v ? v[0].Trim() : null;
 
+    /// <summary>A key's value as a finite number (invariant culture), or <paramref name="fallback"/> when the key is missing, not a number, or not finite.</summary>
+    /// <param name="node">The node to read.</param>
+    /// <param name="key">The key's name.</param>
+    /// <param name="fallback">The value when the key does not give a number.</param>
     private static double Number(ConfigNode node, string key, double fallback) =>
         First(node, key) is { } v && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : fallback;
 
-    // The original writes Yes/No for actionMessage and True/False for the rest.
+    /// <summary>
+    /// A key's value as a flag: True or Yes is true, False or No is false (either case), and anything else gives <paramref name="fallback"/>. The original writes Yes/No for
+    /// actionMessage and True/False for the rest, so both words are read for every flag.
+    /// </summary>
+    /// <param name="node">The node to read.</param>
+    /// <param name="key">The key's name.</param>
+    /// <param name="fallback">The value when the key is missing or not a flag word.</param>
     private static bool Flag(ConfigNode node, string key, bool fallback) => First(node, key) switch
     {
         null => fallback,

@@ -4,7 +4,9 @@ using System;
 using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using Godot;
+using Periapsis.GodotHead.Mods;
 using Periapsis.GodotHead.Ui;
+using Periapsis.Mod.AlarmClock.Head;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead.Tracking;
@@ -98,44 +100,65 @@ public sealed partial class TrackingStationView : CanvasLayer
     private string? _selectedKey;
     private Control _root = null!;
     private readonly HBoxContainer _topRow;
-    private Button? _alarmsButton;
+    /// <summary>Plan 1808 pass A: the station's mod tool windows, by the tool's key (null until <see cref="BindAlarms"/>).</summary>
+    private ModToolWindows? _modWindows;
 
-    /// <summary>Plan 1391: the alarm clock window (null until <see cref="BindAlarms"/>).</summary>
-    public AlarmClockWindow? AlarmClock { get; private set; }
+    /// <summary>Plan 1808 pass A: the top bar's button of each mod tool, by the tool's key.</summary>
+    private readonly Dictionary<string, Button> _modButtons = new();
 
-    /// <summary>Plan 1391: the top bar's Alarms button (null until <see cref="BindAlarms"/>).</summary>
-    public Button? AlarmsButton => _alarmsButton;
+    /// <summary>Plan 1391: the alarm clock window (null until <see cref="BindAlarms"/>): the clock's window among the station's mod tools.</summary>
+    public AlarmClockWindow? AlarmClock => _modWindows?.Window(AlarmClockHead.Key) as AlarmClockWindow;
 
-    /// <summary>Plan 1391: adds the alarm clock to the station (the station has no tool rail: a button in the top bar opens the window). Call once, after the view is in the tree.</summary>
+    /// <summary>Plan 1391: the top bar's Alarms button (null until <see cref="BindAlarms"/>): the clock's button among the mod tool buttons.</summary>
+    public Button? AlarmsButton => _modButtons.TryGetValue(AlarmClockHead.Key, out var button) ? button : null;
+
+    /// <summary>
+    /// Plan 1391 (plan 1808 pass A: the station's mod tools): adds the tools that appear on the station. The station has no tool rail: each tool is a button in the top
+    /// bar that opens its window below it. Call once, after the view is in the tree.
+    /// </summary>
     public void BindAlarms(Periapsis.Sim.Presentation.DemoFreePlaySession session, Func<int, string?> switchTo)
     {
-        if (AlarmClock is not null)
+        // Step 1: bound once; a second call is ignored, as before.
+        if (_modWindows is not null)
             return;
-        AlarmClock = new AlarmClockWindow(session, switchTo, outsideFlight: true); // plan 1654
-        _root.AddChild(AlarmClock);
-        AlarmClock.Resized += Place;
-        _alarmsButton = UiKit.ActionButton(Txt.Get("#PERI_tool_alarms"), Txt.Get("#PERI_tool_alarms_tip"));
-        _alarmsButton.Name = "AlarmsButton";
-        _alarmsButton.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
-        _alarmsButton.CustomMinimumSize = new Vector2(UiTheme.Px(100f), UiTheme.Px(UiTheme.ActionButtonHeight));
-        _alarmsButton.Pressed += () =>
+        // Step 2: the station's windows take the station's switch; they sit outside the flight (plan 1654), which the window's own factory decides from the screen.
+        _modWindows = new ModToolWindows(ModSurface.Station, session, switchTo);
+        // Step 3: each tool gets its window in the tree, and a top-bar button before the Back button (the buttons keep the order the tools were found in).
+        foreach (var tool in _modWindows.Tools)
         {
-            AlarmClock.Visible = !AlarmClock.Visible;
-            UiKit.SetButtonLook(_alarmsButton, AlarmClock.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
-            Place();
-        };
-        AlarmClock.VisibilityChanged += () => UiKit.SetButtonLook(_alarmsButton, AlarmClock.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
-        _topRow.AddChild(_alarmsButton);
-        _topRow.MoveChild(_alarmsButton, _back.GetIndex());
+            var key = tool.Key;
+            var window = _modWindows.Window(key)!;
+            _root.AddChild(window);
+            window.Resized += Place;
+            // Step 4: the top-bar button, in the station's style (a fixed width at the shrink end of the bar).
+            var button = UiKit.ActionButton(Txt.Get(tool.LabelKey), Txt.Get(tool.TooltipKey));
+            button.Name = tool.ToolId + "Button";
+            button.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
+            button.CustomMinimumSize = new Vector2(UiTheme.Px(100f), UiTheme.Px(UiTheme.ActionButtonHeight));
+            // Step 5: a press shows or hides the window; the button is lit while the window is open (also when a fired alarm opens it).
+            button.Pressed += () =>
+            {
+                window.Visible = !window.Visible;
+                UiKit.SetButtonLook(button, window.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+                Place();
+            };
+            window.VisibilityChanged += () => UiKit.SetButtonLook(button, window.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+            _topRow.AddChild(button);
+            _topRow.MoveChild(button, _back.GetIndex());
+            _modButtons[key] = button;
+        }
         Place();
     }
 
-    /// <summary>Plan 1391: opens the alarm clock window (an alarm fired); no change when it is open or not bound.</summary>
-    public void ShowAlarmClock()
+    /// <summary>
+    /// Plan 1808 pass A: opens a mod tool's window on the station (a fired alarm asks for it); no change when it is open or when the station does not show the tool.
+    /// The top-bar button is lit through its visibility handler.
+    /// </summary>
+    public void OpenModTool(string key)
     {
-        if (AlarmClock is { Visible: false })
+        if (_modWindows?.Window(key) is { Visible: false } window)
         {
-            AlarmClock.Visible = true;
+            window.Visible = true;
             Place();
         }
     }
@@ -1045,10 +1068,16 @@ public sealed partial class TrackingStationView : CanvasLayer
             columnTop = (float)(margin + Overlays.Size.Y + gap);
         }
         // Plan 1391: the alarm clock window, left of the right-hand column (unless the player moved it).
-        if (AlarmClock is { Visible: true, Moved: false } alarmWindow)
+        // Plan 1808 pass A: every mod window of the station (the clock's among them) gets the same placement, when it is shown and the player has not moved it.
+        if (_modWindows is not null)
         {
-            alarmWindow.Size = new Vector2(alarmWindow.Size.X, 0);
-            alarmWindow.Position = new Vector2(size.X - margin - infoWidth - gap - alarmWindow.Size.X, margin);
+            foreach (var window in _modWindows.Windows)
+            {
+                if (window is not DraggablePanel { Visible: true, Moved: false } alarmWindow)
+                    continue;
+                alarmWindow.Size = new Vector2(alarmWindow.Size.X, 0);
+                alarmWindow.Position = new Vector2(size.X - margin - infoWidth - gap - alarmWindow.Size.X, margin);
+            }
         }
         _infoScroll.CustomMinimumSize = Vector2.Zero;
         _infoPanel.Size = new Vector2(infoWidth, 0);

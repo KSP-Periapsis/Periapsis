@@ -5,7 +5,9 @@ using System.Globalization;
 using Godot;
 using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Scene;
+using Periapsis.GodotHead.Mods;
 using Periapsis.GodotHead.Ui;
+using Periapsis.Mod.AlarmClock.Head;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
 
@@ -96,8 +98,14 @@ public partial class Hud : CanvasLayer
     /// <summary>The message window the rail's Messages button opens (plan 364); null until the node is in the tree. (<see cref="Messages"/> is the toast line.)</summary>
     public MessagesWindow? Inbox { get; private set; }
 
-    /// <summary>Plan 1391: the alarm clock window the rail's Alarms button opens (flight and map).</summary>
-    public AlarmClockWindow? AlarmClock { get; private set; }
+    /// <summary>Plan 1808 pass A: the flight's mod tool windows (the alarm clock's and any other mod's), by the tool's key; made with the flight's panels.</summary>
+    private ModToolWindows? _modWindows;
+
+    /// <summary>
+    /// Plan 1391: the alarm clock window the rail's Alarms button opens (flight and map). Plan 1808 pass A: the clock's own window, found through the mods' tools
+    /// (the clock is a mod); null until the panels are built. Kept for the harness, which reads the clock's rows and buttons.
+    /// </summary>
+    public AlarmClockWindow? AlarmClock => _modWindows?.Window(AlarmClockHead.Key) as AlarmClockWindow;
 
     /// <summary>Plan 1404: the big scan map the rail's Scan map tool opens (flight and map view); centred on the screen, not in the tool panel column.</summary>
     public ScanMapWindow? ScanMap { get; private set; }
@@ -349,8 +357,10 @@ public partial class Hud : CanvasLayer
         root.MoveChild(TargetMarker, 0); // under every panel
         Inbox = new MessagesWindow(_session.Messages);
         root.AddChild(Inbox);
-        AlarmClock = new AlarmClockWindow(_session, index => _session.SwitchControlTo(index));
-        root.AddChild(AlarmClock);
+        // Plan 1808 pass A: every mod tool that appears in the flight gets its window here (the alarm clock's is one), made from the mod's contribution.
+        _modWindows = new ModToolWindows(ModSurface.Flight, _session, index => _session.SwitchControlTo(index));
+        foreach (var window in _modWindows.Windows)
+            root.AddChild(window);
         ScanMap = new ScanMapWindow(_session);
         root.AddChild(ScanMap);
         ScanSmallMap = new ScanSmallMapWindow(_session);
@@ -377,8 +387,8 @@ public partial class Hud : CanvasLayer
                 TogglePanel(Transfer, id);
             else if (id == ToolRail.MessagesId)
                 TogglePanel(Inbox, id);
-            else if (id == ToolRail.AlarmsId)
-                TogglePanel(AlarmClock, id);
+            else if (_modWindows?.Window(id) is { } modWindow)
+                TogglePanel(modWindow, id); // Plan 1808 pass A: a mod's tool (its key is its rail id).
             else if (id == ToolRail.ScanMapId)
                 TogglePanel(ScanMap, id);
             else if (id == ToolRail.ScanSmallMapId)
@@ -393,6 +403,10 @@ public partial class Hud : CanvasLayer
                 ShowManoeuvre(!ManoeuvreOpen);
         }, contracts: ContractTracker is not null);
         root.AddChild(Rail);
+        // Plan 1808 pass A: a mod's tool goes on the rail with the label and tooltip its keys name, under its key as the rail id. Pass B: in front of the stock
+        // tool its contribution names (RailBefore), or after the stock tools when it names none.
+        foreach (var tool in ModUi.ToolsFor(ModSurface.Flight))
+            Rail.AddExtra(tool.Key, Txt.Get(tool.LabelKey), tool.Icon(), Txt.Get(tool.TooltipKey), tool.RailBefore);
         Heat = new HeatIndicatorView();
         root.AddChild(Heat);
         Stress = new HeatIndicatorView();
@@ -453,7 +467,8 @@ public partial class Hud : CanvasLayer
         Vessels.Resized += Place;
         Transfer.Resized += Place;
         Inbox.Resized += Place;
-        AlarmClock.Resized += Place;
+        foreach (var window in _modWindows!.Windows)
+            window.Resized += Place; // Plan 1808 pass A: every mod tool's window is placed like the stock panels.
         if (ContractTracker is not null)
             ContractTracker.Resized += Place;
         Heat.Resized += Place;
@@ -543,11 +558,14 @@ public partial class Hud : CanvasLayer
         }
     }
 
-    /// <summary>Plan 1391: opens the alarm clock window (an alarm fired); no change when it is open.</summary>
-    public void ShowAlarmClock()
+    /// <summary>
+    /// Plan 1808 pass A: opens a mod's tool window (by its key) on the flight; no change when it is open or when the flight does not show the tool. A fired alarm
+    /// reaches it through the alarm clock's head (replacing the alarm-only ShowAlarmClock of plan 1391).
+    /// </summary>
+    public void OpenModTool(string toolKey)
     {
-        if (AlarmClock is { Visible: false })
-            TogglePanel(AlarmClock, ToolRail.AlarmsId);
+        if (_modWindows?.Window(toolKey) is { Visible: false } window)
+            TogglePanel(window, toolKey);
     }
 
     /// <summary>Opens or closes the resources panel (the rail's Resources button).</summary>
@@ -561,9 +579,16 @@ public partial class Hud : CanvasLayer
     }
 
     /// <summary>The movable tool panels in the order they are laid out from the right (plan 422 adds the contract tracker in a career game).</summary>
-    private Control[] ToolPanels() => ContractTracker is null
-        ? new Control[] { Crew!, Vessels!, Transfer!, Inbox!, Overlays!, AlarmClock! }
-        : new Control[] { Crew!, Vessels!, Transfer!, Inbox!, Overlays!, AlarmClock!, ContractTracker };
+    private Control[] ToolPanels()
+    {
+        // Plan 1808 pass A: the mods' windows come after the stock panels, in the order the mods were found (the alarm clock's is the first of them).
+        var panels = new System.Collections.Generic.List<Control> { Crew!, Vessels!, Transfer!, Inbox!, Overlays! };
+        if (_modWindows is not null)
+            panels.AddRange(_modWindows.Windows);
+        if (ContractTracker is not null)
+            panels.Add(ContractTracker);
+        return panels.ToArray();
+    }
 
     /// <summary>Plan 363: puts a movable panel at its default place, unless the player has moved it: it then keeps the place stored for the current screen.</summary>
     private static void SetPlace(Control panel, Vector2 position)

@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System.Diagnostics;
 using Periapsis.Data.Tests;
+using Periapsis.Mod.AlarmClock;
 using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Orbit;
@@ -267,7 +268,7 @@ public class NodesOnLaterPatchesTests
         // Past the periapsis of an escape hyperbola: the vessel's own conic has none ahead.
         var path = PutOnEscapePath(session, 1.0);
         var vessel = session.World.Vessels[0].Vessel;
-        Assert.Null(Periapsis.Sim.Alarms.AlarmEvents.NextApsisUt(vessel.Elements, HomeMu, now, apoapsis: false));
+        Assert.Null(Periapsis.Sim.Transfer.OrbitEvents.NextApsisUt(vessel.Elements, HomeMu, now, apoapsis: false));
         var star = path.Patches[0];
 
         var ut = session.PredictedApsisUt(DemoFreePlaySession.PrimaryVesselIndex, apoapsis: false);
@@ -286,7 +287,7 @@ public class NodesOnLaterPatchesTests
         session.World.ReplaceVessel(0, new RailsVessel(StarId, el, now, "Solar"));
         var ut = session.PredictedApsisUt(DemoFreePlaySession.PrimaryVesselIndex, apoapsis: false);
         Assert.NotNull(ut);
-        var expected = Periapsis.Sim.Alarms.AlarmEvents.NextApsisUt(el, StarMu, now, apoapsis: false)!.Value;
+        var expected = Periapsis.Sim.Transfer.OrbitEvents.NextApsisUt(el, StarMu, now, apoapsis: false)!.Value;
         Assert.Equal(expected, ut!.Value, 3);
     }
 }
