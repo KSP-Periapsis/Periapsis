@@ -148,7 +148,8 @@ public static class PoweredPhysics
             double gimbalYawRadians = 0.0,
             Vec3 extraWorldAcceleration = default,
             IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null,
-            Quat? gimbalAxes = null)
+            Quat? gimbalAxes = null,
+            Vec3 gimbalTorque = default)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(bodyFrameParts);
@@ -217,7 +218,7 @@ public static class PoweredPhysics
             state, inventory, mu, deltaTime, thruster, attitude, bodyFrameParts, dragCubesByPartName,
             vesselPhysics, momentOfInertia, controlTorque, atmosphere, flowMode, applied, direction,
             rotationPeriodSeconds, liftingSurfacesByPartName, extraWorldAcceleration, thrusterGroups,
-            dragOcclusion: dragOcclusion);
+            dragOcclusion: dragOcclusion, gimbalTorque: gimbalTorque);
     }
 
     /// <summary>
@@ -663,6 +664,7 @@ public static class PoweredPhysics
         Vec3 extraWorldAcceleration = default,
         IReadOnlyList<ActiveEngines.ThrusterGroup>? thrusterGroups = null,
         Periapsis.Sim.Aero.VesselDragOcclusion? dragOcclusion = null,
+        Vec3 gimbalTorque = default,
         int depth = 0)
     {
         // Per-group feed (plan 046 Phase B): drop dry groups and fly on the live ones' combined
@@ -737,11 +739,15 @@ public static class PoweredPhysics
         // Plan 1656: thrust whose line misses the centre of mass turns the craft. The force above acts at the engines,
         // not at the centre of mass, so its moment r x F (body frame, CoM-relative arms) joins the control torque for
         // the burn. Before this only a gimbal deflection gave thrust any moment, and an off-centre engine flew straight.
+        // Plan 1896 (ported from 1890): the gimbal's own torque (the gimbal part of controlTorque) is the moment of this same thrust line
+        // turned by the deflection, so it is taken out here before the line's moment goes in. Counting both doubled a
+        // deflected engine's torque (a 2 degree deflection gave 0.83 MN m against 0.41 MN m of r x F). Without a thrust
+        // line to carry it (no engine groups), the gimbal torque stays in controlTorque.
         var burnTorque = controlTorque;
         if (thrustN > 0 && CentreOfThrustBody(thrusterGroups, bodyFrameParts) is { } centreOfThrust)
         {
             var directionBody = attitude.Orientation.Inverse.Rotate(direction);
-            burnTorque += Vec3.Cross(centreOfThrust, directionBody * thrustN);
+            burnTorque = controlTorque - gimbalTorque + Vec3.Cross(centreOfThrust, directionBody * thrustN);
         }
 
         var (thrustBurn, aeroBurn) = SplitExtraVesselAero(
@@ -794,7 +800,7 @@ public static class PoweredPhysics
                 afterBurnState, invAfter, mu, coastDt, thruster, attitudeAfterBurn, bodyFrameParts,
                 dragCubesByPartName, vesselPhysics, momentOfInertia, controlTorque, atmosphere, flowMode, throttle,
                 thrustDirectionOverride, rotationPeriodSeconds, liftingSurfacesByPartName, extraWorldAcceleration,
-                thrusterGroups, dragOcclusion, depth + 1);
+                thrusterGroups, dragOcclusion, gimbalTorque, depth + 1);
             var wBurn = tFire / deltaTime;
             var wRest = coastDt / deltaTime;
             var restAero = rest.Item7.NetForce.SqrMagnitude > 0 ? rest.Item7 : burnAero;

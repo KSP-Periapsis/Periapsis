@@ -956,7 +956,8 @@ public sealed class FlightSession
                     gimbalPitchRadians: gimbalPitch, gimbalYawRadians: gimbalYaw,
                     extraWorldAcceleration: rcsTranslationAccel,
                     thrusterGroups: thrusterGroups,
-                    gimbalAxes: k);
+                    gimbalAxes: k,
+                    gimbalTorque: gimbalTorque_Captured);
 
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fs.step-with-attitude", ref lapS);
                 // Capture the separated control torque components (body frame)
