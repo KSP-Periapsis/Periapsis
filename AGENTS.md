@@ -120,6 +120,12 @@ needs the install is `[InstallFact]` in a class tagged `Install`. Load the part 
 (`PartCatalogueFrom`, `BodiesFromInstall`, `StockBodiesText`), not by calling `PartCatalogue.FromDirectory` on the install again
 per test: the shared result is read-only. `tools/test-timings.ps1` / `.sh` list the slowest tests and per-class totals.
 
+**A test puts back every process-wide value it changes** (owner, 2026-11-23). Tests share one process, so a static a test sets
+(a selection, a "current" object, a singleton, an environment variable, a cached root) is what every later test sees. Set it
+through a scope that restores the old value on dispose, or restore it in `finally`; never leave it for the next test. Running
+your class alone does not catch this. On 2026-11-23 the mod branch's full suite had 26 failures that all passed alone, every
+one a value an earlier test left set (plans 1999 to 2004 there).
+
 **Install-backed tests (plan 292, 759).** About 330 test classes read the reference install (`KspCorpus`). They find it
 through `PERIAPSIS_KSP_INSTALL` or by walking up from the test binary to an install folder sitting next to
 this repository. A worktree outside the KSP workshop folder (a scratchpad or temp worktree) finds nothing and
