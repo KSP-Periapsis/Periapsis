@@ -196,6 +196,11 @@ Three fixture facts, each of which has silently invalidated a test:
   `CarryAttitude` (the landed co-rotation) never runs and a landed-attitude test passes on broken code (plan 096).
   Give such a test its own body with `rotPeriod` set.
 
+- **A test that presses a button waits until the UI has settled first** (owner, 2026-11-23). Windows and menus
+  animate open and shut, and a press during that animation is ignored (MechJeb's menu takes about 1 s and drops
+  presses while OPENING/CLOSING; plan 1985's tests pressed again after a fixed 0.5 s and read as a stand-in bug).
+  Step until the state is settled, with a generous bound, before every press; never press on a fixed short delay.
+
 - **Stability assist is on by default, so a "stick centred" flight test with assist off measures the airframe, not what the player sees.**
   A plane hands off settles where its pitch moment is zero (the stock `Aeris 4A`: AoA -1.2 degrees, level at 300 m/s needs 4.1); with assist on the
   trim integrator holds it level (plan 355). Set `StabilityAssistEnabled` explicitly and say which in the test's name. `Plane355` (the `Aeris 4A` at
