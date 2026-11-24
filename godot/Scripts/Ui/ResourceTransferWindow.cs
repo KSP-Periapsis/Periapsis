@@ -66,8 +66,7 @@ public sealed partial class ResourceTransferWindow : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        column.AddChild(UiKit.TitleBar(this, Txt.Get("#PERI_rt_title"), out var close));
-        close.Pressed += () => Finished?.Invoke(this);
+        column.AddChild(UiKit.TitleBar(this, Txt.Get("#PERI_rt_title"), out _, () => Finished?.Invoke(this)));
         _source = UiKit.Text(_partTitle, UiTheme.FontBody, UiTheme.Text);
         _source.Name = "Source";
         column.AddChild(_source);

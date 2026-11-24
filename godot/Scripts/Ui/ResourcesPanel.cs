@@ -50,14 +50,10 @@ public sealed partial class ResourcesPanel : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
-        var header = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var title = UiKit.Text("RESOURCES", UiTheme.FontHeading, UiTheme.Text);
-        title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _scope = UiKit.IconButton(null, Txt.Get("#PERI_res_whole_vessel"), Txt.Get("#PERI_res_scope_tip"));
         _scope.CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.WarpButtonHeight));
         _scope.Pressed += () => _thisStage = !_thisStage;
-        header.AddChild(title);
-        header.AddChild(_scope);
+        var header = UiKit.TitleBar(this, "RESOURCES", out _, _scope);
         _rows = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         _rows.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
         column.AddChild(header);

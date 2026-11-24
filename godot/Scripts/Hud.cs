@@ -407,6 +407,26 @@ public partial class Hud : CanvasLayer
         // tool its contribution names (RailBefore), or after the stock tools when it names none.
         foreach (var tool in ModUi.ToolsFor(ModSurface.Flight))
             Rail.AddExtra(tool.Key, Txt.Get(tool.LabelKey), tool.Icon(), Txt.Get(tool.TooltipKey), tool.RailBefore);
+        // Plan 2021: a tool window lights its rail button while it is shown, however it closed (its rail button, its title bar's X, Escape).
+        FollowRail(Crew, ToolRail.CrewId);
+        FollowRail(Resources, ToolRail.ResourcesId);
+        FollowRail(Overlays, ToolRail.OverlaysId);
+        FollowRail(Vessels, ToolRail.VesselsId);
+        FollowRail(Transfer, ToolRail.TransferId);
+        FollowRail(Inbox, ToolRail.MessagesId);
+        FollowRail(ScanMap, ToolRail.ScanMapId);
+        FollowRail(ScanSmallMap, ToolRail.ScanSmallMapId);
+        FollowRail(ScanInstruments, ToolRail.ScanInstrumentsId);
+        FollowRail(ContractTracker, ToolRail.ContractsId);
+        FollowRail(Manoeuvre, ToolRail.ManoeuvreId);
+        if (Manoeuvre is not null)
+            Manoeuvre.VisibilityChanged += () =>
+            {
+                if (!Manoeuvre.Visible)
+                    Manoeuvre.CancelDrag();
+            };
+        foreach (var tool in _modWindows.Tools)
+            FollowRail(_modWindows.Window(tool.Key), tool.Key);
         Heat = new HeatIndicatorView();
         root.AddChild(Heat);
         Stress = new HeatIndicatorView();
@@ -576,6 +596,18 @@ public partial class Hud : CanvasLayer
         Resources.Visible = !Resources.Visible;
         Rail.SetOpen(ToolRail.ResourcesId, Resources.Visible);
         Place();
+    }
+
+    /// <summary>Plan 2021: a tool window's rail button shows it open while it is shown, however it was closed; the panels behind it are laid out again.</summary>
+    private void FollowRail(Control? panel, string id)
+    {
+        if (panel is null)
+            return;
+        panel.VisibilityChanged += () =>
+        {
+            Rail?.SetOpen(id, panel.Visible);
+            CallDeferred(nameof(Place));
+        };
     }
 
     /// <summary>The movable tool panels in the order they are laid out from the right (plan 422 adds the contract tracker in a career game).</summary>

@@ -38,15 +38,24 @@ public sealed partial class CareerUiCheck
         var inside = rect.Position.X >= -1 && rect.Position.Y >= -1 && rect.End.X <= view.Size.X + 1 && rect.End.Y <= view.Size.Y + 1;
         var close = window.FindChild("Close", true, false) as Button;
         var scrolls = window.FindChildren("*", "ScrollContainer", true, false).Count;
-        _windows.Add(new { label, x = (int)rect.Position.X, y = (int)rect.Position.Y, width = (int)rect.Size.X, height = (int)rect.Size.Y, inside, closeButton = close is not null, scrollAreas = scrolls });
+        // Plan 2021: the close X is a drawn cross in the window's title bar, at its top right.
+        var bar = close?.GetParent() as Control;
+        var closeRect = close?.GetGlobalRect() ?? new Rect2();
+        var inTitleBar = bar is not null && bar.Name.ToString() == "TitleBar" && bar.GetGlobalRect().Encloses(closeRect);
+        var topRight = inTitleBar && closeRect.GetCenter().X > rect.GetCenter().X && closeRect.Position.Y - rect.Position.Y < 60;
+        var drawn = close is { Text.Length: 0 } && close.FindChild("Glyph", false, false) is not null;
+        _windows.Add(new { label, x = (int)rect.Position.X, y = (int)rect.Position.Y, width = (int)rect.Size.X, height = (int)rect.Size.Y, inside, closeButton = close is not null, scrollAreas = scrolls, closeInTitleBar = inTitleBar, closeTopRight = topRight, closeDrawn = drawn });
         Check(inside, $"{label} must lie inside the screen (rect {rect}, screen {view.Size})");
         Check(close is not null, $"{label} must have a Close button");
+        Check(inTitleBar, $"{label}: the close X must lie in the window's title bar ({close?.GetGlobalRect()} in {bar?.GetGlobalRect()})");
+        Check(topRight, $"{label}: the close X must sit at the top right of the window");
+        Check(drawn, $"{label}: the close X must be a drawn cross (no text, a Glyph child)");
         Shot(shot);
-        // Closed by its Close button or, for half of them, by Escape (the window takes the key before the space centre's pause menu does).
+        // Closed by its X (a real click on it) or, for half of them, by Escape (the window takes the key before the space centre's pause menu does).
         if (escape)
             PressEscape();
-        else
-            Press(close);
+        else if (close is not null)
+            FlowCheckInput.Click(window.GetViewport(), closeRect.GetCenter());
     }
 
     private void Window(string label, string shot, Action open, Func<Control?> get, bool escape = false)
@@ -165,6 +174,21 @@ public sealed partial class CareerUiCheck
         Window("Administration", "career-ui-administration.png", () => Flight.ClickFacility("Administration"), () => Flight.Hub!.View.Administration);
         Window("Astronaut Complex", "career-ui-astronaut-complex.png", () => Flight.ClickFacility("AstronautComplex"), () => Flight.Hub!.View.Complex, escape: true);
         Window("Facility panel", "career-ui-facility-panel.png", () => Flight.OpenFacilityInfo("Administration"), () => Flight.Hub!.View.FacilityInfo, escape: true);
+
+        // Plan 2021: the hub's message and contract windows are opened by their rail buttons; the button lights while the window is shown, its X closes the window
+        // and the button goes dark again.
+        DoThenWait(() => Flight.Hub!.View.ToggleInbox(true), 2);
+        WaitSeconds(0.9);
+        Do(() => Check(UiKit.LookOf(Flight.Hub!.View.MessageButton) == UiKit.ButtonLook.Active, "the message button must light while its window is open"));
+        Do(() => CheckWindow("Messages", "career-ui-messages.png", Flight.Hub!.View.Inbox, false));
+        WaitSeconds(0.3);
+        Do(() => Check(Flight.Hub!.View.Inbox is not { Visible: true } && UiKit.LookOf(Flight.Hub!.View.MessageButton) == UiKit.ButtonLook.Idle, "the X of the messages window must close it and the message button must go dark"));
+        DoThenWait(() => Flight.Hub!.View.ToggleContracts(Flight.Session!, true), 2);
+        WaitSeconds(0.9);
+        Do(() => Check(UiKit.LookOf(Flight.Hub!.View.ContractsButton) == UiKit.ButtonLook.Active, "the contracts button must light while its window is open"));
+        Do(() => CheckWindow("Contracts", "career-ui-contracts.png", Flight.Hub!.View.ContractsPanel, false));
+        WaitSeconds(0.3);
+        Do(() => Check(Flight.Hub!.View.ContractsPanel is not { Visible: true } && UiKit.LookOf(Flight.Hub!.View.ContractsButton) == UiKit.ButtonLook.Idle, "the X of the contracts window must close it and the contracts button must go dark"));
 
         // D. The assembly building: the top bar and the summary strip inside the screen and between the side panels; the launch cost with the strategy's discount.
         DoThenWait(() => Flight.OpenEditor(CraftFacility.Vab)?.LoadFile(InstallCraft("VAB", "Science Jr")), 2);

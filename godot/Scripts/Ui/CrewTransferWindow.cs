@@ -44,8 +44,7 @@ public sealed partial class CrewTransferWindow : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        column.AddChild(UiKit.TitleBar(this, "TRANSFER CREW", out var close));
-        close.Pressed += () => Finished?.Invoke(this);
+        column.AddChild(UiKit.TitleBar(this, "TRANSFER CREW", out _, () => Finished?.Invoke(this)));
         // The original's words: "Select a part to transfer <name> to".
         _prompt = UiKit.Text(Txt.Get("#PERI_ctw_select_part", crewName),UiTheme.FontBody, UiTheme.TextDim);
         _prompt.Name = "Prompt";

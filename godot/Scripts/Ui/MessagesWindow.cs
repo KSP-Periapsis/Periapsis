@@ -47,12 +47,7 @@ public sealed partial class MessagesWindow : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
-        var title = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var heading = UiKit.Text("MESSAGES", UiTheme.FontHeading, UiTheme.Text);
-        heading.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        heading.MouseFilter = MouseFilterEnum.Ignore;
-        title.AddChild(heading);
-        column.AddChild(title);
+        column.AddChild(UiKit.TitleBar(this, "MESSAGES", out _));
         _header = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _header.Name = "Header";
         column.AddChild(_header);

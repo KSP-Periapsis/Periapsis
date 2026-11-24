@@ -47,7 +47,7 @@ public sealed partial class VesselsPanel : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
-        column.AddChild(UiKit.Text("VESSELS", UiTheme.FontHeading, UiTheme.Text));
+        column.AddChild(UiKit.TitleBar(this, "VESSELS", out _));
         _typeRow = new VesselTypeFilterRow(); // plan 1426: the kinds shown, here and on the map (shared with the Tracking Station)
         column.AddChild(_typeRow);
         _header = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);

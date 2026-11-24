@@ -322,6 +322,9 @@ public static class UiKit
         button.AddThemeStyleboxOverride("disabled", ButtonStyle(ButtonLook.Disabled));
     }
 
+    /// <summary>Plan 2021: the look last set on a button (null when none was set): the harness reads a toggle's state through it.</summary>
+    public static ButtonLook? LookOf(Button button) => LooksSet.TryGetValue(button, out var shown) ? shown.Key.Item1 : null;
+
     private sealed class HotkeyBox
     {
         public string Action = "";
@@ -553,6 +556,40 @@ public static class UiKit
         var dir = up ? 1f : -1f;
         icon.DrawLine(new Vector2(x, tail), new Vector2(x, tip + dir * s * 0.2f), tint, line, true);
         icon.DrawColoredPolygon(new[] { new Vector2(x - s * 0.3f, tip + dir * s * 0.38f), new Vector2(x + s * 0.3f, tip + dir * s * 0.38f), new Vector2(x, tip) }, tint);
+    }
+
+    /// <summary>Plan 2021: draws a cross (the close X of a title bar) into the square <paramref name="s"/>.</summary>
+    public static void DrawCross(Control icon, float s, Color tint)
+    {
+        var line = Mathf.Max(1.5f, s * 0.12f);
+        var a = s * 0.27f;
+        var b = s * 0.73f;
+        icon.DrawLine(new Vector2(a, a), new Vector2(b, b), tint, line, true);
+        icon.DrawLine(new Vector2(b, a), new Vector2(a, b), tint, line, true);
+    }
+
+    /// <summary>
+    /// Plan 2021: the close button of a window's title bar, a drawn cross named <c>Close</c> at the title button's size, with <paramref name="tooltip"/>. The caller connects
+    /// what it does: a title bar hides its window (or runs the <c>onClose</c> it is given), and a window with its own close path runs that path.
+    /// </summary>
+    public static Button CloseButton(string tooltip)
+    {
+        var button = new Button
+        {
+            Name = "Close",
+            TooltipText = tooltip,
+            FocusMode = Control.FocusModeEnum.None,
+            CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight)),
+        };
+        var icon = new Control { Name = "Glyph", MouseFilter = Control.MouseFilterEnum.Ignore };
+        icon.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect, Control.LayoutPresetMode.KeepSize, (int)(UiTheme.Px(UiTheme.WarpButtonHeight) * 0.25f));
+        var hovered = false;
+        icon.Draw += () => DrawCross(icon, (float)Mathf.Min(icon.Size.X, icon.Size.Y), hovered ? UiTheme.Text : UiTheme.TextDim);
+        button.AddChild(icon);
+        button.MouseEntered += () => { hovered = true; icon.QueueRedraw(); };
+        button.MouseExited += () => { hovered = false; icon.QueueRedraw(); };
+        button.Pressed += () => Clicked?.Invoke();
+        return button;
     }
 
     /// <summary>Plan 386: the radar-altitude icon, drawn: an arrow pointing down onto a ground line. <paramref name="size"/> is unscaled pixels.</summary>
@@ -912,9 +949,16 @@ public static class UiKit
 
     /// <summary>
     /// Plan 427: the title bar every building window has: the heading in the heading font at the left (<paramref name="extra"/>, when given, between it and the button: a status line, a search box), the
-    /// Close button ("X", named <c>Close</c>) at the right, and the whole bar the window's drag handle. <paramref name="window"/> is the draggable panel the bar is for; pressing Close hides it.
+    /// Close button (a drawn cross, named <c>Close</c>, plan 2021) at the right, and the whole bar the window's drag handle. <paramref name="window"/> is the draggable panel the bar is for;
+    /// pressing Close hides it.
     /// </summary>
-    public static HBoxContainer TitleBar(DraggablePanel window, string title, out Button close, params Control[] extra)
+    public static HBoxContainer TitleBar(DraggablePanel window, string title, out Button close, params Control[] extra) => TitleBar(window, title, out close, null, extra);
+
+    /// <summary>
+    /// Plan 2021: the title bar with its Close X wired to <paramref name="onClose"/> (a window whose close path is an event of its own: the X does what that path does). Null: the X hides the window,
+    /// as Escape does for a window that closes on it.
+    /// </summary>
+    public static HBoxContainer TitleBar(DraggablePanel window, string title, out Button close, System.Action? onClose, params Control[] extra)
     {
         var bar = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Stop, Name = "TitleBar" };
         bar.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
@@ -924,8 +968,11 @@ public static class UiKit
         bar.AddChild(heading);
         foreach (var control in extra)
             bar.AddChild(control);
-        close = new Button { Text = "X", TooltipText = Txt.Get("#PERI_l4_ui_close"), FocusMode = Control.FocusModeEnum.None, Name = "Close", CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight)) };
-        close.Pressed += () => window.Visible = false;
+        close = CloseButton(Txt.Get("#PERI_l4_ui_close"));
+        if (onClose is null)
+            close.Pressed += () => window.Visible = false;
+        else
+            close.Pressed += onClose;
         bar.AddChild(close);
         window.Handle = bar;
         return bar;

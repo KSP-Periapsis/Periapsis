@@ -166,8 +166,7 @@ public sealed partial class DebugWindow : DraggablePanel
         var title = UiKit.Text("Debug", UiTheme.FontHeading);
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         header.AddChild(title);
-        var close = UiKit.ActionButton("Close");
-        close.Name = "Close";
+        var close = UiKit.CloseButton(Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ui_close"));
         close.Pressed += () => CloseRequested?.Invoke();
         header.AddChild(close);
         outer.AddChild(header);

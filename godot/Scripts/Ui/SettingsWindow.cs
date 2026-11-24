@@ -99,10 +99,8 @@ public sealed partial class SettingsWindow : Control
         var title = UiKit.Text(Txt.Get("#PERI_settings_title"),UiTheme.FontHeading);
         title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         header.AddChild(title);
-        var close = UiKit.ActionButton(Txt.Get("#PERI_settings_close"));
-        close.Name = "Close";
+        var close = UiKit.CloseButton(Txt.Get("#PERI_settings_close"));
         close.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
-        close.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsButtonWidth), UiTheme.Px(UiTheme.ActionButtonHeight));
         close.Pressed += () => CloseRequested?.Invoke();
         header.AddChild(close);
         column.AddChild(header);

@@ -68,6 +68,10 @@ public sealed partial class ManoeuvrePanel : DraggablePanel
         header.AddChild(previous);
         header.AddChild(_title);
         header.AddChild(next);
+        // Plan 2021: the title bar's close X (it hides the panel; the flight's rail follows the visibility).
+        var close = UiKit.CloseButton(Txt.Get("#PERI_l4_ui_close"));
+        close.Pressed += () => Visible = false;
+        header.AddChild(close);
         column.AddChild(header);
 
         _hint = UiKit.Text(Txt.Get("#PERI_man_hint"), UiTheme.FontCaption, UiTheme.TextDim);

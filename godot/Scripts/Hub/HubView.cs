@@ -320,6 +320,8 @@ public sealed partial class HubView : CanvasLayer
     {
         _inbox = new MessagesWindow(_messages!);
         _root.AddChild(_inbox);
+        // Plan 2021: the button lights while the window is shown, however it closed (its toggle, its title bar's X, Escape).
+        _inbox.VisibilityChanged += () => UiKit.SetButtonLook(_messageButton, _inbox.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
         CallDeferred(nameof(Place));
     }
 
@@ -417,6 +419,7 @@ public sealed partial class HubView : CanvasLayer
             _contractsPanel = new ContractsWindow(session) { AutoRefresh = true, WindowKey = "hub-contracts", CanViewInStation = true };
             _contractsPanel.ViewInTrackingStationRequested += id => ViewContractInStationRequested?.Invoke(id); // plan 636
             _root.AddChild(_contractsPanel);
+            _contractsPanel.VisibilityChanged += () => UiKit.SetButtonLook(_contractsButton, _contractsPanel.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle); // plan 2021: the button follows the window
         }
         _contractsPanel.Visible = open ?? !_contractsPanel.Visible;
         UiKit.SetButtonLook(_contractsButton, _contractsPanel.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);

@@ -151,7 +151,7 @@ public sealed partial class RecoverySummaryWindow : Control
         heading.Name = "Heading";
         heading.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         bar.AddChild(heading);
-        var close = new Button { Text = "X", TooltipText = Txt.Get("#PERI_l4_ui_close"), FocusMode = FocusModeEnum.None, Name = "Close", CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight)) };
+        var close = UiKit.CloseButton(Txt.Get("#PERI_l4_ui_close"));
         close.Pressed += () => Closed?.Invoke();
         bar.AddChild(close);
         return bar;

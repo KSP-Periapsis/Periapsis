@@ -55,7 +55,7 @@ public sealed partial class TransferPanel : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
-        column.AddChild(UiKit.Text("TRANSFER", UiTheme.FontHeading, UiTheme.Text));
+        column.AddChild(UiKit.TitleBar(this, "TRANSFER", out _));
         column.AddChild(UiKit.Text(TransferToolModel.SelectPrompt, UiTheme.FontCaption, UiTheme.TextDim));
         // Plan 870: the first row plans to whatever is targeted (a body or a vessel); greyed out with the reason when it cannot.
         TargetRowButton = UiKit.ActionButton(TransferToolModel.TargetRowLabel, Txt.Get("#PERI_tp_plan_to_target_tip"));

@@ -45,8 +45,7 @@ public sealed partial class ScienceDialog : DraggablePanel
         _title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _title.ClipText = true;
         bar.AddChild(_title);
-        var close = new Button { Text = "X", TooltipText = Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ui_close"), FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.TitleButtonWidth), UiTheme.Px(UiTheme.WarpButtonHeight)) };
-        close.Name = "Close";
+        var close = UiKit.CloseButton(Periapsis.Data.Localization.OwnText.Get("#PERI_l4_ui_close"));
         close.Pressed += Dismiss;
         bar.AddChild(close);
         Handle = bar;

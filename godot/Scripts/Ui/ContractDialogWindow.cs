@@ -40,8 +40,7 @@ public sealed partial class ContractDialogWindow : DraggablePanel
         width = Mathf.Max(width, UiTheme.Px(360f));
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.WindowSectionGap));
-        var bar = UiKit.TitleBar(this, _dialog.Title.Length > 0 ? _dialog.Title : _dialog.ContractTitle, out var close);
-        close.Pressed += () => Finished?.Invoke(this);
+        var bar = UiKit.TitleBar(this, _dialog.Title.Length > 0 ? _dialog.Title : _dialog.ContractTitle, out _, () => Finished?.Invoke(this));
         column.AddChild(bar);
         var inner = width - 2f * UiTheme.Px(UiTheme.PanelPadding);
         HBoxContainer NewRow()

@@ -78,7 +78,7 @@ public sealed partial class OverlaysPanel : DraggablePanel
         CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ResourcesPanelWidth), 0);
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
-        column.AddChild(UiKit.Text(Txt.Get("#PERI_ovl_title"), UiTheme.FontHeading, UiTheme.Text));
+        column.AddChild(UiKit.TitleBar(this, Txt.Get("#PERI_ovl_title"), out _));
         _rows = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Name = "Rows", SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _rows.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
         column.AddChild(_rows);

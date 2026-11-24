@@ -40,7 +40,7 @@ public sealed partial class ContractsWindow : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
-        column.AddChild(UiKit.Text("CONTRACTS", UiTheme.FontHeading, UiTheme.Text));
+        column.AddChild(UiKit.TitleBar(this, "CONTRACTS", out _));
         _header = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _header.Name = "Header";
         column.AddChild(_header);

@@ -111,7 +111,7 @@ public sealed partial class CrewPanel : DraggablePanel
 
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.ResourceRowGap));
-        column.AddChild(UiKit.Text(Txt.Get("#PERI_fx_crew"), UiTheme.FontHeading, UiTheme.Text));
+        column.AddChild(UiKit.TitleBar(this, Txt.Get("#PERI_fx_crew"), out _));
         _header = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         _header.Name = "Header";
         _header.ClipText = true;

@@ -77,7 +77,6 @@ public sealed partial class EditorCrewWindow : Control
 
         var column = new VBoxContainer();
         column.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
-        column.AddChild(UiKit.Text(Txt.Get("#PERI_ed_crew"), UiTheme.FontHeading));
         _status = UiKit.Text("", UiTheme.FontCaption, UiTheme.TextDim);
         column.AddChild(_status);
         column.AddChild(UiKit.HorizontalDivider());
@@ -116,6 +115,10 @@ public sealed partial class EditorCrewWindow : Control
 
         _panel = UiKit.MovablePanel(column, "editor-crew", active: true); // plan 363: movable
         _panel.Name = "CrewPanel";
+        // Plan 2021: the title bar (heading and close X) on top of the column; the X runs Close, as the editor's own close does.
+        var titleBar = UiKit.TitleBar((DraggablePanel)_panel, Txt.Get("#PERI_ed_crew"), out _, () => Close());
+        column.AddChild(titleBar);
+        column.MoveChild(titleBar, 0);
         _panel.MouseFilter = MouseFilterEnum.Stop;
         _panel.SetAnchorsPreset(LayoutPreset.TopRight);
         _panel.GrowHorizontal = GrowDirection.Begin;

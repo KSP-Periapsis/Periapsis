@@ -196,7 +196,7 @@ public sealed partial class PartWindow : DraggablePanel
         _title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _pin = TitleButton(Txt.Get("#PERI_part_pin"), Txt.Get("#PERI_part_pin_tip"));
         _pin.Pressed += () => SetPinned(!Pinned);
-        _close = TitleButton("X", Txt.Get("#PERI_part_close"));
+        _close = UiKit.CloseButton(Txt.Get("#PERI_part_close"));
         _close.Pressed += () => CloseRequested?.Invoke(this);
         _titleBar.AddChild(_title);
         _titleBar.AddChild(_pin);
