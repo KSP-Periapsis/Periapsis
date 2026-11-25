@@ -13,5 +13,7 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)SystemHeat\Sim\Periapsis.Mod.SystemHeat.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)NearFuture\Sim\Periapsis.Mod.NearFuture.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)AlarmClock\Sim\Periapsis.Mod.AlarmClock.csproj" />
+    <!-- Plan 2029: the flight readouts (the orbit and thrust box), a bundled mod. -->
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Readouts\Sim\Periapsis.Mod.Readouts.csproj" />
   </ItemGroup>
 </Project>

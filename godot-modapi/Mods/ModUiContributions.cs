@@ -118,6 +118,11 @@ public interface IModUiHead : IPeriapsisModHead
     IReadOnlyList<ModToolContribution> Tools { get; }
 
     /// <summary>
+    /// Plan 2029: the panels the mod draws on the flight screen (<see cref="IModFlightPanel"/>), added to the flight's layer in the order given. Empty by default.
+    /// </summary>
+    IReadOnlyList<IModFlightPanel> FlightPanels => Array.Empty<IModFlightPanel>();
+
+    /// <summary>
     /// Handles the requests the mod's session posted since the head last drained the queue. The default does nothing, for a mod whose requests need no screen.
     /// </summary>
     void HandleRequests(IReadOnlyList<ModRequest> requests, IModUiHost host)

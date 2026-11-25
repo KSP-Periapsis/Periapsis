@@ -141,8 +141,9 @@ public sealed partial class NavballCheck
     /// <summary>Plan 308: the HUD's orbit, thrust and attitude rows against <see cref="HudText"/> over the same snapshot; the drawn texts and the expected ones go in the report.</summary>
     private (bool Ok, Dictionary<string, object?> Report) CheckData(FlightHudSnapshot snapshot)
     {
-        var drawn = _hud.Readouts!.Data;
-        var expected = new FlightReadouts.DataTexts(
+        // Plan 2029: the orbit box is the readouts mod's panel; with the mod on it is found, and the mod's own check (readouts) covers the rest.
+        var drawn = (Periapsis.GodotHead.Mods.ModFlightPanels.Find(Periapsis.Mod.Readouts.Head.OrbitReadoutPanel.PanelKey) as Periapsis.Mod.Readouts.Head.OrbitReadoutPanel)?.Data ?? default;
+        var expected = new Periapsis.Mod.Readouts.Head.OrbitReadoutPanel.DataTexts(
             HudText.ApoapsisValue(snapshot), HudText.PeriapsisValue(snapshot), HudText.TwrValue(snapshot), HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV));
         // Plan 327: a marker's whole icon stays inside the ball's rim at every angle from the view axis (0 to 89 degrees), and shrinks toward the rim.
         var half = UiTheme.MarkerSize * 0.5f;

@@ -337,6 +337,9 @@ public partial class Hud : CanvasLayer
             () => ClickGroup(Periapsis.Sim.Craft.ActionGroupFlags.Gear),
             () => ClickGroup(Periapsis.Sim.Craft.ActionGroupFlags.Light));
         root.AddChild(Readouts);
+        // Plan 2029: the flight panels the enabled mods draw (the readouts mod's orbit and thrust box), in the readouts' layer; a switched-off mod has none.
+        foreach (var panel in ModFlightPanels.All)
+            root.AddChild(panel.Control);
 
         Stack = new StageStackView(new StageIconAtlas(_catalog, _log));
         root.AddChild(Stack);
@@ -669,7 +672,9 @@ public partial class Hud : CanvasLayer
         var stackLeft = size.X - margin - Rail.Size.X - gap - Stack.Size.X;
         var stackBottom = WarpBar.Position.Y - gap;
         // Plan 321: the readouts first (the data panel right of the clear centre); a stack that would reach up into the data panel starts under it, its cards closing up to make the room.
+        // Plan 2029: the data panel is the readouts mod's now; the mods place their flight panels here, in the same order.
         Readouts?.PlacePanels();
+        ModFlightPanels.PlaceAll();
         // Plan 429: the signal indicator under the status readout at the top left (the top right is too narrow at 1280 x 720 beside the data panel, whatever its text); the manoeuvre panel
         // moves down under it. Hidden, it takes no room.
         // Plan 691: on a narrow screen the altitude box also sits under the status panel, and the pill ("Partial Control" is the widest line) ran into it, so the box goes under the pill.
@@ -701,20 +706,23 @@ public partial class Hud : CanvasLayer
             if (Readouts is not null)
             {
                 var altitude0 = Readouts.AltitudePanel;
-                var data0 = Readouts.DataPanel;
                 var altitudeEnd = altitude0.Position.X + altitude0.Size.X + gap;
-                var dataStart = data0.Position.X - gap;
                 if (left < altitudeEnd)
                     barTop = Mathf.Max(barTop, altitude0.Position.Y + altitude0.Size.Y + gap);
-                if (left + career.Size.X > dataStart)
-                    barTop = Mathf.Max(barTop, data0.Position.Y + data0.Size.Y + gap);
+                // Plan 2029: the right-hand column's panels (the readouts mod's orbit box) are the ones the bar must clear; with none shown there is nothing to clear.
+                if (ModFlightPanels.RightOfCentreRect() is { } data0)
+                {
+                    var dataStart = data0.Position.X - gap;
+                    if (left + career.Size.X > dataStart)
+                        barTop = Mathf.Max(barTop, data0.Position.Y + data0.Size.Y + gap);
+                }
             }
             career.Position = new Vector2(left, (float)barTop);
         }
         double stackTop = Mathf.Max(margin, stackBottom - Stack.NaturalHeight);
-        if (Readouts is not null)
+        // Plan 2029: the right-hand column's panels are the readouts mod's orbit box (none when the mod is off: the stack is not squeezed).
+        if (ModFlightPanels.RightOfCentreRect() is { } data)
         {
-            var data = Readouts.DataPanel;
             var dataBottom = data.Position.Y + data.Size.Y + gap;
             if (stackLeft < data.Position.X + data.Size.X + gap && stackTop < dataBottom)
             {
@@ -726,6 +734,10 @@ public partial class Hud : CanvasLayer
             {
                 Stack.Squeeze(0f);
             }
+        }
+        else
+        {
+            Stack.Squeeze(0f);
         }
         Stack.Position = new Vector2(stackLeft, stackTop);
         SetPlace(Resources, new Vector2(stackLeft - gap - Resources.Size.X, UiTheme.Px(UiTheme.ResourcesPanelTop)));
@@ -739,8 +751,8 @@ public partial class Hud : CanvasLayer
         }
         // Plan 321: the tool panels (resources, crew, docking...) start under the data panel, which is on their side of the screen.
         double panelTop = UiTheme.Px(UiTheme.ResourcesPanelTop);
-        if (Readouts is not null)
-            panelTop = Mathf.Max(panelTop, Readouts.DataPanel.Position.Y + Readouts.DataPanel.Size.Y + gap);
+        if (ModFlightPanels.RightOfCentreRect() is { } column)
+            panelTop = Mathf.Max(panelTop, column.Position.Y + column.Size.Y + gap);
         SetPlace(Resources, new Vector2(Resources.Position.X, panelTop));
         foreach (var panel in ToolPanels())
             SetPlace(panel, new Vector2(panel.Position.X, panelTop));
@@ -917,6 +929,8 @@ public partial class Hud : CanvasLayer
         RefreshBoardPrompt();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.crew-board", ref lap);
         Readouts?.Refresh(snapshot, stage, universalTime, warp);
+        // Plan 2029: the mods' flight panels (the readouts mod's orbit box) show the same snapshot.
+        ModFlightPanels.RefreshAll(snapshot);
         // Plan 1486: the date and warp marker's colour from the physics clock (held half a second before it improves; written only on a change).
         Readouts?.SetTickHealth(_tickHealth.Update(_tickHealthClock, TickHealthFilter.Raw(_session.PhysicsTicksStretched, _session.PhysicsTimeSlowed)),
             _session.PhysicsActualRate, _session.PhysicsTargetRate);

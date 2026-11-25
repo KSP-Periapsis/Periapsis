@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using Godot;
 using Periapsis.Data.Content;
+using Periapsis.Data.Mods;
 using Periapsis.Data.Settings;
 using Periapsis.Sim.Save;
 
@@ -42,25 +43,32 @@ public partial class BootFlow
     /// </summary>
     private void ApplyModsArgument()
     {
+        // Plan 2029: the settings file of this run (a harness run's own, in its output folder) names the mods the player left on or off; both are read before any mod.
+        var harness = ReadArg("-harness");
+        var path = SettingsService.PathFor(ReadArg("-game-settings"), harness is null ? null : ReadArg("-out") ?? OS.GetUserDataDir());
+        var settings = GameSettingsStore.Load(path);
+        // Step 1: the bundled mods switched off: a harness's -bundled-disable list (a comma-joined set of ids), else the saved set (none saved: all bundled mods on).
+        ModPlugins.SetDisabledBundled(ReadArg("-bundled-disable") is { } harnessOff
+            ? BundledModsSettings.Parse(harnessOff)
+            : BundledModsSettings.Read(settings));
+        // Step 2: the install-folder mods, as before.
         if (ReadArg(ModRelaunch.ModsArgument) is { } text)
             ModSelection.Loaded = ModSet.ParseArgument(text);
         else
-        {
-            var harness = ReadArg("-harness");
-            var path = SettingsService.PathFor(ReadArg("-game-settings"), harness is null ? null : ReadArg("-out") ?? OS.GetUserDataDir());
-            ModSelection.Loaded = EnabledModsSettings.StartSet(GameSettingsStore.Load(path));
-        }
+            ModSelection.Loaded = EnabledModsSettings.StartSet(settings);
         _openedByRestart = RestartOpenedSlug = ReadArg(ModRelaunch.OpenGameArgument);
     }
 
-    /// <summary>The mod folders installed (part counts) and the loaded set, read once per install.</summary>
+    /// <summary>The mod folders installed (part counts), the bundled mods, and the loaded set, read once per install.</summary>
     public ModMenuInfo ModInfo()
     {
         if (_modInfo is not null)
             return _modInfo;
         var gameData = Path.Combine(_installRoot, "GameData");
         var installed = ModFolderReport.ScanMods(gameData);
-        return _modInfo = new ModMenuInfo(installed, ModSelection.LoadedOf(installed.Select(i => i.Folder)), Path.GetFullPath(gameData));
+        // Plan 2029: the bundled mods on or off, as this process started with them (the page's ticks are the saved set, see StartMenu.SavedDisabledBundled).
+        return _modInfo = new ModMenuInfo(installed, ModSelection.LoadedOf(installed.Select(i => i.Folder)), Path.GetFullPath(gameData),
+            ModPlugins.Bundled, ModPlugins.DisabledBundled.ToHashSet(StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>The mod set this process has loaded.</summary>
@@ -68,6 +76,9 @@ public partial class BootFlow
 
     /// <summary>Plan 1746: the main menu's mods page changed: the ticks become the set the next start loads.</summary>
     private void SaveEnabledMods(ModSet enabled) => _settings.Update(file => EnabledModsSettings.Write(file, enabled));
+
+    /// <summary>Plan 2029: the mods page's bundled ticks become the saved switch the next start reads (<see cref="BundledModsSettings"/>); takes effect on that start.</summary>
+    private void SaveBundledMods(IReadOnlySet<string> disabled) => _settings.Update(file => BundledModsSettings.Write(file, disabled));
 
     /// <summary>
     /// Plan 1805: the set this process loaded is saved as the enabled set. A restart with a game's mods (or from the New Game list) starts the new process with

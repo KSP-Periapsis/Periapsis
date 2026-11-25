@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Plan 2029 (ADR-019): the flight readouts (the orbit and thrust box) as a bundled mod. Engine-free: it references the sim and the data layer, no engine (ADR-002). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.Mod.Readouts</RootNamespace>
+    <AssemblyName>Periapsis.Mod.Readouts</AssemblyName>
+    <Optimize>true</Optimize>
+    <Description>The flight readouts (apoapsis, periapsis, thrust-to-weight, total delta-v and the position row) as a bundled mod.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\data\Periapsis.Data.csproj" />
+    <ProjectReference Include="..\..\..\sim\Periapsis.Sim.csproj" />
+  </ItemGroup>
+
+</Project>

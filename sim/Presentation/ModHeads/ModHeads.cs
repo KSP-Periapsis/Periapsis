@@ -195,9 +195,14 @@ public static class ModHeads
     {
         var heads = new List<IPeriapsisModHead>();
         foreach (Assembly assembly in ModPlugins.Assemblies)
+        {
+            // Plan 2029: a head of a bundled mod the player switched off is not listed: nothing of a switched-off mod is drawn.
+            if (!ModPlugins.IsEnabledHeadAssembly(assembly.GetName().Name ?? string.Empty))
+                continue;
             foreach (var type in assembly.GetTypes().OrderBy(t => t.FullName, StringComparer.Ordinal))
                 if (!type.IsAbstract && !type.IsInterface && typeof(IPeriapsisModHead).IsAssignableFrom(type))
                     heads.Add((IPeriapsisModHead)(Activator.CreateInstance(type) ?? throw new InvalidOperationException("Mod head " + type.FullName + " could not be created.")));
+        }
         return heads;
     }
 }

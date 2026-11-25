@@ -801,6 +801,11 @@ Designed in, not retrofitted. Note §1.1 — the licence choice gates this.
   (branch `1808-alarm-clock-as-mod`, pass B; `alarm-clock` harness unchanged, numbers in the plan Outcome). Open: the head's wiring in eight `godot/`
   files (hub warp, tracking switch, window handles, harness dispatch: the ratchet list in `ModBoundaryTests`), the enable gate (owner: none), and
   the `mods/AlarmClock/Head` build arrangement for the Godot head. Not pushed.
+- [x] **Flight readouts as a bundled mod (plan 2029)** — the orbit and thrust box (apoapsis, periapsis, thrust-to-weight, total delta-v, position) is
+  `mods/Readouts` (Sim and Head, id `Readouts`); on by default, switched off on the Mods page's bundled section (`DisabledBundledMods`, takes effect on the
+  next start). The bundled switch (`IPeriapsisMod.Bundled`, `ModPlugins.Installed` as the enabled set, heads of a switched-off mod not listed) and the flight
+  panel seam (`IModFlightPanel`, `ModFlightPanels`) are generic core seams. Harness `readouts` (mod scenario): 181 of 181 reads equal the HUD texts. Branch
+  `2029-readouts-bundled-mod`, not pushed. Plan 1808's enable gate is now built (the clock is bundled too). Numbers and pictures in the plan Outcome.
 
 **Requirements surface:** `12-moddability.md` (first revision). Capabilities and acceptance for M6;
 concrete patch syntax and ADR-011 still open.

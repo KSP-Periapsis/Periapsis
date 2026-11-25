@@ -123,7 +123,10 @@ public class ModBoundaryTests
         if (root is null)
             return;
         var missing = new List<string>();
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "mods", "AlarmClock"), "*.cs", SearchOption.AllDirectories))
+        // Plan 2029: the flight readouts are documented the same way (their folder is the second reference example of a bundled mod).
+        var sources = Directory.EnumerateFiles(Path.Combine(root, "mods", "AlarmClock"), "*.cs", SearchOption.AllDirectories)
+            .Concat(Directory.EnumerateFiles(Path.Combine(root, "mods", "Readouts"), "*.cs", SearchOption.AllDirectories));
+        foreach (var file in sources)
         {
             if (IsBuildOutput(file))
                 continue;

@@ -361,7 +361,7 @@ public sealed partial class MapCheck
         section["indicatorRect"] = $"[{rect.Position.X:F0},{rect.Position.Y:F0} {rect.Size.X:F0}x{rect.Size.Y:F0}]";
         var others = new List<(string Name, Control? Control)>
         {
-            ("rail", Hud!.Rail), ("status", Hud.Readouts?.StatusPanel), ("altitude", Hud.Readouts?.AltitudePanel), ("data", Hud.Readouts?.DataPanel), ("heat", Hud.Heat), ("stack", Hud.Stack), ("career", Hud.Career),
+            ("rail", Hud!.Rail), ("status", Hud.Readouts?.StatusPanel), ("altitude", Hud.Readouts?.AltitudePanel), ("data", Periapsis.GodotHead.Mods.ModFlightPanels.RightOfCentreControl()), ("heat", Hud.Heat), ("stack", Hud.Stack), ("career", Hud.Career),
         };
         var overlaps = new List<string>();
         foreach (var (name, control) in others)

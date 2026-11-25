@@ -17,8 +17,70 @@ public static class ModPlugins
 
     private static readonly Lazy<IReadOnlyList<IPeriapsisMod>> Found = new(Discover, LazyThreadSafetyMode.ExecutionAndPublication);
 
-    /// <summary>Every installed mod, in assembly-name order.</summary>
-    public static IReadOnlyList<IPeriapsisMod> Installed => Found.Value;
+    private static readonly object EnabledLock = new();
+    private static IReadOnlySet<string> _disabledBundled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    private static IReadOnlyList<IPeriapsisMod>? _enabled;
+
+    /// <summary>
+    /// Every mod found, switched on or off (in assembly-name order). A bundled mod the player switched off is in it too: it is found, but not enabled.
+    /// </summary>
+    public static IReadOnlyList<IPeriapsisMod> Discovered => Found.Value;
+
+    /// <summary>
+    /// Every enabled mod, in assembly-name order: <see cref="Discovered"/> without the bundled mods the player switched off (plan 2029). The registries, the sessions
+    /// and the heads read this, so a switched-off mod contributes nothing.
+    /// </summary>
+    public static IReadOnlyList<IPeriapsisMod> Installed
+    {
+        get
+        {
+            lock (EnabledLock)
+                return _enabled ??= EnabledOf(Found.Value, _disabledBundled);
+        }
+    }
+
+    /// <summary>
+    /// Plan 2029: the ids of the bundled mods the player switched off, as the start read them (<c>BundledModsSettings</c>, or the harness argument
+    /// <c>-bundled-disable</c>). Empty means every bundled mod is on.
+    /// </summary>
+    public static IReadOnlyCollection<string> DisabledBundled => _disabledBundled;
+
+    /// <summary>
+    /// Plan 2029: sets the switched-off bundled mods (see <see cref="DisabledBundled"/>). Called once at start, before anything reads <see cref="Installed"/> or a registry
+    /// that reads it (those keep the set they were first read with).
+    /// </summary>
+    public static void SetDisabledBundled(IEnumerable<string> ids)
+    {
+        lock (EnabledLock)
+        {
+            _disabledBundled = new HashSet<string>(ids.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()), StringComparer.OrdinalIgnoreCase);
+            _enabled = null;
+        }
+    }
+
+    /// <summary>
+    /// Plan 2029: the mods of <paramref name="mods"/> that are on: every mod except a bundled one whose id is in <paramref name="disabledBundled"/>. A pure rule, so a test
+    /// reads it without an install.
+    /// </summary>
+    public static IReadOnlyList<IPeriapsisMod> EnabledOf(IEnumerable<IPeriapsisMod> mods, IReadOnlySet<string> disabledBundled) =>
+        mods.Where(mod => !(mod.Bundled && disabledBundled.Contains(mod.Id))).ToList();
+
+    /// <summary>Plan 2029: the bundled mods (<see cref="IPeriapsisMod.Bundled"/>), on or off, in assembly-name order: the rows of the Mods page's bundled list.</summary>
+    public static IReadOnlyList<IPeriapsisMod> Bundled => Found.Value.Where(mod => mod.Bundled).ToList();
+
+    /// <summary>
+    /// Plan 2029: whether a mod head assembly is on. A head assembly is <c>Periapsis.Mod.&lt;X&gt;.Head</c>; it is on unless the Sim mod <c>Periapsis.Mod.&lt;X&gt;</c> is found and
+    /// switched off. Any other assembly is on.
+    /// </summary>
+    public static bool IsEnabledHeadAssembly(string assemblyName)
+    {
+        const string headSuffix = ".Head";
+        if (!assemblyName.EndsWith(headSuffix, StringComparison.Ordinal))
+            return true;
+        var simName = assemblyName[..^headSuffix.Length];
+        var sim = Found.Value.FirstOrDefault(mod => string.Equals(mod.GetType().Assembly.GetName().Name, simName, StringComparison.Ordinal));
+        return sim is null || Installed.Contains(sim);
+    }
 
     /// <summary>
     /// Plan 1808: every save file name the installed mods declare (<see cref="IPeriapsisMod.SaveFiles"/>), each once, in mod order. The core copies these beside each save point; a mod that is off
@@ -29,7 +91,8 @@ public static class ModPlugins
         get
         {
             var names = new List<string>();
-            foreach (var mod in Installed)
+            // Plan 2029: every mod found, not only the enabled ones: a switched-off mod's files are still copied beside each save point (its own rule, 1808 Design 2).
+            foreach (var mod in Discovered)
                 foreach (var name in mod.SaveFiles)
                     if (!names.Contains(name, StringComparer.Ordinal))
                         names.Add(name);

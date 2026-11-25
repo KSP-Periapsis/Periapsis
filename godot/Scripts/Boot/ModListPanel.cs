@@ -5,26 +5,40 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Periapsis.Data.Content;
+using Periapsis.Data.Mods;
 using Periapsis.GodotHead.Ui;
 using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead;
 
 /// <summary>Plan 1449: what the start menu's mods page needs: the mod folders installed (with what they hold) and the set this process loaded.</summary>
-public sealed record ModMenuInfo(IReadOnlyList<ModFolderInfo> Installed, ModSet Loaded, string GameDataPath = "");
+/// <param name="Bundled">Plan 2029: the bundled mods (<see cref="IPeriapsisMod.Bundled"/>), on or off; empty when none (the list then shows no bundled section).</param>
+/// <param name="DisabledBundled">Plan 2029: the ids of the bundled mods the process was started with switched off (the start's view; the page shows the saved set).</param>
+public sealed record ModMenuInfo(IReadOnlyList<ModFolderInfo> Installed, ModSet Loaded, string GameDataPath = "",
+    IReadOnlyList<IPeriapsisMod>? Bundled = null, IReadOnlySet<string>? DisabledBundled = null);
 
 /// <summary>
 /// Plan 1449: the mod list: one check box per mod folder of <c>GameData</c> with its part count, and a line saying the stock folders are always on. Used on the mods page of the start menu
-/// (the new game's choice, and the loaded set).
+/// (the new game's choice, and the loaded set). Plan 2029: above the folders, one check box per bundled mod (on by default; the saved switch is <c>BundledModsSettings</c>).
 /// </summary>
 public sealed partial class ModListPanel : VBoxContainer
 {
     private readonly Dictionary<string, CheckBox> _boxes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, CheckBox> _bundledBoxes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Label _stock = UiKit.Text("Squad and SquadExpansion (the stock game) are always on.", UiTheme.FontCaption, UiTheme.TextDim);
     private bool _syncing;
 
     /// <summary>Raised when the player ticks or unticks a mod.</summary>
     public event Action? SelectionChanged;
+
+    /// <summary>Plan 2029: raised when the player ticks or unticks a bundled mod, with the ids now switched off (saved at once; it takes effect on the next start).</summary>
+    public event Action<IReadOnlySet<string>>? BundledChanged;
+
+    /// <summary>Plan 2029: the check box of a bundled mod (the harness ticks it), or null.</summary>
+    public CheckBox? BundledBox(string id) => _bundledBoxes.TryGetValue(id, out var b) ? b : null;
+
+    /// <summary>Plan 2029: the ids of the bundled mods now switched off, as the boxes show them.</summary>
+    public IReadOnlySet<string> BundledDisabled => new HashSet<string>(_bundledBoxes.Where(p => !p.Value.ButtonPressed).Select(p => p.Key), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The mod folders the list shows, in order.</summary>
     public IReadOnlyList<string> Folders { get; private set; } = Array.Empty<string>();
@@ -38,8 +52,11 @@ public sealed partial class ModListPanel : VBoxContainer
     /// <summary>The ticked mods.</summary>
     public ModSet Selected => new(_boxes.Where(p => p.Value.ButtonPressed).Select(p => p.Key));
 
-    /// <summary>Shows <paramref name="mods"/> with the folders of <paramref name="selected"/> ticked.</summary>
-    public void Show(IReadOnlyList<ModFolderInfo> mods, ModSet selected)
+    /// <summary>
+    /// Shows <paramref name="mods"/> with the folders of <paramref name="selected"/> ticked. Plan 2029: and, above them, the <paramref name="bundled"/> mods, each ticked unless
+    /// it is in <paramref name="disabledBundled"/>.
+    /// </summary>
+    public void Show(IReadOnlyList<ModFolderInfo> mods, ModSet selected, IReadOnlyList<IPeriapsisMod>? bundled = null, IReadOnlySet<string>? disabledBundled = null)
     {
         foreach (var child in GetChildren())
         {
@@ -47,8 +64,11 @@ public sealed partial class ModListPanel : VBoxContainer
             child.QueueFree();
         }
         _boxes.Clear();
+        _bundledBoxes.Clear();
         Folders = mods.Select(m => m.Folder).ToList();
         AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        if (BuildBundled(bundled ?? Array.Empty<IPeriapsisMod>(), disabledBundled) is { } bundledSection)
+            AddChild(bundledSection);
         AddChild(BuildBar());
         var list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         list.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
@@ -127,6 +147,41 @@ public sealed partial class ModListPanel : VBoxContainer
 
     private Button? _selectAll;
     private Button? _selectNone;
+
+    /// <summary>
+    /// Plan 2029: the bundled mods' section: a caption, one check box per bundled mod (ticked unless saved as off), and the note that a change takes effect on the
+    /// next start. Null when the game has no bundled mod.
+    /// </summary>
+    private VBoxContainer? BuildBundled(IReadOnlyList<IPeriapsisMod> bundled, IReadOnlySet<string>? disabled)
+    {
+        if (bundled.Count == 0)
+            return null;
+        var section = new VBoxContainer { Name = "BundledMods", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        section.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        section.AddChild(UiKit.Text(Txt.Get("#PERI_mod_bundled_title"), UiTheme.FontCaption, UiTheme.TextDim));
+        foreach (var mod in bundled)
+        {
+            var box = new CheckBox
+            {
+                Name = "Bundled_" + mod.Id,
+                Text = $"{mod.DisplayName}  ({Txt.Get("#PERI_mod_bundled_tag")})",
+                ButtonPressed = disabled is null || !disabled.Contains(mod.Id),
+                FocusMode = FocusModeEnum.None,
+            };
+            box.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
+            box.Toggled += _ =>
+            {
+                if (!_syncing)
+                    BundledChanged?.Invoke(BundledDisabled);
+            };
+            _bundledBoxes[mod.Id] = box;
+            section.AddChild(box);
+        }
+        var note = UiKit.Text(Txt.Get("#PERI_mod_bundled_note"), UiTheme.FontCaption, UiTheme.TextDim);
+        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        section.AddChild(note);
+        return section;
+    }
 
     /// <summary>Plan 1731: the toolbar above the list: select all and select none, as icons with tooltips.</summary>
     private HBoxContainer BuildBar()

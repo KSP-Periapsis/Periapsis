@@ -42,13 +42,6 @@ public sealed partial class FlightReadouts : Control
     private Button? _rcsButton;
     private Button? _brakeButton, _gearButton, _lightsButton;
     private readonly PanelContainer _altitudePanel;
-    private readonly PanelContainer _dataPanel;
-    private readonly Label _apoapsis;
-    private readonly Label _periapsis;
-    private readonly Label _twr;
-    private readonly Label _totalDeltaV;
-    private readonly Label _coordinates;
-    private readonly Control[] _coordinateRows;
     private readonly PanelContainer _holdPanel;
     private readonly PanelContainer _statusPanel;
 
@@ -74,34 +67,7 @@ public sealed partial class FlightReadouts : Control
         _altitudePanel = UiKit.Panel(altitude);
         AddChild(_altitudePanel);
 
-        // Plan 308: the orbit, thrust and attitude readouts under the altitude (Ap/Pe, thrust-to-weight, heading/pitch/roll, the craft's total delta-v), the texts of HudText.
-        var data = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var (apRow, ap) = UiKit.Row(Txt.Get("#PERI_hud_apoapsis"),"—");
-        var (peRow, pe) = UiKit.Row(Txt.Get("#PERI_hud_periapsis"),"0 m");
-        var (twrRow, twr) = UiKit.Row(Txt.Get("#PERI_hud_twr"),"0.00");
-        // Owner, 2026-11-02: no attitude, height-over-terrain or biome rows (the navball has the height, the situation line the biome).
-        var (dvRow, dv) = UiKit.Row(Txt.Get("#PERI_hud_delta_v"),"—");
-        var (posRow, pos) = UiKit.Row(Txt.Get("#PERI_hud_lat_lon"),"0.000  0.000");
-        _coordinates = pos;
-        _coordinateRows = new Control[] { posRow };
-        posRow.Name = "CoordinatesRow";
-        _apoapsis = ap;
-        _periapsis = pe;
-        _twr = twr;
-        _totalDeltaV = dv;
-        apRow.Name = "ApoapsisRow";
-        peRow.Name = "PeriapsisRow";
-        twrRow.Name = "TwrRow";
-        dvRow.Name = "DeltaVRow";
-        data.AddChild(apRow);
-        data.AddChild(peRow);
-        data.AddChild(twrRow);
-        data.AddChild(dvRow);
-        data.AddChild(posRow);
-        data.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.AltitudePanelWidth), 0);
-        _dataPanel = UiKit.Panel(data);
-        _dataPanel.Name = "DataPanel";
-        AddChild(_dataPanel);
+        // Plan 2029: the orbit and thrust box (apoapsis, periapsis, thrust-to-weight, total delta-v, position) is the bundled readouts mod's panel now (mods/Readouts).
 
         // Hold buttons (left column).
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
@@ -181,35 +147,13 @@ public sealed partial class FlightReadouts : Control
 
     public override void _Ready() => CallDeferred(nameof(PlacePanels));
 
-    /// <summary>Plan 337: shows or hides the latitude, longitude and height-over-terrain rows (the graphics setting).</summary>
-    public void SetCoordinatesVisible(bool visible)
-    {
-        if (_coordinateRows[0].Visible == visible)
-            return;
-        foreach (var row in _coordinateRows)
-            row.Visible = visible;
-        _dataPanel.ResetSize();
-    }
-
-    /// <summary>The coordinates text as drawn (plan 337).</summary>
-    public (string Coordinates, bool Visible) CoordinateTexts => (_coordinates.Text, _coordinateRows[0].Visible);
-
-    /// <summary>The orbit, thrust and attitude panel (the harness reads its place and size).</summary>
-    public Control DataPanel => _dataPanel;
-
-    /// <summary>What the data rows show now (the harness compares it with the snapshot's own texts).</summary>
-    public readonly record struct DataTexts(string Apoapsis, string Periapsis, string Twr, string TotalDeltaV);
-
-    /// <summary>The data rows' texts as drawn.</summary>
-    public DataTexts Data => new(_apoapsis.Text, _periapsis.Text, _twr.Text, _totalDeltaV.Text);
-
     /// <summary>Puts the panels where they go for the viewport's size (the first frame, and again when it changes).</summary>
     public void PlacePanels()
     {
         var size = GetViewportRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
         var gap = UiTheme.Px(UiTheme.Gap);
-        // Plan 321: the screen centre stays clear. The altitude box ends just left of the clear region, the orbit, thrust and attitude box starts just right of it.
+        // Plan 321: the screen centre stays clear. The altitude box ends just left of the clear region (the orbit box, now the readouts mod's, sits just right of it).
         var centre = UiTheme.CentreClearRegion(size);
         _statusPanel.ResetSize();
         _statusPanel.Position = new Vector2(margin, margin);
@@ -220,8 +164,6 @@ public sealed partial class FlightReadouts : Control
         if (altitudeLeft < _statusPanel.Position.X + _statusPanel.Size.X + gap)
             altitudeTop = _statusPanel.Position.Y + _statusPanel.Size.Y + gap;
         _altitudePanel.Position = new Vector2(altitudeLeft, altitudeTop);
-        _dataPanel.ResetSize();
-        _dataPanel.Position = new Vector2(centre.End.X + gap, margin);
         _holdPanel.ResetSize();
         // Plan 960: the bottom-left strip belongs to the version label; the window ends a gap above it, not on it.
         _holdPanel.Position = new Vector2(margin, size.Y - margin - gap - _holdPanel.Size.Y);
@@ -332,11 +274,6 @@ public sealed partial class FlightReadouts : Control
         Put(_stage, stage.ToString(CultureInfo.InvariantCulture));
         Put(_ut, Periapsis.Sim.Presentation.TrackingStationModel.FormatUniversalTime(universalTime));
         Put(_warp, warp.ToString("0", CultureInfo.InvariantCulture) + "x");
-        Put(_apoapsis, HudText.ApoapsisValue(snapshot));
-        Put(_periapsis, HudText.PeriapsisValue(snapshot));
-        Put(_twr, HudText.TwrValue(snapshot));
-        Put(_totalDeltaV, HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV));
-        Put(_coordinates, HudText.CoordinatesValue(snapshot));
 
         foreach (var (mode, button) in _buttons)
         {

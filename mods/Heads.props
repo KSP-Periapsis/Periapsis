@@ -8,5 +8,7 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)Firespitter\Head\Periapsis.Mod.Firespitter.Head.csproj" />
     <!-- Plan 1808 pass A: the alarm clock's head (a Godot-side head: it references godot-modapi, never the Godot head). -->
     <ProjectReference Include="$(MSBuildThisFileDirectory)AlarmClock\Head\Periapsis.Mod.AlarmClock.Head.csproj" />
+    <!-- Plan 2029: the flight readouts' head (the orbit and thrust box; a Godot-side head, as the clock's). -->
+    <ProjectReference Include="$(MSBuildThisFileDirectory)Readouts\Head\Periapsis.Mod.Readouts.Head.csproj" />
   </ItemGroup>
 </Project>

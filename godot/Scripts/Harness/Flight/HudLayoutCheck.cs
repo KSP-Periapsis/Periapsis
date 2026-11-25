@@ -67,11 +67,14 @@ public sealed class HudLayoutCheck
         _report["uiScale"] = UiTheme.Scale;
         _report["centreRegion"] = Describe(centre);
         var readouts = _hud.Readouts!;
-        var always = new (string Name, Control Panel)[]
+        var always = new List<(string Name, Control Panel)>
         {
-            ("status", readouts.StatusPanel), ("altitude", readouts.AltitudePanel), ("data", readouts.DataPanel), ("holdButtons", readouts.HoldPanel),
+            ("status", readouts.StatusPanel), ("altitude", readouts.AltitudePanel), ("holdButtons", readouts.HoldPanel),
             ("stageStack", _hud.Stack!), ("warpBar", _hud.WarpBar!), ("toolRail", _hud.Rail!), ("heat", _hud.Heat!),
         };
+        // Plan 2029: the data box is the readouts mod's flight panel; it is checked only when the mod shows it.
+        if (Periapsis.GodotHead.Mods.ModFlightPanels.RightOfCentreControl() is { } dataBox)
+            always.Insert(2, ("data", dataBox));
         foreach (var (name, panel) in always)
         {
             var rect = RectOf(panel);
@@ -89,9 +92,9 @@ public sealed class HudLayoutCheck
         var supported = view.X / UiTheme.Scale >= UiTheme.HudMinLogicalWidth - 0.5f && view.Y / UiTheme.Scale >= UiTheme.HudMinLogicalHeight - 0.5f;
         _report["supportedSize"] = supported;
         var overlaps = new List<string>();
-        for (var i = 0; i < always.Length; i++)
+        for (var i = 0; i < always.Count; i++)
         {
-            for (var j = i + 1; j < always.Length; j++)
+            for (var j = i + 1; j < always.Count; j++)
             {
                 var (nameA, a) = always[i];
                 var (nameB, b) = always[j];
@@ -106,7 +109,9 @@ public sealed class HudLayoutCheck
 
         // The two split boxes: the whole central column stays clear of them, at any height.
         var altitude = RectOf(readouts.AltitudePanel);
-        var data = RectOf(readouts.DataPanel);
+        // Plan 2029: the data box is the readouts mod's; with the mod switched off there is no box, so there is nothing to keep right of the column.
+        var dataControl = Periapsis.GodotHead.Mods.ModFlightPanels.RightOfCentreControl();
+        var data = dataControl is null ? new Rect2(centre.End.X, 0, 0, 0) : RectOf(dataControl);
         var altitudeLeftOk = altitude.End.X <= centre.Position.X + Epsilon;
         var dataRightOk = data.Position.X >= centre.End.X - Epsilon;
         _report["altitudeLeftOfCentreColumn"] = altitudeLeftOk;

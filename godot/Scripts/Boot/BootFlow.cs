@@ -634,9 +634,12 @@ public partial class BootFlow : Node
         if (scene)
             AddBackdrop();
         // Plan 1802: the mods page shows the enabled set as saved now (what the next start loads), read from the settings this menu was made with.
-        var menu = new StartMenu(folder, CareerTextsForInstall()) { TransparentBackdrop = scene, ModInfo = ModInfo(), SavedEnabledMods = EnabledModsSettings.Read(_settings.Current) ?? ModSet.NoneOf };
+        // Plan 2029: the bundled mods' ticks start from the saved switch (what the next start loads), and a tick is saved at once.
+        var menu = new StartMenu(folder, CareerTextsForInstall()) { TransparentBackdrop = scene, ModInfo = ModInfo(), SavedEnabledMods = EnabledModsSettings.Read(_settings.Current) ?? ModSet.NoneOf,
+            SavedDisabledBundled = BundledModsSettings.Read(_settings.Current) };
         menu.RestartWithModsRequested += mods => RestartWith(mods, null, null);
         menu.EnabledModsChanged += SaveEnabledMods; // plan 1746
+        menu.BundledModsChanged += SaveBundledMods; // plan 2029
         menu.NewGameRequested += (name, overwrite) =>
         {
             // Plan 1449: a game made with other mods than the loaded ones needs a restart; it is created only when the player agrees.

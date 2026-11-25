@@ -24,6 +24,13 @@ public interface IPeriapsisMod
     string DisplayName => Name;
 
     /// <summary>
+    /// Plan 2029: true when the mod ships with the game (a bundled mod). A bundled mod is on by default and is listed on the Mods page with a tick box; a player who
+    /// unticks it (saved in <c>BundledModsSettings</c>) gets none of it on the next start: no session hooks, no head, no panels. False by default: a mod that is only
+    /// installed is switched by its install folder, as before.
+    /// </summary>
+    bool Bundled => false;
+
+    /// <summary>
     /// Plan 1808: the file names the mod keeps in each game's folder (for example <c>alarms.cfg</c>). The core copies each one beside every save point (as
     /// <c>&lt;save&gt;.&lt;stem&gt;.snap</c>) and copies it back on a revert; the mod reads and writes it through <c>Periapsis.Sim.Presentation.Mods.ModGameFiles</c>. Empty by default.
     /// </summary>

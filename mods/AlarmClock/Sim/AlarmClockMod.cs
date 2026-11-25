@@ -63,6 +63,12 @@ public sealed class AlarmClockMod : IPeriapsisMod, IPeriapsisModSession
     public string DisplayName => "Alarm clock";
 
     /// <summary>
+    /// Plan 2029: the clock ships with the game, so it is a bundled mod: it is on by default and the Mods page has a tick box for it. A player who switches it off gets no
+    /// session hooks and no head; its <c>alarms.cfg</c> stays on disk, copied with the save points as before.
+    /// </summary>
+    public bool Bundled => true;
+
+    /// <summary>
     /// The save files the mod keeps in a game's folder: the clock's <c>alarms.cfg</c>. The core copies it beside each save point and copies it back on a revert, for as long as the mod is
     /// installed. The copy is made even when the mod's state is not in use: a file copy never reads the contents.
     /// </summary>

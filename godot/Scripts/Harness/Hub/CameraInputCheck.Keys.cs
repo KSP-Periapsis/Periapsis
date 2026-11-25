@@ -401,10 +401,12 @@ public sealed partial class CameraInputCheck
         var session = flight.Session!;
         var hud = flight.FlightHud!;
         var snapshot = session.BuildFlightHudSnapshot()!.Value;
-        var data = hud.Readouts!.Data;
-        var expected = new FlightReadouts.DataTexts(
+        // Plan 2029: the orbit box is the readouts mod's panel (found by its key; the mod's own check covers its texts).
+        var orbit = Periapsis.GodotHead.Mods.ModFlightPanels.Find(Periapsis.Mod.Readouts.Head.OrbitReadoutPanel.PanelKey) as Periapsis.Mod.Readouts.Head.OrbitReadoutPanel;
+        var data = orbit?.Data ?? default;
+        var expected = new Periapsis.Mod.Readouts.Head.OrbitReadoutPanel.DataTexts(
             HudText.ApoapsisValue(snapshot), HudText.PeriapsisValue(snapshot), HudText.TwrValue(snapshot), HudText.TotalDeltaVValue(snapshot.CraftTotalDeltaV));
-        var panel = hud.Readouts.DataPanel;
+        var panel = orbit?.Box ?? hud.Readouts!.StatusPanel;
         var rect = new Rect2(panel.GlobalPosition, panel.Size);
         var inside = flight.GetViewport().GetVisibleRect().Encloses(rect);
         var rows = snapshot.StageStack;

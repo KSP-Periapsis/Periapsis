@@ -80,6 +80,12 @@ public sealed partial class StartMenu : Control
     /// <summary>Plan 1449: the mods installed (with part counts) and the set this process loaded; null shows no mods page content.</summary>
     public ModMenuInfo? ModInfo { get; init; }
 
+    /// <summary>Plan 2029: the bundled mods saved as switched off (the page's ticks start from it); null means none. Updated when the player ticks one.</summary>
+    public IReadOnlySet<string>? SavedDisabledBundled { get; set; }
+
+    /// <summary>Plan 2029: raised when the player ticks or unticks a bundled mod, with the ids now switched off (the start menu saves them).</summary>
+    public event Action<IReadOnlySet<string>>? BundledModsChanged;
+
     /// <summary>
     /// Plan 1802: the set the player left enabled on the main menu's mods page (the saved set, what the next start loads). The page and the Mods button show it, not the set this
     /// process loaded, so a reopened page (or the menu after a flight) keeps the ticks. Null: the loaded set is shown.
@@ -143,7 +149,8 @@ public sealed partial class StartMenu : Control
         _modsFromNewGame = fromNewGame;
         var loaded = ModInfo?.Loaded ?? new ModSet(Array.Empty<string>());
         // Plan 1802: the main page shows the enabled set (the ticks it last saved), not this process's loaded set.
-        _modPanel.Show(ModInfo?.Installed ?? Array.Empty<ModFolderInfo>(), fromNewGame ? NewGameMods : _mainEnabled ?? SavedEnabledMods ?? loaded);
+        _modPanel.Show(ModInfo?.Installed ?? Array.Empty<ModFolderInfo>(), fromNewGame ? NewGameMods : _mainEnabled ?? SavedEnabledMods ?? loaded,
+            ModInfo?.Bundled, SavedDisabledBundled);
         _modsBack.Text = fromNewGame ? Txt.Get("#PERI_menu_done") : Txt.Get("#PERI_menu_back");
         UpdateModsNote();
         ShowPage(_modsPage);
@@ -292,6 +299,12 @@ public sealed partial class StartMenu : Control
         _modsPage.AddChild(UiKit.Section(Txt.Get("#PERI_menu_mods")));
         _modsPage.AddChild(BuildModsHelp());
         _modPanel.SelectionChanged += UpdateModsNote;
+        // Plan 2029: a bundled mod's tick is kept here (the page's next opening shows it) and passed on to be saved.
+        _modPanel.BundledChanged += disabled =>
+        {
+            SavedDisabledBundled = disabled;
+            BundledModsChanged?.Invoke(disabled);
+        };
         _modPanel.SelectionChanged += () =>
         {
             // Plan 1746: the main menu's ticks are the enabled set the next start loads (the New Game page's ticks are that game's own).

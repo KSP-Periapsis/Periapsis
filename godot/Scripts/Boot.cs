@@ -2739,7 +2739,8 @@ public partial class Boot : Node3D
         {
             GuardHud("hud.refresh", () =>
             {
-                _hud.Readouts?.SetCoordinatesVisible(SettingsOrOpen().Graphics.ShowCoordinates);
+                // Plan 2029: the position row is the readouts mod's (its flight panel); the graphics setting reaches every flight panel.
+                Periapsis.GodotHead.Mods.ModFlightPanels.SetCoordinatesVisible(SettingsOrOpen().Graphics.ShowCoordinates);
 
                 if (_hud.Navball is { } navballView)
                 {
