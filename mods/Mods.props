@@ -15,5 +15,7 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)AlarmClock\Sim\Periapsis.Mod.AlarmClock.csproj" />
     <!-- Plan 2029: the flight readouts (the orbit and thrust box), a bundled mod. -->
     <ProjectReference Include="$(MSBuildThisFileDirectory)Readouts\Sim\Periapsis.Mod.Readouts.csproj" />
+    <!-- Plan 2030: the scan map (the big and the small scan map, the instruments section, the scanned ground on the map), a bundled mod. -->
+    <ProjectReference Include="$(MSBuildThisFileDirectory)ScanMap\Sim\Periapsis.Mod.ScanMap.csproj" />
   </ItemGroup>
 </Project>

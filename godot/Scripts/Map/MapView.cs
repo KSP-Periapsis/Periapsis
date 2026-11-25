@@ -231,7 +231,7 @@ public sealed partial class MapView : Node3D
         _overlay = new Control { Theme = UiKit.BuildTheme(), MouseFilter = Control.MouseFilterEnum.Ignore };
         _overlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         CreateAbundanceUi(); // plan 685 (listed first in the Overlays tool)
-        CreateScanOverlayUi(); // plan 1414
+        AttachModMapLayers(); // plan 1414, plan 2030: the mods' map layers (the scanned ground) list their rows here
         CreateContractAreaUi(); // plan 793
         CreateNetworkUi(); // plan 429: the link lines go under the markers
         CreateTransferPhaseUi(); // plan 1581
@@ -873,7 +873,7 @@ public sealed partial class MapView : Node3D
         {
             UpdateBodies(world);
             UpdateAbundance(world, viewportSize); // plan 685
-            UpdateScanOverlay(world); // plan 1414
+            UpdateModMapLayers(world); // plan 1414, plan 2030
             UpdateContractArea(world); // plan 793
         }
         var t3 = Time.GetTicksUsec();

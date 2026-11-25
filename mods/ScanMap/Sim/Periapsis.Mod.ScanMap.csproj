@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Plan 2030 (ADR-019): the scan map (the big and the small scan map windows, their tools and the scanned ground on the map) as a bundled mod. Engine-free: it references the sim and the data layer, no engine (ADR-002). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.Mod.ScanMap</RootNamespace>
+    <AssemblyName>Periapsis.Mod.ScanMap</AssemblyName>
+    <Optimize>true</Optimize>
+    <Description>The scan map (the big and the small scan map, the instruments section and the scanned ground on the map) as a bundled mod.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\data\Periapsis.Data.csproj" />
+    <ProjectReference Include="..\..\..\sim\Periapsis.Sim.csproj" />
+  </ItemGroup>
+
+</Project>

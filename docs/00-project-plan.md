@@ -806,6 +806,10 @@ Designed in, not retrofitted. Note §1.1 — the licence choice gates this.
   next start). The bundled switch (`IPeriapsisMod.Bundled`, `ModPlugins.Installed` as the enabled set, heads of a switched-off mod not listed) and the flight
   panel seam (`IModFlightPanel`, `ModFlightPanels`) are generic core seams. Harness `readouts` (mod scenario): 181 of 181 reads equal the HUD texts. Branch
   `2029-readouts-bundled-mod`, not pushed. Plan 1808's enable gate is now built (the clock is bundled too). Numbers and pictures in the plan Outcome.
+- [x] **Scan map as a bundled mod; the scan instruments folded into it (plan 2030)** — `mods/ScanMap` (Sim and Head, id `ScanMap`): the big and the small scan
+  map, the scanned ground on the bodies (a new generic map-layer seam, `IModMapLayer`/`IModMapHost`) and the instruments as a section of the big map. The
+  "Scan data" rail button is gone. On by default, switched off on the Mods page. The scan coverage, parts and contracts stay in core. Branch
+  `2030-scan-bundled-mod`, not pushed. Harness `map` scanmap on, off and baseline compared; numbers in the plan Outcome.
 
 **Requirements surface:** `12-moddability.md` (first revision). Capabilities and acceptance for M6;
 concrete patch syntax and ADR-011 still open.

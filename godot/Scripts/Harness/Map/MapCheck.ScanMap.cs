@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Linq;
 using Godot;
 using Periapsis.GodotHead.Ui;
+using Periapsis.Mod.ScanMap.Head;
 using Periapsis.Sim.Frames;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Physics;
@@ -31,6 +32,30 @@ public sealed partial class MapCheck
     private int _smFrames;
     private ulong _smMicros;
     private int _smRebuilds;
+
+    /// <summary>Plan 2030: the scan map mod's body overlay on this map (null while the mod is off).</summary>
+    private ScanMapBodyOverlay? Overlay => _map.ModLayer<ScanMapBodyOverlay>();
+
+    /// <summary>
+    /// Plan 2030: with the scan map mod switched off, the rail has no scan map tool and no small-map tool, the Overlays tool lists no scanned-ground row, and no
+    /// window exists. Writes what it found to <c>scanMap</c> in the report and a picture of the map.
+    /// </summary>
+    private void ScanMapOffCheck()
+    {
+        _sm["modOn"] = false;
+        _sm["railToolListed"] = Hud!.Rail!.HasButton(ScanMapHead.ScanMapKey);
+        _sm["smallRailToolListed"] = Hud.Rail.HasButton(ScanMapHead.SmallMapKey);
+        _sm["scanDataRailToolListed"] = Hud.Rail.HasButton("scaninstruments");
+        _sm["scanOverlayRows"] = _map.Overlays.Entries.Count(entry => entry.Id.StartsWith("scan:", StringComparison.Ordinal));
+        if (_sm["railToolListed"] is true || _sm["smallRailToolListed"] is true || _sm["scanDataRailToolListed"] is true)
+            Fail("the scan map mod is off, yet a scan map rail tool is listed");
+        if (Hud.ScanMap is not null || Hud.ScanSmallMap is not null)
+            Fail("the scan map mod is off, yet a scan map window exists");
+        if ((int)_sm["scanOverlayRows"]! != 0)
+            Fail("the scan map mod is off, yet the Overlays tool lists scanned-ground rows");
+        _saveShot(System.IO.Path.Combine(_outDir, "scanmap-off.png"));
+        _report["scanMap"] = _sm;
+    }
 
     private static readonly ScanMapLayer[] SmLayers = { ScanMapLayer.Altimetry, ScanMapLayer.Slope, ScanMapLayer.Biome, ScanMapLayer.Resource };
 
@@ -182,7 +207,7 @@ public sealed partial class MapCheck
     /// <summary>Plan 1414: every sampled texel of the overlay on the sphere is clear exactly where the session says the cell is not scanned (the sphere layout: row 0 south, u the elevation longitude).</summary>
     private void ScanOverlayTexelCheck(int bodyId, string body, int bits, string name)
     {
-        var image = _map.ScanTextureOf(bodyId)?.GetImage();
+        var image = Overlay?.ScanTextureOf(bodyId)?.GetImage();
         if (image is null)
         {
             Fail("the overlay has no picture for " + name);
@@ -248,15 +273,23 @@ public sealed partial class MapCheck
             }
             case 251:
             {
-                if (Hud?.Rail is null || window is null)
+                if (Hud?.Rail is null)
                 {
-                    Fail("no HUD rail or scan map window");
+                    Fail("no HUD rail");
                     _done = true;
                     _finish();
                     return;
                 }
-                _sm["railToolListed"] = Hud.Rail.ButtonFor(ToolRail.ScanMapId) is not null;
-                Hud.Rail.ButtonFor(ToolRail.ScanMapId).EmitSignal(BaseButton.SignalName.Pressed);
+                if (window is null)
+                {
+                    // Plan 2030: the scan map mod is switched off: no rail tool, no window, no scanned ground on the map. The fixture above ran; nothing else is checked.
+                    ScanMapOffCheck();
+                    _done = true;
+                    _finish();
+                    return;
+                }
+                _sm["railToolListed"] = Hud.Rail.HasButton(ScanMapHead.ScanMapKey);
+                Hud.Rail.ButtonFor(ScanMapHead.ScanMapKey).EmitSignal(BaseButton.SignalName.Pressed);
                 _nextAt = t + 2.5;
                 _step = 252;
                 break;
@@ -400,8 +433,8 @@ public sealed partial class MapCheck
                 _so["sunDirection"] = sun.X.ToString("0.00", CultureInfo.InvariantCulture) + "," + sun.Y.ToString("0.00", CultureInfo.InvariantCulture) + "," + sun.Z.ToString("0.00", CultureInfo.InvariantCulture);
                 Hud?.Overlays?.Refresh();
                 _so["rowsBefore"] = Hud?.Overlays?.RowIds.ToArray();
-                _so["meshBeforeSwitch"] = _map.ScanMeshOf(Home().Id)?.Visible;
-                Hud?.Overlays?.ButtonFor(MapView.ScanOverlayId(ScanMapLayer.Altimetry))?.EmitSignal(BaseButton.SignalName.Pressed);
+                _so["meshBeforeSwitch"] = Overlay?.ScanMeshOf(Home().Id)?.Visible;
+                Hud?.Overlays?.ButtonFor(ScanMapBodyOverlay.ScanOverlayId(ScanMapLayer.Altimetry))?.EmitSignal(BaseButton.SignalName.Pressed);
                 _nextAt = t + 3.0;
                 _step = 259;
                 break;
@@ -410,15 +443,15 @@ public sealed partial class MapCheck
             {
                 var home = Home();
                 var name = home.Name ?? "";
-                _so["layerOn"] = _map.ScanLayerOn?.ToString();
-                var mesh = _map.ScanMeshOf(home.Id);
+                _so["layerOn"] = Overlay?.ScanLayerOn?.ToString();
+                var mesh = Overlay?.ScanMeshOf(home.Id);
                 _so["meshVisible"] = mesh?.Visible;
-                _so["detail"] = Hud?.Overlays?.DetailOf(MapView.ScanOverlayId(ScanMapLayer.Altimetry));
-                if (_map.ScanLayerOn != ScanMapLayer.Altimetry || mesh is not { Visible: true })
+                _so["detail"] = Hud?.Overlays?.DetailOf(ScanMapBodyOverlay.ScanOverlayId(ScanMapLayer.Altimetry));
+                if (Overlay?.ScanLayerOn != ScanMapLayer.Altimetry || mesh is not { Visible: true })
                     Fail("the altimetry overlay is not on the home body after its row was pressed");
                 ScanOverlayTexelCheck(home.Id, name, ScanBits.AltimetryLoRes | ScanBits.AltimetryHiRes, "altimetry");
                 _saveShot(System.IO.Path.Combine(_outDir, "scanoverlay.png"));
-                _so["redrawsAltimetry"] = _map.ScanRedraws;
+                _so["redrawsAltimetry"] = (Overlay?.ScanRedraws ?? 0);
                 // A resource layer replaces the stock abundance overlay.
                 var rowId = Hud?.Overlays?.RowIds.FirstOrDefault(r => r.StartsWith("scan:resource:", StringComparison.Ordinal));
                 _so["resourceRow"] = rowId;
@@ -435,22 +468,22 @@ public sealed partial class MapCheck
             {
                 var home = Home();
                 var name = home.Name ?? "";
-                _so["resourceLayerOn"] = _map.ScanLayerOn?.ToString();
+                _so["resourceLayerOn"] = Overlay?.ScanLayerOn?.ToString();
                 _so["stockOverlayWhileResourceOn"] = _map.AbundanceOn;
-                if (_map.ScanLayerOn != ScanMapLayer.Resource || _map.AbundanceOn)
+                if (Overlay?.ScanLayerOn != ScanMapLayer.Resource || _map.AbundanceOn)
                     Fail("the resource layer should be on and the stock overlay off");
                 ScanOverlayTexelCheck(home.Id, name, ScanBits.ResourceLoRes | ScanBits.ResourceHiRes, "resource");
                 _saveShot(System.IO.Path.Combine(_outDir, "scanoverlay-resource.png"));
                 // Quiet: no redraw while nothing changes.
-                _smRebuilds = _map.ScanRedraws;
+                _smRebuilds = (Overlay?.ScanRedraws ?? 0);
                 _nextAt = t + 2.0;
                 _step = 261;
                 break;
             }
             case 261:
             {
-                _so["idleRedraws"] = _map.ScanRedraws - _smRebuilds;
-                if (_map.ScanRedraws != _smRebuilds)
+                _so["idleRedraws"] = (Overlay?.ScanRedraws ?? 0) - _smRebuilds;
+                if ((Overlay?.ScanRedraws ?? 0) != _smRebuilds)
                     Fail("the overlay was redrawn with no change in coverage");
                 var rowId = Hud?.Overlays?.RowIds.FirstOrDefault(r => r.StartsWith("scan:resource:", StringComparison.Ordinal));
                 if (rowId is not null)
@@ -461,10 +494,10 @@ public sealed partial class MapCheck
             }
             case 262:
             {
-                _so["offLayer"] = _map.ScanLayerOn?.ToString();
-                _so["offMeshVisible"] = _map.ScanMeshOf(Home().Id)?.Visible;
+                _so["offLayer"] = Overlay?.ScanLayerOn?.ToString();
+                _so["offMeshVisible"] = Overlay?.ScanMeshOf(Home().Id)?.Visible;
                 _so["stockOverlayRestored"] = _map.AbundanceOn;
-                if (_map.ScanLayerOn is not null || _map.ScanMeshOf(Home().Id)?.Visible == true || !_map.AbundanceOn)
+                if (Overlay?.ScanLayerOn is not null || Overlay?.ScanMeshOf(Home().Id)?.Visible == true || !_map.AbundanceOn)
                     Fail("switching the layer off should hide it and bring the stock overlay back");
                 _report["scanOverlay"] = _so;
                 Key(Godot.Key.M);
@@ -474,34 +507,39 @@ public sealed partial class MapCheck
             }
             case 263:
             {
-                // Plan 1416: the scan instruments window from the rail.
-                _si["railToolListed"] = Hud?.Rail?.ButtonFor(ToolRail.ScanInstrumentsId) is not null;
-                if (Hud?.Rail?.ButtonFor(ToolRail.ScanInstrumentsId) is not { } button)
+                // Plan 2030 (plan 1416's instruments, folded in): the instruments are a section of the scan map window, with no rail button of their own.
+                _si["railToolListed"] = Hud?.Rail?.HasButton("scaninstruments") == true;
+                if (_si["railToolListed"] is true)
+                    Fail("the scan instruments still have a rail button of their own");
+                if (window is null)
                 {
-                    Fail("no scan instruments tool in the rail");
+                    Fail("no scan map window to hold the instruments");
                     _done = true;
                     _finish();
                     return;
                 }
-                button.EmitSignal(BaseButton.SignalName.Pressed);
+                if (!window.Visible)
+                    window.Visible = true;
+                _si["sectionInWindow"] = window.Instruments is not null;
                 _nextAt = t + 1.0;
                 _step = 264;
                 break;
             }
             case 264:
             {
-                var panel = Hud!.ScanInstruments!;
-                _si["visible"] = panel.Visible;
+                var section = window!.Instruments;
+                section.Refresh(_session); // the same frame's reading as the one the rows are checked against
+                _si["visible"] = window.Visible;
                 var r = _session.ScanInstrumentsOf();
-                if (!panel.Visible || r is null)
+                if (!window.Visible || r is null)
                 {
-                    Fail("the scan instruments window is not open or the session reads nothing");
+                    Fail("the scan map window is not open or the session reads nothing");
                     _done = true;
                     _finish();
                     return;
                 }
-                foreach (var (key, _) in ScanInstrumentsPanel.Rows)
-                    _si[key] = panel.ValueOf(key);
+                foreach (var (key, _) in ScanInstrumentsSection.Rows)
+                    _si[key] = section.ValueOf(key);
                 var name = r.Body;
                 var covered = (int bit) => _session.ScanIsScanned(name, bit, r.LatitudeDegrees, ScanMapBase.ElevationLongitudeOf(r.LongitudeDegrees));
                 _si["altHiCovered"] = covered(ScanBits.AltimetryHiRes);
@@ -512,15 +550,15 @@ public sealed partial class MapCheck
                 _si["biomeName"] = r.Biome;
                 _si["resourceCount"] = r.Resources.Count;
                 // Each row is shown exactly where its scan covers the cell under the vessel.
-                if (panel.ValueOf("body") != name)
-                    Fail("the body row reads " + panel.ValueOf("body") + ", not " + name);
+                if (section.ValueOf("body") != name)
+                    Fail("the body row reads " + section.ValueOf("body") + ", not " + name);
                 if ((r.TerrainMetres is not null) != (covered(ScanBits.AltimetryLoRes) || covered(ScanBits.AltimetryHiRes)))
                     Fail("terrain is shown where its scan does not cover, or the reverse");
                 if ((r.SlopeDegrees is not null) != covered(ScanBits.AltimetryHiRes) && r.TerrainMetres is not null)
                     Fail("slope is shown where the high-resolution altimetry does not cover, or the reverse");
                 if ((r.Biome is not null) != (covered(ScanBits.Biome) && _session.Biomes?.HasMap(Home().Id) == true))
                     Fail("biome is shown where its scan does not cover, or the reverse");
-                if ((panel.ValueOf("terrain") == "not scanned") != (r.TerrainMetres is null))
+                if ((section.ValueOf("terrain") == Periapsis.Data.Localization.OwnText.Get("#PERI_scan_ins_not_scanned")) != (r.TerrainMetres is null))
                     Fail("the terrain row does not match the readout");
                 _saveShot(System.IO.Path.Combine(_outDir, "scaninstruments.png"));
                 _report["scanInstruments"] = _si;
@@ -530,10 +568,11 @@ public sealed partial class MapCheck
             }
             case 265:
             {
-                // Plan 1443: the small map from the rail.
-                Hud!.ScanInstruments!.Visible = false;
-                _sp["railToolListed"] = Hud.Rail?.ButtonFor(ToolRail.ScanSmallMapId) is not null;
-                if (Hud.Rail?.ButtonFor(ToolRail.ScanSmallMapId) is not { } button)
+                // Plan 1443: the small map from the rail. Plan 2030: the instruments live in the big map, which step 263 opened; it is closed again here, the state the
+                // old instruments panel left (closed), so step 267 opens the big map with its rail button as before.
+                Hud!.ScanMap!.Visible = false;
+                _sp["railToolListed"] = Hud!.Rail!.HasButton(ScanMapHead.SmallMapKey);
+                if (Hud.Rail?.ButtonFor(ScanMapHead.SmallMapKey) is not { } button)
                 {
                     Fail("no small scan map tool in the rail");
                     _done = true;
@@ -573,7 +612,7 @@ public sealed partial class MapCheck
                 small.Visible = false;
                 // Plan 1443: the big map, zoomed on the vessel.
                 window = Hud.ScanMap!;
-                Hud.Rail!.ButtonFor(ToolRail.ScanMapId)!.EmitSignal(BaseButton.SignalName.Pressed);
+                Hud.Rail!.ButtonFor(ScanMapHead.ScanMapKey)!.EmitSignal(BaseButton.SignalName.Pressed);
                 window.Show(Home().Name ?? "", ScanMapLayer.Altimetry);
                 _nextAt = t + 2.0;
                 _step = 268;

@@ -8,10 +8,11 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Godot;
+using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Scanning;
 
-namespace Periapsis.GodotHead.Ui;
+namespace Periapsis.Mod.ScanMap.Head;
 
 /// <summary>
 /// The ground of each body the scan maps draw (plan 1443), shared by the big map and the small map of one session: built once per body on a worker thread (<see cref="ScanMapBase"/>), then read.

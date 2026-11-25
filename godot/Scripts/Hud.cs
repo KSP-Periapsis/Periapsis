@@ -8,6 +8,7 @@ using Periapsis.Data.Scene;
 using Periapsis.GodotHead.Mods;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Mod.AlarmClock.Head;
+using Periapsis.Mod.ScanMap.Head;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
 
@@ -107,14 +108,11 @@ public partial class Hud : CanvasLayer
     /// </summary>
     public AlarmClockWindow? AlarmClock => _modWindows?.Window(AlarmClockHead.Key) as AlarmClockWindow;
 
-    /// <summary>Plan 1404: the big scan map the rail's Scan map tool opens (flight and map view); centred on the screen, not in the tool panel column.</summary>
-    public ScanMapWindow? ScanMap { get; private set; }
+    /// <summary>Plan 1404 (plan 2030: the scan map mod's tool): the big scan map the rail's Scan map tool opens (flight and map view); null while the mod is off.</summary>
+    public ScanMapWindow? ScanMap => _modWindows?.Window(ScanMapHead.ScanMapKey) as ScanMapWindow;
 
-    /// <summary>Plan 1416: the scan instruments window the rail's Scan instruments tool opens.</summary>
-    public ScanInstrumentsPanel? ScanInstruments { get; private set; }
-
-    /// <summary>Plan 1443: the small scan map.</summary>
-    public ScanSmallMapWindow? ScanSmallMap { get; private set; }
+    /// <summary>Plan 1443 (plan 2030: the scan map mod's tool): the small scan map; null while the mod is off.</summary>
+    public ScanSmallMapWindow? ScanSmallMap => _modWindows?.Window(ScanMapHead.SmallMapKey) as ScanSmallMapWindow;
     /// <summary>The note shown while the force-vector overlay is on (the arrows are log-scaled); null until the node is in the tree.</summary>
     public Label? ForceNote { get; private set; }
 
@@ -364,12 +362,6 @@ public partial class Hud : CanvasLayer
         _modWindows = new ModToolWindows(ModSurface.Flight, _session, index => _session.SwitchControlTo(index));
         foreach (var window in _modWindows.Windows)
             root.AddChild(window);
-        ScanMap = new ScanMapWindow(_session);
-        root.AddChild(ScanMap);
-        ScanSmallMap = new ScanSmallMapWindow(_session);
-        root.AddChild(ScanSmallMap);
-        ScanInstruments = new ScanInstrumentsPanel(_session);
-        root.AddChild(ScanInstruments);
         if (_session.ContractsActive)
         {
             Waypoints = new FlightWaypointMarkers(_session);
@@ -392,12 +384,6 @@ public partial class Hud : CanvasLayer
                 TogglePanel(Inbox, id);
             else if (_modWindows?.Window(id) is { } modWindow)
                 TogglePanel(modWindow, id); // Plan 1808 pass A: a mod's tool (its key is its rail id).
-            else if (id == ToolRail.ScanMapId)
-                TogglePanel(ScanMap, id);
-            else if (id == ToolRail.ScanSmallMapId)
-                TogglePanel(ScanSmallMap, id);
-            else if (id == ToolRail.ScanInstrumentsId)
-                TogglePanel(ScanInstruments, id);
             else if (id == ToolRail.CrewId)
                 ToggleCrew();
             else if (id == ToolRail.ResourcesId)
@@ -417,9 +403,6 @@ public partial class Hud : CanvasLayer
         FollowRail(Vessels, ToolRail.VesselsId);
         FollowRail(Transfer, ToolRail.TransferId);
         FollowRail(Inbox, ToolRail.MessagesId);
-        FollowRail(ScanMap, ToolRail.ScanMapId);
-        FollowRail(ScanSmallMap, ToolRail.ScanSmallMapId);
-        FollowRail(ScanInstruments, ToolRail.ScanInstrumentsId);
         FollowRail(ContractTracker, ToolRail.ContractsId);
         FollowRail(Manoeuvre, ToolRail.ManoeuvreId);
         if (Manoeuvre is not null)
@@ -572,9 +555,6 @@ public partial class Hud : CanvasLayer
             case ScanSmallMapWindow small:
                 small.Refresh(true);
                 break;
-            case ScanInstrumentsPanel instruments:
-                instruments.Refresh();
-                break;
             case ContractsWindow contracts:
                 contracts.Refresh();
                 break;
@@ -617,9 +597,10 @@ public partial class Hud : CanvasLayer
     private Control[] ToolPanels()
     {
         // Plan 1808 pass A: the mods' windows come after the stock panels, in the order the mods were found (the alarm clock's is the first of them).
+        // Plan 2030: a floating window (the scan maps) places itself and is not stacked in this column.
         var panels = new System.Collections.Generic.List<Control> { Crew!, Vessels!, Transfer!, Inbox!, Overlays! };
         if (_modWindows is not null)
-            panels.AddRange(_modWindows.Windows);
+            panels.AddRange(_modWindows.StackedWindows);
         if (ContractTracker is not null)
             panels.Add(ContractTracker);
         return panels.ToArray();
@@ -821,7 +802,6 @@ public partial class Hud : CanvasLayer
         TickCleanConfirm();
         ScanMap?.Tick(deltaSeconds);
         ScanSmallMap?.Tick(deltaSeconds);
-        ScanInstruments?.Tick(deltaSeconds);
         if (Transfer is { Visible: true })
             Transfer.Refresh(deltaSeconds);
         Manoeuvre?.Tick(deltaSeconds);

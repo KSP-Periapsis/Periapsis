@@ -31,15 +31,6 @@ public sealed partial class ToolRail : VBoxContainer
     /// <summary>The id of the overlays tool (plan 689): the map's overlay switches, one registration each.</summary>
     public const string OverlaysId = "overlays";
 
-    /// <summary>The id of the scan map tool (plan 1404).</summary>
-    public const string ScanMapId = "scanmap";
-
-    /// <summary>The id of the small scan map tool (plan 1443).</summary>
-    public const string ScanSmallMapId = "scansmallmap";
-
-    /// <summary>The id of the scan instruments tool (plan 1416).</summary>
-    public const string ScanInstrumentsId = "scaninstruments";
-
     /// <summary>The id of the messages tool (plan 364).</summary>
     public const string MessagesId = "messages";
 
@@ -66,9 +57,6 @@ public sealed partial class ToolRail : VBoxContainer
         new(CrewId, "#PERI_tool_crew", ToolIcons.Crew, "#PERI_tool_crew_tip", true),
         new(VesselsId, "#PERI_tool_vessels", ToolIcons.Vessels, "#PERI_tool_vessels_tip", true),
         new(OverlaysId, "#PERI_tool_overlays", ToolIcons.Overlays, "#PERI_tool_overlays_tip", true),
-        new(ScanMapId, "#PERI_tool_scan_map", ToolIcons.ScanMap, "#PERI_tool_scan_map_tip", true),
-        new(ScanSmallMapId, "#PERI_tool_mini_map", ToolIcons.ScanSmallMap, "#PERI_tool_mini_map_tip", true),
-        new(ScanInstrumentsId, "#PERI_tool_scan_data", ToolIcons.ScanInstruments, "#PERI_tool_scan_data_tip", true),
         new(MessagesId, "#PERI_tool_messages", ToolIcons.Message, "#PERI_tool_messages_tip", true),
     };
 
@@ -240,6 +228,9 @@ public sealed partial class ToolRail : VBoxContainer
 
     /// <summary>The button of a tool (the harness reads its state and presses it).</summary>
     public Button ButtonFor(string id) => _buttons[id].Button;
+
+    /// <summary>Plan 2030: whether the rail lists a button with this id (<see cref="ButtonFor"/> throws for an id the rail does not list, such as a switched-off mod's tool).</summary>
+    public bool HasButton(string id) => _buttons.ContainsKey(id);
 
     /// <summary>Plan 364: the unread count on the messages button (the badge is hidden at 0).</summary>
     public void SetMessageBadge(int unread)

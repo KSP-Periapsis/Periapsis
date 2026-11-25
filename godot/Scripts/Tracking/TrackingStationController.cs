@@ -111,7 +111,6 @@ public sealed partial class TrackingStationController : Node
     {
         AddChild(_view);
         _view.BindAlarms(_session, index => AlarmSwitch is { } host ? host(index) : _session.SwitchControlTo(index)); // plan 1391; plan 1654: the host goes to the flight
-        _view.BindScanMap(_session); // plan 1404
         _view.Visible = false;
         _view.BackRequested += () => BackRequested?.Invoke();
         _view.RowPressed += key => Select(key);

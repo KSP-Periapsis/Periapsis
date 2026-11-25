@@ -38,6 +38,19 @@ public sealed class BundledModsTests
         Assert.Equal(new[] { "AlarmClock", "DMagic" }, enabled.Select(m => m.Id).ToArray());
     }
 
+    /// <summary>Plan 2030: the scan map is a bundled mod, on by default, under the id its saved switch names; switched off, it is not enabled.</summary>
+    [Fact]
+    public void The_scan_map_is_a_bundled_mod_that_a_switched_off_list_removes()
+    {
+        var scanMap = new Periapsis.Mod.ScanMap.ScanMapMod();
+        Assert.True(scanMap.Bundled);
+        Assert.Equal("ScanMap", scanMap.Id);
+        var mods = new IPeriapsisMod[] { scanMap, new FakeMod("Readouts", bundled: true) };
+
+        Assert.Equal(new[] { "ScanMap", "Readouts" }, ModPlugins.EnabledOf(mods, new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Select(m => m.Id).ToArray());
+        Assert.Equal(new[] { "Readouts" }, ModPlugins.EnabledOf(mods, new HashSet<string>(new[] { "scanmap" }, StringComparer.OrdinalIgnoreCase)).Select(m => m.Id).ToArray());
+    }
+
     [Fact]
     public void An_install_only_mod_is_not_switched_by_the_bundled_list()
     {

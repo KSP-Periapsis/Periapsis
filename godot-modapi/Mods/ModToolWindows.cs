@@ -43,6 +43,9 @@ public sealed class ModToolWindows
     /// <summary>Every window on this screen, in the tools' order (the screen adds each one to its tree).</summary>
     public IEnumerable<Control> Windows => _tools.Select(tool => _windows[tool.Key]);
 
+    /// <summary>Plan 2030: the windows the screen stacks in its tool column (every window that is not <see cref="ModToolContribution.Floating"/>), in the tools' order.</summary>
+    public IEnumerable<Control> StackedWindows => _tools.Where(tool => !tool.Floating).Select(tool => _windows[tool.Key]);
+
     /// <summary>The window of the tool with <paramref name="key"/>, or null when this screen does not show it.</summary>
     public Control? Window(string key) => _windows.TryGetValue(key, out var window) ? window : null;
 

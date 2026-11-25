@@ -8,10 +8,11 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
+using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Scanning;
 
-namespace Periapsis.GodotHead.Ui;
+namespace Periapsis.Mod.ScanMap.Head;
 
 /// <summary>
 /// The big scan map (plan 1404, S4 of plan 1400; the counterpart of the SCANsat mod's big map): an equirectangular map of a chosen body showing only what the scanners have covered, per layer
@@ -54,6 +55,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
     private readonly HBoxContainer _paletteRow;
     private readonly HBoxContainer _layerRow;
     private readonly Label _coverage;
+    private readonly ScanInstrumentsSection _instruments;
     private readonly Label _status;
     private readonly ScanMapCanvas _canvas;
     private readonly List<string> _bodyNames = new();
@@ -103,6 +105,9 @@ public sealed partial class ScanMapWindow : DraggablePanel
 
     /// <summary>The coverage text under the map as drawn.</summary>
     public string CoverageText => _coverage.Text;
+
+    /// <summary>Plan 2030: the scan instruments section (the ground under the vessel); the harness and the refresh read it.</summary>
+    public ScanInstrumentsSection Instruments => _instruments;
 
     /// <summary>The status line (what is wrong, or what was exported).</summary>
     public string StatusText => _status.Text;
@@ -194,6 +199,9 @@ public sealed partial class ScanMapWindow : DraggablePanel
         _coverage = UiKit.Text("", UiTheme.FontCaption, UiTheme.Text);
         _coverage.Name = "Coverage";
         column.AddChild(_coverage);
+        // Plan 2030: the scan instruments (plan 1416) are a section of this window, under the coverage line (the rail button they had is gone).
+        _instruments = new ScanInstrumentsSection();
+        column.AddChild(_instruments);
 
         var bottom = new HBoxContainer { Name = "ScanBottom", MouseFilter = MouseFilterEnum.Ignore };
         bottom.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
@@ -236,8 +244,8 @@ public sealed partial class ScanMapWindow : DraggablePanel
     {
         var view = GetViewport().GetVisibleRect().Size;
         var width = Mathf.Clamp(view.X * 0.72f, UiTheme.Px(640f), UiTheme.Px(1500f));
-        var height = width * 0.5f + UiTheme.Px(250f);
-        FitToScreen(new Vector2(width, height), new Vector2(UiTheme.Px(560f), UiTheme.Px(470f)));
+        var height = width * 0.5f + UiTheme.Px(340f); // plan 2030: the instruments section adds its four lines under the map
+        FitToScreen(new Vector2(width, height), new Vector2(UiTheme.Px(560f), UiTheme.Px(520f)));
     }
 
     private void ChooseLayer(ScanMapLayer layer)
@@ -309,11 +317,12 @@ public sealed partial class ScanMapWindow : DraggablePanel
             _body.Select(_bodyNames.IndexOf(_chosenBody));
     }
 
-    /// <summary>Counts time; looks at what changed twice a second while the window is shown.</summary>
+    /// <summary>Counts time; looks at what changed twice a second while the window is shown, and reads the instruments section four times a second (as the old panel did).</summary>
     public void Tick(double deltaSeconds)
     {
         if (!Visible)
             return;
+        _instruments.Tick(_session, deltaSeconds);
         _since += deltaSeconds;
         if (_since < RefreshSeconds)
             return;
@@ -400,6 +409,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
     public void Refresh(bool force)
     {
         _since = 0;
+        _instruments.Refresh(_session); // plan 2030: the instruments section reads the ground under the vessel whatever body is shown
         EnsureBodies();
         FinishExport();
         if (_chosenBody is not { } body)

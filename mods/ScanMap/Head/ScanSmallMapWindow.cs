@@ -5,10 +5,11 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Godot;
+using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Scanning;
 
-namespace Periapsis.GodotHead.Ui;
+namespace Periapsis.Mod.ScanMap.Head;
 
 /// <summary>
 /// The small scan map (plan 1443, S8 of plan 1400; the counterpart of the SCANsat mod's small map): a compact movable window of the flight's tool rail that shows the body under the controlled vessel, one layer at a time

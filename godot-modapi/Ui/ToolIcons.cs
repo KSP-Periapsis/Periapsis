@@ -14,7 +14,7 @@ public static class ToolIcons
     /// <summary>The names of the icons.</summary>
     public const string Menu = "menu", StepBack = "step-back", StepForward = "step-forward", Drop = "drop", Bolt = "bolt",
         Sun = "sun", Resources = "resources", Manoeuvre = "manoeuvre", Transfer = "transfer", Crew = "crew", Vessels = "vessels", Overlays = "overlays",
-        Fan = "fan", Message = "message", Info = "info", Contract = "contract", Science = "science", ScanMap = "scan", ScanSmallMap = "scan-small", ScanInstruments = "scan-instruments",
+        Fan = "fan", Message = "message", Info = "info", Contract = "contract", Science = "science",
         // Plan 573: the vessel editor's toolbar.
         CentreOfMass = "com", CentreOfThrust = "cot", CentreOfLift = "col", Trash = "trash",
         // Plan 1426: the vessel type filter row.
@@ -39,12 +39,6 @@ public static class ToolIcons
         [Message] = Head + "<rect x='8' y='14' width='48' height='36' rx='5'/><path d='M8 20l24 18 24-18'/></svg>",
         [Info] = Head + "<circle cx='32' cy='32' r='24'/><path d='M32 28v16'/><circle cx='32' cy='19' r='2.5' fill='white'/></svg>",
         [Contract] = Head + "<path d='M16 8h24l10 10v38H16z'/><path d='M40 8v10h10M24 32h18M24 42h18'/></svg>",
-        // Plan 1404: the scan map (a framed world map with a grid).
-        [ScanMap] = Head + "<rect x='6' y='12' width='52' height='40' rx='4'/><path d='M6 32h52M32 12v40M19 12v40M45 12v40'/></svg>",
-        // Plan 1443: the small scan map (a small framed map with one grid line each way).
-        [ScanSmallMap] = Head + "<rect x='14' y='20' width='36' height='24' rx='3'/><path d='M14 32h36M32 20v24'/></svg>",
-        // Plan 1416: the scan instruments (a gauge with a needle).
-        [ScanInstruments] = Head + "<path d='M8 46a24 24 0 0 1 48 0'/><path d='M32 46 44 28'/><circle cx='32' cy='46' r='3' fill='white'/><path d='M12 54h40'/></svg>",
         [Science] = Head + "<path d='M26 8h12M28 8v18L12 52a4 4 0 0 0 4 6h32a4 4 0 0 0 4-6L36 26V8'/><path d='M20 42h24'/></svg>",
         [CentreOfMass] = Head + "<circle cx='32' cy='32' r='18'/><path d='M32 14v36M14 32h36'/><path d='M32 32m-18 0a18 18 0 0 1 18-18v18z' fill='white'/></svg>",
         [CentreOfThrust] = Head + "<path d='M32 6v34M20 20l12-14 12 14'/><path d='M20 48c4 4 8 6 12 10 4-4 8-6 12-10' stroke-width='4'/><circle cx='32' cy='44' r='3' fill='white'/></svg>",

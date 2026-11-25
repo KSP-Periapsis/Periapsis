@@ -6,19 +6,29 @@ using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
+using Periapsis.GodotHead.Mods;
+using Periapsis.GodotHead.Ui;
+using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Scanning;
 using Txt = Periapsis.Data.Localization.OwnText;
 
-namespace Periapsis.GodotHead.Map;
+namespace Periapsis.Mod.ScanMap.Head;
 
 /// <summary>
-/// Plan 1414 (S5 of plan 1400): the scanned ground drawn on the map's bodies. One layer at a time (altimetry, slope, biome, or one resource) is laid over a body that has any coverage for it,
-/// only where the scan covered the cell; the rest stays clear. The rows are listed by the rail's Overlays tool (<see cref="Overlays"/>, no buttons of their own). A resource layer replaces the
+/// Plan 1414 (S5 of plan 1400), plan 2030 (a mod's map layer): the scanned ground drawn on the map's bodies. One layer at a time (altimetry, slope, biome, or one resource) is laid over a body that has any coverage for it,
+/// only where the scan covered the cell; the rest stays clear. The rows are listed by the rail's Overlays tool (the map's <see cref="OverlayRegistry"/>, no buttons of their own). A resource layer replaces the
 /// stock abundance overlay while it is on, and a body surveyed from orbit for that resource (plan 685) shows it everywhere, as a full scan. The ground of a body is sampled once on a worker
 /// (<see cref="ScanMapBase"/>, shared with the big map's code), the picture redrawn on a worker only when the layer or the coverage changed (looked at twice a second), never per frame.
+/// The map gives it what it draws on through <see cref="IModMapHost"/>; it names no field of the map.
 /// </summary>
-public sealed partial class MapView
+public sealed class ScanMapBodyOverlay : IModMapLayer
 {
+    /// <summary>The map this layer draws on (set by <see cref="Attach"/>).</summary>
+    private IModMapHost _map = null!;
+
+    /// <summary>The session the map shows (set by <see cref="Attach"/>).</summary>
+    private DemoFreePlaySession _session = null!;
+
     /// <summary>The id of a scanned layer's row in the Overlays tool (<c>scan:altimetry</c>, <c>scan:slope</c>, <c>scan:biome</c>, <c>scan:resource:Ore</c>).</summary>
     public static string ScanOverlayId(ScanMapLayer layer, string? resource = null) => layer == ScanMapLayer.Resource ? "scan:resource:" + resource : "scan:" + layer.ToString().ToLowerInvariant();
 
@@ -75,8 +85,11 @@ void fragment() {
     /// <summary>How many times a body's picture was made (the harness checks it stays still while nothing changes).</summary>
     public int ScanRedraws { get; private set; }
 
-    private void CreateScanOverlayUi()
+    /// <summary>Plan 2030: attaches the layer to the map: it keeps the map and its session, and lists its altimetry, slope and biome rows (the resource rows come with the coverage).</summary>
+    public void Attach(IModMapHost host)
     {
+        _map = host;
+        _session = host.Session;
         foreach (var layer in new[] { ScanMapLayer.Altimetry, ScanMapLayer.Slope, ScanMapLayer.Biome })
             RegisterScanRow(layer, null);
     }
@@ -93,7 +106,7 @@ void fragment() {
             ScanMapLayer.Biome => Txt.Get("#PERI_map_scan_biomes"),
             _ => Txt.Get("#PERI_map_scan_resource", resource ?? ""),
         };
-        Overlays.Register(new Ui.OverlayEntry
+        _map.Overlays.Register(new OverlayEntry
         {
             Id = id,
             Group = Txt.Get("#PERI_map_group_scanned"),
@@ -112,15 +125,15 @@ void fragment() {
         _scanResource = layer == ScanMapLayer.Resource ? resource : null;
         if (layer == ScanMapLayer.Resource)
         {
-            if (_abundanceOn)
+            if (_map.StockAbundanceOn)
             {
-                _abundanceOn = false;
+                _map.StockAbundanceOn = false;
                 _scanReplacedStock = true;
             }
         }
         else if (_scanReplacedStock)
         {
-            _abundanceOn = true;
+            _map.StockAbundanceOn = true;
             _scanReplacedStock = false;
         }
         _scanSince = 1.0;
@@ -130,7 +143,7 @@ void fragment() {
     {
         if (_scanLayer != layer || (layer == ScanMapLayer.Resource && _scanResource != resource))
             return "";
-        var id = _scan.ContainsKey(FocusBodyId) ? FocusBodyId : _scan.Keys.FirstOrDefault();
+        var id = _scan.ContainsKey(_map.FocusBodyId) ? _map.FocusBodyId : _scan.Keys.FirstOrDefault();
         if (!_scan.ContainsKey(id))
             return "";
         var name = "";
@@ -171,7 +184,7 @@ void fragment() {
     /// Twice a second: which layers have coverage anywhere (the rows' availability), a ground build for every body with coverage of the layer on, a redraw when the layer or the coverage changed;
     /// every frame: a finished picture goes into its texture and the spheres follow the layer's switch.
     /// </summary>
-    private void UpdateScanOverlay(Periapsis.Sim.World.World world)
+    public void Update(Periapsis.Sim.World.World world)
     {
         var now = Time.GetTicksMsec() / 1000.0;
         _scanSince += _scanClock < 0.0 ? 1.0 : Math.Min(now - _scanClock, 1.0);
@@ -186,7 +199,7 @@ void fragment() {
         }
         foreach (var body in world.Bodies)
         {
-            if (body.Name is not { Length: > 0 } name || !_spheres.TryGetValue(body.Id, out var entry))
+            if (body.Name is not { Length: > 0 } name || _map.BodyRoot(body.Id) is not { } root)
                 continue;
             _scan.TryGetValue(body.Id, out var node);
             if (check)
@@ -229,13 +242,13 @@ void fragment() {
                 var mesh = new MeshInstance3D
                 {
                     Name = "ScanOverlay",
-                    Mesh = new SphereMesh { Radius = AbundanceShellScale + 0.002f, Height = 2f * (AbundanceShellScale + 0.002f), RadialSegments = 96, Rings = 48 },
-                    Layers = MapLayerMask,
+                    Mesh = new SphereMesh { Radius = _map.ShellScale + 0.002f, Height = 2f * (_map.ShellScale + 0.002f), RadialSegments = 96, Rings = 48 },
+                    Layers = _map.LayerMask,
                     MaterialOverride = ScanMaterialFor(texture),
                     CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
                     Visible = false,
                 };
-                entry.Root.AddChild(mesh);
+                root.AddChild(mesh);
                 node = new ScanOverlayNode { Mesh = mesh, Texture = texture };
                 _scan[body.Id] = node;
             }

@@ -37,6 +37,8 @@ public enum ModSurface
 /// <param name="Icon">Makes the icon (a texture from <see cref="ToolIcons.FromSvg"/>), or null for no icon. Called when a button is built.</param>
 /// <param name="Surfaces">The screens the tool appears on, in no particular order.</param>
 /// <param name="CreateWindow">Makes the tool's window for one screen. Called once per screen the tool appears on, when that screen is built.</param>
+/// <param name="Floating">Plan 2030: a window that places itself (a map: a share of the screen, centred, or where the player put it), so the screen does not stack it with its tool panels
+/// in the right-hand column and does not move it when it lays the column out. False (the default) for the tool panels of the column.</param>
 /// <param name="RailBefore">Plan 1808 pass B: the id of a stock tool of the flight rail (for example <c>messages</c>) the button goes in front of, so a mod's button can keep a place
 /// among the stock ones. Null (the default) puts it after the stock tools. Only the flight rail reads it; the space centre and the station place mod tools last.</param>
 public sealed record ModToolContribution(
@@ -47,7 +49,8 @@ public sealed record ModToolContribution(
     Func<Texture2D?> Icon,
     IReadOnlyList<ModSurface> Surfaces,
     Func<ModToolSite, Control> CreateWindow,
-    string? RailBefore = null)
+    string? RailBefore = null,
+    bool Floating = false)
 {
     /// <summary>The tool's name across mods: its mod and its tool id joined, unique by construction.</summary>
     public string Key => ModId + "/" + ToolId;
@@ -121,6 +124,12 @@ public interface IModUiHead : IPeriapsisModHead
     /// Plan 2029: the panels the mod draws on the flight screen (<see cref="IModFlightPanel"/>), added to the flight's layer in the order given. Empty by default.
     /// </summary>
     IReadOnlyList<IModFlightPanel> FlightPanels => Array.Empty<IModFlightPanel>();
+
+    /// <summary>
+    /// Plan 2030: the layers the mod draws on the map (<see cref="IModMapLayer"/>: the scanned ground on the bodies, with its rows in the Overlays tool). The map builds
+    /// them once and updates them every frame it updates its bodies. Empty by default.
+    /// </summary>
+    IReadOnlyList<IModMapLayer> MapLayers => Array.Empty<IModMapLayer>();
 
     /// <summary>
     /// Handles the requests the mod's session posted since the head last drained the queue. The default does nothing, for a mod whose requests need no screen.

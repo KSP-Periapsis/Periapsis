@@ -10,5 +10,7 @@
     <ProjectReference Include="$(MSBuildThisFileDirectory)AlarmClock\Head\Periapsis.Mod.AlarmClock.Head.csproj" />
     <!-- Plan 2029: the flight readouts' head (the orbit and thrust box; a Godot-side head, as the clock's). -->
     <ProjectReference Include="$(MSBuildThisFileDirectory)Readouts\Head\Periapsis.Mod.Readouts.Head.csproj" />
+    <!-- Plan 2030: the scan map's head (its windows, its rail tools, the scanned ground on the map). -->
+    <ProjectReference Include="$(MSBuildThisFileDirectory)ScanMap\Head\Periapsis.Mod.ScanMap.Head.csproj" />
   </ItemGroup>
 </Project>

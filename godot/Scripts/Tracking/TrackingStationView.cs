@@ -7,6 +7,7 @@ using Godot;
 using Periapsis.GodotHead.Mods;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Mod.AlarmClock.Head;
+using Periapsis.Mod.ScanMap.Head;
 using Periapsis.Sim.Presentation;
 
 namespace Periapsis.GodotHead.Tracking;
@@ -769,30 +770,11 @@ public sealed partial class TrackingStationView : CanvasLayer
         ScanMap?.Tick(deltaSeconds);
     }
 
-    /// <summary>Plan 1404: the big scan map window (null until <see cref="BindScanMap"/>).</summary>
-    public ScanMapWindow? ScanMap { get; private set; }
+    /// <summary>Plan 1404 (plan 2030: the scan map mod's tool): the big scan map window of the station, null until <see cref="BindAlarms"/> or while the mod is off.</summary>
+    public ScanMapWindow? ScanMap => _modWindows?.Window(ScanMapHead.ScanMapKey) as ScanMapWindow;
 
-    /// <summary>Plan 1404: the top bar's Scan map button (null until <see cref="BindScanMap"/>).</summary>
-    public Button? ScanMapButton { get; private set; }
-
-    /// <summary>Plan 1404: adds the big scan map to the station (a button in the top bar opens the window, like the alarm clock's). Call once, after the view is in the tree.</summary>
-    public void BindScanMap(Periapsis.Sim.Presentation.DemoFreePlaySession session)
-    {
-        if (ScanMap is not null)
-            return;
-        ScanMap = new ScanMapWindow(session) { DefaultToHomeBody = true }; // plan 1482: from the station the body list starts on the home body
-        _root.AddChild(ScanMap);
-        var button = UiKit.ActionButton(Txt.Get("#PERI_tool_scan_map"), Txt.Get("#PERI_ts_scan_map_what_the_scanners_have_cove"));
-        button.Name = "ScanMapButton";
-        button.SizeFlagsHorizontal = Control.SizeFlags.ShrinkEnd;
-        button.CustomMinimumSize = new Vector2(UiTheme.Px(100f), UiTheme.Px(UiTheme.ActionButtonHeight));
-        button.Pressed += () => ScanMap.Visible = !ScanMap.Visible;
-        ScanMap.VisibilityChanged += () => UiKit.SetButtonLook(button, ScanMap.Visible ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
-        ScanMapButton = button;
-        _topRow.AddChild(button);
-        _topRow.MoveChild(button, _back.GetIndex());
-        Place();
-    }
+    /// <summary>Plan 1404 (plan 2030): the top bar's Scan map button, the scan map mod's button among the station's mod tool buttons; null while the mod is off.</summary>
+    public Button? ScanMapButton => _modButtons.TryGetValue(ScanMapHead.ScanMapKey, out var button) ? button : null;
 
     /// <summary>Writes the counts into the filter buttons and selects <paramref name="filter"/>.</summary>
     public void SetFilter(TrackingFilter? filter, int[] counts)
@@ -1071,7 +1053,8 @@ public sealed partial class TrackingStationView : CanvasLayer
         // Plan 1808 pass A: every mod window of the station (the clock's among them) gets the same placement, when it is shown and the player has not moved it.
         if (_modWindows is not null)
         {
-            foreach (var window in _modWindows.Windows)
+            // Plan 2030: a floating window (the scan map) places itself and is not laid out in this column.
+            foreach (var window in _modWindows.StackedWindows)
             {
                 if (window is not DraggablePanel { Visible: true, Moved: false } alarmWindow)
                     continue;
