@@ -36,46 +36,80 @@ public sealed partial class ScanMapWindow : DraggablePanel
     /// <summary>The size of a PNG export.</summary>
     public const int ExportWidth = 1440, ExportHeight = 720;
 
+    /// <summary>The layer choices of the window in the order of its segmented control, with their labels in the active language.</summary>
     private static readonly (string Label, ScanMapLayer Layer)[] Layers =
     {
         (Txt.Get("#PERI_scan_altimetry"), ScanMapLayer.Altimetry), (Txt.Get("#PERI_scan_slope"), ScanMapLayer.Slope), (Txt.Get("#PERI_scan_biome"), ScanMapLayer.Biome), (Txt.Get("#PERI_scan_resource"), ScanMapLayer.Resource),
     };
 
+    /// <summary>The session the map shows.</summary>
     private readonly DemoFreePlaySession _session;
+    /// <summary>The shared grounds of the session, which the pictures are drawn from.</summary>
     private readonly ScanMapGrounds _grounds;
+    /// <summary>The whole-body picture of the map.</summary>
     private readonly ScanMapPicture _base = new();
+    /// <summary>The hi-def picture of the zoomed part of the map.</summary>
     private readonly ScanMapPicture _detail = new();
+    /// <summary>The body chooser.</summary>
     private readonly OptionButton _body;
+    /// <summary>The resource chooser, shown on the resource layer only.</summary>
     private readonly OptionButton _resource;
+    /// <summary>The palette group chooser, listing the default palette and then the mod's palette groups.</summary>
     private readonly OptionButton _palette;
+    /// <summary>The size chooser of the palette group, shown when the group has more than one size.</summary>
     private readonly OptionButton _paletteSize;
+    /// <summary>The reverse-palette check box.</summary>
     private readonly CheckBox _reverse;
+    /// <summary>The banded (discrete) palette check box.</summary>
     private readonly CheckBox _discrete;
+    /// <summary>The check box that turns the hi-def picture of the zoomed part on.</summary>
     private readonly CheckBox _hiDef;
+    /// <summary>The row of palette controls, shown on the altimetry layer only.</summary>
     private readonly HBoxContainer _paletteRow;
+    /// <summary>The segmented control that chooses the layer.</summary>
     private readonly HBoxContainer _layerRow;
+    /// <summary>The coverage line under the map.</summary>
     private readonly Label _coverage;
+    /// <summary>The scan instruments section, under the coverage line.</summary>
     private readonly ScanInstrumentsSection _instruments;
+    /// <summary>The status line at the bottom, which says what is wrong or what was exported.</summary>
     private readonly Label _status;
+    /// <summary>The map's drawing area.</summary>
     private readonly ScanMapCanvas _canvas;
+    /// <summary>The body names in the order of the body chooser, by index.</summary>
     private readonly List<string> _bodyNames = new();
+    /// <summary>The biome legend row under the map, shown while the biome layer is up.</summary>
     private readonly HFlowContainer _legend;
+    /// <summary>The body the biome legend was last built for.</summary>
     private string? _legendBody;
 
     /// <summary>Plan 1678: the legend's entries as drawn (biome names), empty while it is hidden (the harness reads them).</summary>
     public IReadOnlyList<string> LegendNames => _legend.Visible ? _legend.GetChildren().OfType<Control>().Select(c => c.TooltipText).ToList() : Array.Empty<string>();
+    /// <summary>The resource names in the order of the resource chooser.</summary>
     private List<string> _resourceNames = new();
+    /// <summary>The layer shown, altimetry at first.</summary>
     private ScanMapLayer _layer = ScanMapLayer.Altimetry;
+    /// <summary>Seconds since the last refresh, starting at the refresh interval so that the first look is at once.</summary>
     private double _since = RefreshSeconds;
+    /// <summary>The body shown, or null before one is chosen.</summary>
     private string? _chosenBody;
+    /// <summary>The palette choice in force.</summary>
     private ScanPaletteChoice _choice = ScanPaletteChoice.Builtin;
+    /// <summary>The body the palette choice was taken from the colour config for.</summary>
     private string? _choiceBody;
+    /// <summary>True once the palette groups have been listed in the palette chooser.</summary>
     private bool _paletteListed;
+    /// <summary>The colour style of the body and palette in force, or null until the mod's files are read.</summary>
     private ScanMapStyle? _style;
+    /// <summary>The body, palette and readiness the style was made for, so that it is made again only when one of them changes.</summary>
     private (string Body, ScanPaletteChoice Choice, bool Ready)? _styleKey;
+    /// <summary>The zoom, centre and size of the canvas at the last refresh, used to tell whether the view has come to rest.</summary>
     private (float Zoom, Vector2 Centre, Vector2 Size)? _lastView;
+    /// <summary>What the hi-def picture on the canvas was drawn for; a picture of anything else is not shown.</summary>
     private (string Body, ScanMapLayer Layer, string? Resource, ScanPaletteChoice Choice, long Signature)? _detailContext;
+    /// <summary>The worker task of the export in progress, or null.</summary>
     private Task<(string Path, byte[]? Png, string? Csv)>? _export;
+    /// <summary>True while the window sets the palette controls itself, so that their change events are ignored.</summary>
     private bool _settingControls;
 
     /// <summary>The picture was made this many times (texture uploads); the harness reads it.</summary>
@@ -87,8 +121,10 @@ public sealed partial class ScanMapWindow : DraggablePanel
     /// <summary>Milliseconds the last picture took on its worker thread, and the last ground build.</summary>
     public double LastRenderMs => _base.LastRenderMs;
 
+    /// <summary>Milliseconds the last hi-def picture took on its worker thread.</summary>
     public double LastDetailMs => _detail.LastRenderMs;
 
+    /// <summary>Milliseconds the last ground build took on its worker thread.</summary>
     public double LastBaseMs => _grounds.LastBaseMs;
 
     /// <summary>The body shown.</summary>
@@ -127,22 +163,31 @@ public sealed partial class ScanMapWindow : DraggablePanel
     /// <summary>True while a worker is still making the ground, a picture or an export.</summary>
     public bool Busy => _base.Busy || _detail.Busy || _grounds.Busy || _export is not null;
 
+    /// <summary>The body chooser control, which the harness reads and sets.</summary>
     public OptionButton BodyChooser => _body;
 
+    /// <summary>The resource chooser control.</summary>
     public OptionButton ResourceChooser => _resource;
 
+    /// <summary>The palette group chooser control.</summary>
     public OptionButton PaletteChooser => _palette;
 
+    /// <summary>The palette size chooser control.</summary>
     public OptionButton PaletteSizeChooser => _paletteSize;
 
+    /// <summary>The reverse-palette check box.</summary>
     public CheckBox ReverseCheck => _reverse;
 
+    /// <summary>The banded-palette check box.</summary>
     public CheckBox DiscreteCheck => _discrete;
 
+    /// <summary>The hi-def check box.</summary>
     public CheckBox HiDefCheck => _hiDef;
 
+    /// <summary>The segmented control that chooses the layer.</summary>
     public HBoxContainer LayerRow => _layerRow;
 
+    /// <summary>Makes the big map window for a session: its controls, the canvas, the instruments section and the export buttons, hidden until it is shown.</summary>
     public ScanMapWindow(DemoFreePlaySession session)
     {
         _session = session;
@@ -248,6 +293,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
         FitToScreen(new Vector2(width, height), new Vector2(UiTheme.Px(560f), UiTheme.Px(520f)));
     }
 
+    /// <summary>Switches the layer from the layer control, showing the resource chooser and the palette row as the layer needs, and refreshes the map.</summary>
     private void ChooseLayer(ScanMapLayer layer)
     {
         _layer = layer;
@@ -256,6 +302,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
         Refresh(true);
     }
 
+    /// <summary>Switches the body from the body chooser: the view goes back to the whole body, then the map refreshes.</summary>
     private void ChooseBody(string? body)
     {
         _chosenBody = body;
@@ -301,6 +348,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
         PaletteControlsChanged(false);
     }
 
+    /// <summary>Lists the bodies with scan data in the body chooser when the list changed, and picks the body shown when none is chosen (the home body from the station, else the default body).</summary>
     private void EnsureBodies()
     {
         var names = _session.ScanMapBodies();
@@ -329,8 +377,10 @@ public sealed partial class ScanMapWindow : DraggablePanel
         Refresh(false);
     }
 
+    /// <summary>The resource selected in the resource chooser, or null when the chooser is hidden or empty.</summary>
     private string? SelectedResource => _resource.Visible && _resource.ItemCount > 0 && _resource.Selected >= 0 && _resource.Selected < _resourceNames.Count ? _resourceNames[_resource.Selected] : null;
 
+    /// <summary>Fills the size chooser with the sizes of a palette group and selects the one nearest the preferred size; hides it for a single size or the default group.</summary>
     private void FillSizes(string group, int preferred)
     {
         _paletteSize.Clear();
@@ -349,6 +399,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
             _paletteSize.Select(pick);
     }
 
+    /// <summary>Reads the palette controls into the palette choice when the player changes one, then refreshes; a change of group refills the sizes first.</summary>
     private void PaletteControlsChanged(bool groupChanged)
     {
         if (_settingControls || _palette.ItemCount == 0)
@@ -510,6 +561,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
         _legend.Visible = _legend.GetChildCount() > 0;
     }
 
+    /// <summary>True when the ground has the data the layer shows: heights for altimetry and slope, biomes for biome, resources for a resource layer.</summary>
     private bool GroundHas(ScanMapBase g) => _layer switch
     {
         ScanMapLayer.Altimetry or ScanMapLayer.Slope => g.Heights is not null,
@@ -517,6 +569,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
         _ => g.Resources.Count > 0,
     };
 
+    /// <summary>The coverage line for a body: the shown layer's percentage and the percentage of each scan type, in the stats text.</summary>
     private string CoverageLine(string body)
     {
         string P(int bits) => _session.ScanPercent(body, bits).ToString("0.0", CultureInfo.InvariantCulture) + " %";
@@ -530,6 +583,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
         return Txt.Get("#PERI_scan_stats", Layers.First(l => l.Layer == _layer).Label, P(layerBits), P(ScanBits.AltimetryLoRes), P(ScanBits.AltimetryHiRes), P(ScanBits.Biome), P(ScanBits.ResourceLoRes), P(ScanBits.ResourceHiRes));
     }
 
+    /// <summary>The folder exports are written to: the configured export folder, or else the ScanExport folder in the user data folder.</summary>
     private static string ResolveExportFolder() => ExportFolder?.Invoke() is { Length: > 0 } folder ? folder : ProjectSettings.GlobalizePath("user://ScanExport");
 
     /// <summary>
@@ -559,8 +613,10 @@ public sealed partial class ScanMapWindow : DraggablePanel
             : (stem + ".csv", null, ScanMapDetail.Csv(ground, snapshot, names)));
     }
 
+    /// <summary>The text with every character that is not a letter or a digit replaced by a dash, for use in a file name.</summary>
     private static string SafeName(string text) => new(text.Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray());
 
+    /// <summary>Takes in a finished export and writes its file into the export folder, or reports why the file could not be saved.</summary>
     private void FinishExport()
     {
         if (_export is not { IsCompleted: true } done)
@@ -600,27 +656,35 @@ public sealed partial class ScanMapWindow : DraggablePanel
 /// <summary>The drawing area of the big scan map: the picture, the grid, the ground track and the vessels, with wheel zoom and drag pan. The picture is a texture handed in; the rest is drawn here per frame (a few lines).</summary>
 public sealed partial class ScanMapCanvas : Control
 {
+    /// <summary>The largest zoom the canvas allows, sixteen times the whole body.</summary>
     private const float MaxZoom = 16f;
+    /// <summary>The longitude and latitude in degrees at the middle of the view, longitude first.</summary>
     private Vector2 _centre = Vector2.Zero; // longitude, latitude in degrees
+    /// <summary>True while the left button drags the map.</summary>
     private bool _dragging;
 
+    /// <summary>The base picture drawn across the whole body.</summary>
     public Texture2D? Texture { get; set; }
 
     /// <summary>Plan 1443: the hi-def picture of the zoomed part, drawn over <see cref="Texture"/> at <see cref="DetailRegion"/> (null: none).</summary>
     public Texture2D? DetailTexture { get; set; }
 
+    /// <summary>The region the hi-def picture covers, in degrees.</summary>
     public ScanMapRegion? DetailRegion { get; set; }
 
     /// <summary>Whether the wheel zooms and a drag pans (the small map is a still picture).</summary>
     public bool Interactive { get; set; } = true;
 
+    /// <summary>The zoom: one at the whole body, up to the largest zoom.</summary>
     public float Zoom { get; private set; } = 1f;
 
     /// <summary>The longitude and latitude in degrees at the middle of the view.</summary>
     public Vector2 Centre => _centre;
 
+    /// <summary>The vessel markers drawn on the map: the primary vessel in red, the others in blue.</summary>
     public IReadOnlyList<ScanMapMarker> Markers { get; set; } = Array.Empty<ScanMapMarker>();
 
+    /// <summary>The controlled vessel's ground track as latitude and longitude points, drawn as a polyline.</summary>
     public IReadOnlyList<(double Latitude, double Longitude)> Track { get; set; } = Array.Empty<(double, double)>();
 
     /// <summary>The anomalies the scans revealed: a "?" for a known one, its name for a detailed one (plan 1406).</summary>
@@ -629,6 +693,7 @@ public sealed partial class ScanMapCanvas : Control
     /// <summary>Plan 1678: what the readout under the cursor says about a point (geodetic latitude, longitude in degrees); null for nothing.</summary>
     public Func<double, double, IReadOnlyList<string>?>? Probe { get; set; }
 
+    /// <summary>The point under the cursor in control pixels, or null when the cursor is off the map.</summary>
     private Vector2? _hover;
 
     /// <summary>Plan 1678: the readout's lines at the cursor, empty when the cursor is off the map (the harness reads them).</summary>
@@ -661,12 +726,14 @@ public sealed partial class ScanMapCanvas : Control
         QueueRedraw();
     }
 
+    /// <summary>Clears the hover readout when the mouse leaves the canvas.</summary>
     public override void _Notification(int what)
     {
         if (what == NotificationMouseExit && _hover is not null)
             HoverAt(null);
     }
 
+    /// <summary>Makes the canvas: it stops mouse input, clips to its rectangle and has a minimum size.</summary>
     public ScanMapCanvas()
     {
         MouseFilter = MouseFilterEnum.Stop;
@@ -699,6 +766,7 @@ public sealed partial class ScanMapCanvas : Control
         return new ScanMapRegion(Math.Max(-180.0, origin.X), Math.Min(180.0, origin.X + spanLon), Math.Max(-90.0, origin.Y - spanLat), Math.Min(90.0, origin.Y));
     }
 
+    /// <summary>The control position of a point of the body (latitude and longitude in degrees) at the current view.</summary>
     private Vector2 Project(double latitude, double longitude)
     {
         var (_, _, origin, scale) = View();
@@ -708,6 +776,7 @@ public sealed partial class ScanMapCanvas : Control
     /// <summary>The screen place of a point of the body (the harness checks a marker against the sim's position).</summary>
     public Vector2 ScreenOf(double latitude, double longitude) => Project(latitude, longitude);
 
+    /// <summary>Handles the wheel (zoom), the left button (drag to pan) and the mouse motion (the hover readout), on an interactive canvas only.</summary>
     public override void _GuiInput(InputEvent @event)
     {
         if (!Interactive)
@@ -755,6 +824,7 @@ public sealed partial class ScanMapCanvas : Control
         QueueRedraw();
     }
 
+    /// <summary>Keeps the view's centre inside the body: centred when the view spans a whole axis, otherwise kept off the edges.</summary>
     private void Clamp()
     {
         var (spanLon, spanLat, _, _) = View();
@@ -762,6 +832,7 @@ public sealed partial class ScanMapCanvas : Control
         _centre.Y = spanLat >= 180f ? 0f : Mathf.Clamp(_centre.Y, -90f + spanLat * 0.5f, 90f - spanLat * 0.5f);
     }
 
+    /// <summary>Draws the map: the background, the base and hi-def pictures, the grid with its labels, the ground track, the anomalies, the vessel markers and the hover readout.</summary>
     public override void _Draw()
     {
         var back = new Color(0.05f, 0.06f, 0.08f);

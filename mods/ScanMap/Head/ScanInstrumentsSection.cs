@@ -107,9 +107,11 @@ public sealed partial class ScanInstrumentsSection : VBoxContainer
     /// <summary>The text of a row the scan does not reveal.</summary>
     private static string NotScanned() => Txt.Get("#PERI_scan_ins_not_scanned");
 
+    /// <summary>Formats a signed angle as its absolute value to three decimals, followed by the positive or the negative word for its sign.</summary>
     private static string Degrees(double value, string positive, string negative) =>
         Math.Abs(value).ToString("0.000", CultureInfo.InvariantCulture) + " " + (value >= 0.0 ? positive : negative);
 
+    /// <summary>Formats a height in metres: whole metres below 10 km, otherwise kilometres to one decimal.</summary>
     private static string Metres(double metres)
     {
         var ci = CultureInfo.InvariantCulture;

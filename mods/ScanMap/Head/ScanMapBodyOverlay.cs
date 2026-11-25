@@ -35,6 +35,7 @@ public sealed class ScanMapBodyOverlay : IModMapLayer
     /// <summary>The opacity of a scanned cell (of 255) [H].</summary>
     public const byte ScanOverlayAlpha = 215;
 
+    /// <summary>The spatial shader that draws a scanned picture unshaded over a body's sphere, with its alpha, flipped to match the body's texture.</summary>
     private const string ScanShaderCode = @"
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_back, depth_draw_never;
@@ -47,27 +48,45 @@ void fragment() {
 }
 ";
 
+    /// <summary>The shader, made once and shared by every body's overlay.</summary>
     private static Shader? _scanShader;
 
+    /// <summary>One body's overlay: its sphere and texture, the picture on it, the picture being made, and the worker jobs that make its ground and picture.</summary>
     private sealed class ScanOverlayNode
     {
+        /// <summary>The sphere the picture is drawn on, one shell above the body.</summary>
         public MeshInstance3D Mesh = null!;
+        /// <summary>The texture the picture is uploaded into.</summary>
         public ImageTexture Texture = null!;
+        /// <summary>The layer, resource, coverage signature and survey flag of the picture on the sphere, null until a picture is shown.</summary>
         public (ScanMapLayer Layer, string? Resource, long Signature, bool Surveyed)? Drawn;
+        /// <summary>The same key for the picture being made on the worker.</summary>
         public (ScanMapLayer Layer, string? Resource, long Signature, bool Surveyed)? Rendering;
+        /// <summary>The worker task that makes the picture's pixels, null when none is running.</summary>
         public Task<byte[]>? Render;
+        /// <summary>The worker task that makes the body's ground, null when none is running.</summary>
         public Task<ScanMapBase>? Job;
+        /// <summary>The body's ground once built, which its pictures are drawn from.</summary>
         public ScanMapBase? Ground;
     }
 
+    /// <summary>The overlay of each body, by body id.</summary>
     private readonly Dictionary<int, ScanOverlayNode> _scan = new();
+    /// <summary>The Overlays row ids this layer has already registered.</summary>
     private readonly HashSet<string> _scanRegistered = new(StringComparer.Ordinal);
+    /// <summary>The scanned layer on the bodies, or null for none.</summary>
     private ScanMapLayer? _scanLayer;
+    /// <summary>The resource of the resource layer, or null.</summary>
     private string? _scanResource;
+    /// <summary>True when a resource layer switched the stock abundance overlay off, so that it is switched back on when the scanned layer goes.</summary>
     private bool _scanReplacedStock;
+    /// <summary>Seconds since the last coverage check, starting at one second so the first update checks at once.</summary>
     private double _scanSince = 1.0;
+    /// <summary>The clock reading of the last update, or minus one before the first.</summary>
     private double _scanClock = -1.0;
+    /// <summary>The layers that have coverage on some body, read at each check, for the availability of the rows.</summary>
     private readonly HashSet<ScanMapLayer> _scanAvailable = new();
+    /// <summary>The resources that have coverage on some body, read at each check, for the availability of the rows.</summary>
     private readonly HashSet<string> _scanResourceAvailable = new(StringComparer.Ordinal);
 
     /// <summary>The layer on the map's bodies, or null for none.</summary>
@@ -94,6 +113,7 @@ void fragment() {
             RegisterScanRow(layer, null);
     }
 
+    /// <summary>Registers one Overlays row for a layer or a resource, once: its label, availability, on-off state, toggle and detail text.</summary>
     private void RegisterScanRow(ScanMapLayer layer, string? resource)
     {
         var id = ScanOverlayId(layer, resource);
@@ -139,6 +159,7 @@ void fragment() {
         _scanSince = 1.0;
     }
 
+    /// <summary>The row's detail line: the focused body's name and the share of it that the layer's scans cover, or empty when the layer is off or the body has no overlay.</summary>
     private string ScanDetail(ScanMapLayer layer, string? resource)
     {
         if (_scanLayer != layer || (layer == ScanMapLayer.Resource && _scanResource != resource))
@@ -162,6 +183,7 @@ void fragment() {
         return name + ": " + _session.ScanPercent(name, bits).ToString("0.0", CultureInfo.InvariantCulture) + " % scanned";
     }
 
+    /// <summary>A shader material that shows the texture on a sphere at the overlay's render priority.</summary>
     private static ShaderMaterial ScanMaterialFor(ImageTexture texture)
     {
         _scanShader ??= new Shader { Code = ScanShaderCode };
@@ -170,6 +192,7 @@ void fragment() {
         return material;
     }
 
+    /// <summary>True when a layer has coverage at one of the resolutions it reads (altimetry low or high, slope high, biome, or a resource low or high).</summary>
     private static bool ScanLayerHasCoverage(ScanCoverageStoreView v, ScanMapLayer layer) => layer switch
     {
         ScanMapLayer.Altimetry => v.AltLo > 0 || v.AltHi > 0,
@@ -178,6 +201,7 @@ void fragment() {
         _ => v.ResLo > 0 || v.ResHi > 0,
     };
 
+    /// <summary>The sample counts of the coverage store for one body, by scan type, as the overlay reads them at a check.</summary>
     private readonly record struct ScanCoverageStoreView(int AltLo, int AltHi, int Biome, int ResLo, int ResHi);
 
     /// <summary>

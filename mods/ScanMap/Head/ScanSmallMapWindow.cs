@@ -21,43 +21,64 @@ public sealed partial class ScanSmallMapWindow : DraggablePanel
     /// <summary>Seconds between two looks at what changed.</summary>
     public const double RefreshSeconds = 0.5;
 
+    /// <summary>The layer choices of the small map with their short labels, in the order of its segmented control.</summary>
     private static readonly (string Label, ScanMapLayer Layer)[] Layers =
     {
         ("Alt", ScanMapLayer.Altimetry), ("Slope", ScanMapLayer.Slope), ("Biome", ScanMapLayer.Biome), ("Res", ScanMapLayer.Resource),
     };
 
+    /// <summary>The session the map shows.</summary>
     private readonly DemoFreePlaySession _session;
+    /// <summary>The shared grounds of the session.</summary>
     private readonly ScanMapGrounds _grounds;
+    /// <summary>The picture of the body under the vessel.</summary>
     private readonly ScanMapPicture _picture = new();
+    /// <summary>The segmented control that chooses the layer.</summary>
     private readonly HBoxContainer _layerRow;
+    /// <summary>The title line: the body, and on the resource layer the resource too.</summary>
     private readonly Label _title;
+    /// <summary>The coverage line under the map.</summary>
     private readonly Label _coverage;
+    /// <summary>The map's drawing area, which is not interactive.</summary>
     private readonly ScanMapCanvas _canvas;
+    /// <summary>The layer shown, altimetry at first.</summary>
     private ScanMapLayer _layer = ScanMapLayer.Altimetry;
+    /// <summary>Seconds since the last look, starting at the look interval so that the first look is at once.</summary>
     private double _since = RefreshSeconds;
+    /// <summary>The body shown: the one under the controlled vessel.</summary>
     private string? _body;
+    /// <summary>The colour style in force, or null until the mod's files are read.</summary>
     private ScanMapStyle? _style;
+    /// <summary>The palette choice in force.</summary>
     private ScanPaletteChoice _choice = ScanPaletteChoice.Builtin;
+    /// <summary>The body and readiness the style was made for.</summary>
     private (string Body, bool Ready)? _styleKey;
 
     /// <summary>The body shown (the one under the controlled vessel).</summary>
     public string? Body => _body;
 
+    /// <summary>The layer shown.</summary>
     public ScanMapLayer Layer => _layer;
 
+    /// <summary>The map's drawing area.</summary>
     public ScanMapCanvas Canvas => _canvas;
 
+    /// <summary>The segmented control that chooses the layer.</summary>
     public HBoxContainer LayerRow => _layerRow;
 
+    /// <summary>The coverage line as drawn.</summary>
     public string CoverageText => _coverage.Text;
 
+    /// <summary>How many pictures were uploaded to the texture, which the harness reads.</summary>
     public int RebuildCount => _picture.RebuildCount;
 
+    /// <summary>True while a picture or a ground is being made on a worker thread.</summary>
     public bool Busy => _picture.Busy || _grounds.Busy;
 
     /// <summary>The palette choice in force (the body's from the colour config).</summary>
     public ScanPaletteChoice PaletteChoice => _choice;
 
+    /// <summary>Makes the small map window for a session: a compact movable window with a layer control, the map and the coverage line, hidden until it is shown.</summary>
     public ScanSmallMapWindow(DemoFreePlaySession session)
     {
         _session = session;

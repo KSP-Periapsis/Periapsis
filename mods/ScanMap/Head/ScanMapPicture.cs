@@ -19,8 +19,11 @@ namespace Periapsis.Mod.ScanMap.Head;
 /// </summary>
 public sealed class ScanMapGrounds
 {
+    /// <summary>The grounds of each session, kept against the session so that the big and the small map of one session share them.</summary>
     private static readonly ConditionalWeakTable<DemoFreePlaySession, ScanMapGrounds> Shared = new();
+    /// <summary>The finished ground of each body, by body name.</summary>
     private readonly Dictionary<string, ScanMapBase> _bases = new();
+    /// <summary>The worker tasks still making a body's ground, by body name.</summary>
     private readonly Dictionary<string, Task<ScanMapBase>> _jobs = new();
 
     /// <summary>Milliseconds the last ground build took on its worker thread.</summary>
@@ -29,8 +32,10 @@ public sealed class ScanMapGrounds
     /// <summary>True while a worker is still making a ground.</summary>
     public bool Busy => _jobs.Count > 0;
 
+    /// <summary>The grounds of a session, made on first use.</summary>
     public static ScanMapGrounds For(DemoFreePlaySession session) => Shared.GetValue(session, _ => new ScanMapGrounds());
 
+    /// <summary>The finished ground of a body, or null while it is still being made.</summary>
     public ScanMapBase? Get(string body) => _bases.GetValueOrDefault(body);
 
     /// <summary>Takes in finished builds, starts the body's when missing (<paramref name="sources"/> is read on the calling thread), and returns the ground when it is ready.</summary>
@@ -61,6 +66,7 @@ public sealed class ScanMapGrounds
 /// <summary>The mod's palette library and colour config (plan 1443), read once from the modded game's <c>SCANpalettes.cfg</c> and <c>SCANcolors.cfg</c> on a worker thread; empty when the mod is not installed.</summary>
 public static class ScanMapStyles
 {
+    /// <summary>The worker task that reads the palette library and the colour config once.</summary>
     private static Task<(ScanPaletteLibrary Library, ScanColourConfig Config)>? _load;
 
     /// <summary>The install root to look in (set by the HUD; the environment variable <c>PERIAPSIS_KSP_INSTALL</c> when unset). A scripted run may point it at a fixture.</summary>
@@ -79,6 +85,7 @@ public static class ScanMapStyles
     /// <summary>Forgets what was read (a scripted run that changed <see cref="InstallRoot"/>).</summary>
     public static void Reset() => _load = null;
 
+    /// <summary>Reads the palette library and the colour config from the install's game data, or empty ones when the install or the files are missing.</summary>
     private static (ScanPaletteLibrary, ScanColourConfig) Read()
     {
         var root = InstallRoot ?? System.Environment.GetEnvironmentVariable(DemoFreePlaySession.InstallRootEnvironmentVariable);
@@ -90,6 +97,7 @@ public static class ScanMapStyles
         return (palettes is null ? new ScanPaletteLibrary() : ScanPaletteLibrary.Parse(File.ReadAllText(palettes)), colours is null ? ScanColourConfig.Empty : ScanColourConfig.Parse(File.ReadAllText(colours)));
     }
 
+    /// <summary>The path of a SCANsat file: the usual folder first, then a search of the whole game data folder; null when the file is not there.</summary>
     private static string? Find(string gameData, string file)
     {
         var usual = Path.Combine(gameData, "SCANsat", "Resources", file);
@@ -112,11 +120,16 @@ public static class ScanMapStyles
 /// </summary>
 public sealed class ScanMapPicture
 {
+    /// <summary>The inputs of one picture (body, layer, resource, coverage signature, store, palette, whether a style is in force, region and size); two equal keys are the same picture.</summary>
     private readonly record struct Key(string Body, ScanMapLayer Layer, string? Resource, long Signature, object Store, ScanPaletteChoice Choice, bool Styled, ScanMapRegion? Region, int Width, int Height);
 
+    /// <summary>The worker task making the picture's pixels, null when none is running.</summary>
     private Task<byte[]>? _render;
+    /// <summary>The inputs of the picture being made.</summary>
     private Key _rendering;
+    /// <summary>The inputs of the picture on the texture, null before the first one.</summary>
     private Key? _drawn;
+    /// <summary>The texture the picture is uploaded into, reused while its size holds.</summary>
     private ImageTexture? _texture;
 
     /// <summary>The texture, once a picture has been made.</summary>
@@ -131,6 +144,7 @@ public sealed class ScanMapPicture
     /// <summary>Milliseconds the last picture took on its worker thread.</summary>
     public double LastRenderMs { get; private set; }
 
+    /// <summary>True while a picture is being made on a worker thread.</summary>
     public bool Busy => _render is not null;
 
     /// <summary>Forgets the picture (the body or the layer changed what it would show).</summary>

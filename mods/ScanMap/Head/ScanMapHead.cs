@@ -42,6 +42,7 @@ public sealed class ScanMapHead : IModUiHead
     /// <summary>The icon bodies (the same 64-unit space as the stock icons, see <see cref="ToolIcons.Document"/>): a framed world map with a grid, and a small framed map.</summary>
     private const string MapIconBody = "<rect x='6' y='12' width='52' height='40' rx='4'/><path d='M6 32h52M32 12v40M19 12v40M45 12v40'/>";
 
+    /// <summary>The small map's icon body: a framed map with a centre cross, in the same 64-unit icon space as the big map's icon.</summary>
     private const string SmallMapIconBody = "<rect x='14' y='20' width='36' height='24' rx='3'/><path d='M14 32h36M32 20v24'/>";
 
     /// <summary>
