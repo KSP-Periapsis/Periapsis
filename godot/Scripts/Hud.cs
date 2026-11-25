@@ -362,6 +362,9 @@ public partial class Hud : CanvasLayer
         _modWindows = new ModToolWindows(ModSurface.Flight, _session, index => _session.SwitchControlTo(index));
         foreach (var window in _modWindows.Windows)
             root.AddChild(window);
+        // Plan 2044 (plan 1699): the small scan map has no rail button; the big scan map's icon button opens it, and it is closed the same way.
+        if (ScanMap is not null && ScanSmallMap is not null)
+            ScanMap.OpenSmallMap = () => TogglePanel(ScanSmallMap, ScanMapHead.SmallMapKey);
         if (_session.ContractsActive)
         {
             Waypoints = new FlightWaypointMarkers(_session);
@@ -394,8 +397,10 @@ public partial class Hud : CanvasLayer
         root.AddChild(Rail);
         // Plan 1808 pass A: a mod's tool goes on the rail with the label and tooltip its keys name, under its key as the rail id. Pass B: in front of the stock
         // tool its contribution names (RailBefore), or after the stock tools when it names none.
+        // Plan 2044: a tool with no rail button (RailButton false) is opened by another window; it gets no button here.
         foreach (var tool in ModUi.ToolsFor(ModSurface.Flight))
-            Rail.AddExtra(tool.Key, Txt.Get(tool.LabelKey), tool.Icon(), Txt.Get(tool.TooltipKey), tool.RailBefore);
+            if (tool.RailButton)
+                Rail.AddExtra(tool.Key, Txt.Get(tool.LabelKey), tool.Icon(), Txt.Get(tool.TooltipKey), tool.RailBefore);
         // Plan 2021: a tool window lights its rail button while it is shown, however it closed (its rail button, its title bar's X, Escape).
         FollowRail(Crew, ToolRail.CrewId);
         FollowRail(Resources, ToolRail.ResourcesId);

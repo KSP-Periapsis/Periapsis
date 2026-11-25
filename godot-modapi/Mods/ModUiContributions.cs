@@ -41,6 +41,8 @@ public enum ModSurface
 /// in the right-hand column and does not move it when it lays the column out. False (the default) for the tool panels of the column.</param>
 /// <param name="RailBefore">Plan 1808 pass B: the id of a stock tool of the flight rail (for example <c>messages</c>) the button goes in front of, so a mod's button can keep a place
 /// among the stock ones. Null (the default) puts it after the stock tools. Only the flight rail reads it; the space centre and the station place mod tools last.</param>
+/// <param name="RailButton">Plan 2044: false for a window another window opens (the small scan map opens from the big map's icon button). The screen still makes the
+/// window, and the head's open and lookup find it, but the flight rail gets no button for it. True (the default) for every tool with a button.</param>
 public sealed record ModToolContribution(
     string ModId,
     string ToolId,
@@ -50,7 +52,8 @@ public sealed record ModToolContribution(
     IReadOnlyList<ModSurface> Surfaces,
     Func<ModToolSite, Control> CreateWindow,
     string? RailBefore = null,
-    bool Floating = false)
+    bool Floating = false,
+    bool RailButton = true)
 {
     /// <summary>The tool's name across mods: its mod and its tool id joined, unique by construction.</summary>
     public string Key => ModId + "/" + ToolId;

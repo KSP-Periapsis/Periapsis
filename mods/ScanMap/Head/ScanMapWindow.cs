@@ -187,6 +187,24 @@ public sealed partial class ScanMapWindow : DraggablePanel
     /// <summary>The segmented control that chooses the layer.</summary>
     public HBoxContainer LayerRow => _layerRow;
 
+    /// <summary>Plan 2044: the icon button that opens the small scan map; hidden while no small map is set for this screen (the tracking station).</summary>
+    public Button SmallMapButton { get; private set; } = null!;
+
+    /// <summary>Plan 2044: opens or closes the small scan map (the flight sets it; null on a screen without one, which hides <see cref="SmallMapButton"/>).</summary>
+    public Action? OpenSmallMap
+    {
+        get => _openSmallMap;
+        set
+        {
+            _openSmallMap = value;
+            if (SmallMapButton is not null)
+                SmallMapButton.Visible = value is not null;
+        }
+    }
+
+    /// <summary>The action behind <see cref="OpenSmallMap"/>.</summary>
+    private Action? _openSmallMap;
+
     /// <summary>Makes the big map window for a session: its controls, the canvas, the instruments section and the export buttons, hidden until it is shown.</summary>
     public ScanMapWindow(DemoFreePlaySession session)
     {
@@ -213,6 +231,21 @@ public sealed partial class ScanMapWindow : DraggablePanel
         _resource = new OptionButton { Name = "ScanResource", FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_l4_sm_tip_resource"), Visible = false };
         _resource.ItemSelected += _ => Refresh(true);
         controls.AddChild(_resource);
+        // Plan 2044 (plan 1699): the small map has no tool-rail button of its own; it opens from here, an icon with a tooltip (hidden where no small map is set).
+        SmallMapButton = new Button
+        {
+            Name = "ScanOpenSmallMap",
+            Icon = ToolIcons.FromSvg(ScanMapHead.SmallMapKey, ToolIcons.Document(ScanMapHead.SmallMapIconBody)),
+            ExpandIcon = true,
+            IconAlignment = HorizontalAlignment.Center,
+            TooltipText = Txt.Get("#PERI_tool_mini_map_tip"),
+            FocusMode = FocusModeEnum.None,
+            CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.ActionButtonHeight), UiTheme.Px(UiTheme.ActionButtonHeight)),
+            Visible = false,
+        };
+        UiKit.SetButtonLook(SmallMapButton, UiKit.ButtonLook.Idle);
+        SmallMapButton.Pressed += () => OpenSmallMap?.Invoke();
+        controls.AddChild(SmallMapButton);
         column.AddChild(controls);
 
         // Plan 1443: the height palette (the mod's palette groups), shown for the altimetry layer.

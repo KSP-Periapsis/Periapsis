@@ -12,12 +12,14 @@ namespace Periapsis.Mod.ScanMap.Head;
 /// <summary>
 /// Plan 2030: the scan map's head, the entry point the core finds through <see cref="IPeriapsisModHead"/> (the <c>ModHeads</c> registry lists every mod head assembly
 /// beside the program, unless its mod is switched off). It contributes two tools: the big scan map, on the flight's tool rail (flight and map view) and in the tracking
-/// station's top bar; and the small scan map, on the flight's tool rail. It also contributes the scanned ground on the map (<see cref="ScanMapBodyOverlay"/>).
+/// station's top bar; and the small scan map, which has no rail button of its own (plan 2044): the big scan map's icon button opens it. It also contributes the scanned
+/// ground on the map (<see cref="ScanMapBodyOverlay"/>).
 /// </summary>
 /// <remarks>
-/// <b>How the core uses it.</b> The flight and the station build a window per tool (<see cref="ModToolWindows"/>) and a rail or top-bar button per tool; the map builds
-/// the layers (<see cref="IModUiHead.MapLayers"/>). Nothing in the core names this class or its windows except the places that read the scan map's own state (the
-/// flight's and the station's <c>ScanMap</c> property, the harness). The big and the small map are <c>Floating</c>: they place themselves, not in the tool column.
+/// <b>How the core uses it.</b> The flight and the station build a window per tool (<see cref="ModToolWindows"/>) and a rail or top-bar button per tool (none for a tool
+/// with <c>RailButton</c> false); the map builds the layers (<see cref="IModUiHead.MapLayers"/>). Nothing in the core names this class or its windows except the places
+/// that read the scan map's own state (the flight's and the station's <c>ScanMap</c> property, the flight's wiring of the big map's small-map button, the harness). The
+/// big and the small map are <c>Floating</c>: they place themselves, not in the tool column.
 /// </remarks>
 public sealed class ScanMapHead : IModUiHead
 {
@@ -42,12 +44,12 @@ public sealed class ScanMapHead : IModUiHead
     /// <summary>The icon bodies (the same 64-unit space as the stock icons, see <see cref="ToolIcons.Document"/>): a framed world map with a grid, and a small framed map.</summary>
     private const string MapIconBody = "<rect x='6' y='12' width='52' height='40' rx='4'/><path d='M6 32h52M32 12v40M19 12v40M45 12v40'/>";
 
-    /// <summary>The small map's icon body: a framed map with a centre cross, in the same 64-unit icon space as the big map's icon.</summary>
-    private const string SmallMapIconBody = "<rect x='14' y='20' width='36' height='24' rx='3'/><path d='M14 32h36M32 20v24'/>";
+    /// <summary>The small map's icon body: a framed map with a centre cross, in the same 64-unit icon space as the big map's icon (the big map's icon button shows it).</summary>
+    internal const string SmallMapIconBody = "<rect x='14' y='20' width='36' height='24' rx='3'/><path d='M14 32h36M32 20v24'/>";
 
     /// <summary>
-    /// The tools: the big map (flight and station; the rail lists it in front of Messages, where the stock scan tools were) and the small map (flight only, in front of
-    /// Messages too, after the big map). Labels and tooltips are string keys, read in the active language when a button is built.
+    /// The tools: the big map (flight and station; the rail lists it in front of Messages, where the stock scan tools were) and the small map (flight only; no rail
+    /// button, plan 2044: the big map's icon button opens its window). Labels and tooltips are string keys, read in the active language when a button is built.
     /// </summary>
     public IReadOnlyList<ModToolContribution> Tools { get; } = new[]
     {
@@ -63,7 +65,7 @@ public sealed class ScanMapHead : IModUiHead
             // The stock tool the rail puts the button in front of (the messages tool's id; the core's stock list, not a reference to it).
             "messages",
             Floating: true),
-        // Step 2: the small scan map: the flight's rail only, a corner map of the body under the vessel.
+        // Step 2: the small scan map: a corner map of the body under the vessel, opened from the big map's icon button (no rail button of its own).
         new ModToolContribution(
             ScanMapMod.ModId,
             SmallMapToolId,
@@ -73,7 +75,8 @@ public sealed class ScanMapHead : IModUiHead
             new[] { ModSurface.Flight },
             site => new ScanSmallMapWindow(site.Session),
             "messages",
-            Floating: true),
+            Floating: true,
+            RailButton: false),
     };
 
     /// <summary>The flight's layers of the map: the scanned ground drawn on the bodies, with its rows in the Overlays tool. A new one is made for each map.</summary>

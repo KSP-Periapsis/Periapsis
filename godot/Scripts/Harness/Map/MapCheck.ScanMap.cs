@@ -568,18 +568,23 @@ public sealed partial class MapCheck
             }
             case 265:
             {
-                // Plan 1443: the small map from the rail. Plan 2030: the instruments live in the big map, which step 263 opened; it is closed again here, the state the
-                // old instruments panel left (closed), so step 267 opens the big map with its rail button as before.
+                // Plan 1443, plan 2030, plan 2044: the small map opens from the big map's icon button (tooltip the mini-map's), and the rail lists no button for it. The
+                // big map is closed first (the state step 263 leaves it in is open), then opened from its rail button, as a player does.
                 Hud!.ScanMap!.Visible = false;
-                _sp["railToolListed"] = Hud!.Rail!.HasButton(ScanMapHead.SmallMapKey);
-                if (Hud.Rail?.ButtonFor(ScanMapHead.SmallMapKey) is not { } button)
+                _sp["railToolListed"] = Hud.Rail!.HasButton(ScanMapHead.SmallMapKey);
+                if (_sp["railToolListed"] is true)
+                    Fail("the small scan map must not have a rail button of its own");
+                Hud!.Rail!.ButtonFor(ScanMapHead.ScanMapKey)!.EmitSignal(BaseButton.SignalName.Pressed);
+                var openButton = Hud!.ScanMap!.SmallMapButton;
+                _sp["openButtonTooltip"] = openButton.TooltipText;
+                if (!openButton.Visible || openButton.TooltipText != Periapsis.Data.Localization.OwnText.Get("#PERI_tool_mini_map_tip"))
                 {
-                    Fail("no small scan map tool in the rail");
+                    Fail("the big scan map has no visible icon button with the small map's tooltip");
                     _done = true;
                     _finish();
                     return;
                 }
-                button.EmitSignal(BaseButton.SignalName.Pressed);
+                openButton.EmitSignal(BaseButton.SignalName.Pressed);
                 _nextAt = t + 2.5;
                 _step = 266;
                 break;
@@ -610,9 +615,9 @@ public sealed partial class MapCheck
                 _sp["biomeText"] = small.CoverageText;
                 _report["scanSmallMap"] = _sp;
                 small.Visible = false;
-                // Plan 1443: the big map, zoomed on the vessel.
+                // Plan 1443: the big map, zoomed on the vessel (it is still open from step 265: the small map opened from its button).
                 window = Hud.ScanMap!;
-                Hud.Rail!.ButtonFor(ScanMapHead.ScanMapKey)!.EmitSignal(BaseButton.SignalName.Pressed);
+                window.Visible = true;
                 window.Show(Home().Name ?? "", ScanMapLayer.Altimetry);
                 _nextAt = t + 2.0;
                 _step = 268;

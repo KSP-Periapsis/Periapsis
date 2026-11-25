@@ -243,6 +243,10 @@ public sealed partial class ToolRail : VBoxContainer
     public string? MessageBadgeText => _messageBadge is { } badge && badge.Badge.Visible ? badge.Label.Text : null;
 
     /// <summary>Lights the tool's button while its panel is open.</summary>
-    public void SetOpen(string id, bool open) =>
-        UiKit.SetButtonLook(_buttons[id].Button, open ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+    public void SetOpen(string id, bool open)
+    {
+        // Plan 2044: a tool with no rail button (the small scan map) has nothing to light.
+        if (_buttons.TryGetValue(id, out var button))
+            UiKit.SetButtonLook(button.Button, open ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+    }
 }
