@@ -187,11 +187,12 @@ public class AssistTrim355Tests
     [Fact]
     public void A_steady_disturbing_moment_leaves_an_attitude_error_without_the_integral_and_none_with_it()
     {
-        // 2 kN.m on a 1,000 kg.m2 craft: the proportional law alone settles where I * (e / 1 s) / 0.25 s = M, e = 0.5 rad.
+        // 2 kN.m on a 1,000 kg.m2 craft: the proportional law alone settles where I * (e / 0.5 s) / 0.25 s = M, e = 0.25 rad (14.3 deg).
+        // Plan 2062 shortened the hold time constant from 1 s to 0.5 s, which halves that error (it was 0.5 rad).
         var plain = Loop(2_000, integrate: false, seconds: 30);
         var trimmed = Loop(2_000, integrate: true, seconds: 30);
         _output.WriteLine($"proportional only: {plain.ErrorDegrees:F2} deg; with the integral: {trimmed.ErrorDegrees:F4} deg, trim {trimmed.Trim:F1} N.m");
-        Assert.InRange(plain.ErrorDegrees, 25.0, 33.0);
+        Assert.InRange(plain.ErrorDegrees, 12.0, 17.0);
         Assert.True(trimmed.ErrorDegrees < 0.1, $"error with the integral {trimmed.ErrorDegrees:F4} deg");
         // The trim ends up cancelling the disturbance.
         Assert.Equal(-2_000.0, trimmed.Trim, 0);

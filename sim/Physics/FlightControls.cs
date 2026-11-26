@@ -315,7 +315,7 @@ public readonly record struct FlightControls(
     /// defect above, and shortening it much further narrows the cascade separation that keeps this
     /// loop from ringing.</para>
     /// </remarks>
-    public const double AttitudeHoldTimeConstantSeconds = 1.0;
+    public const double AttitudeHoldTimeConstantSeconds = 0.5;
 
     /// <summary>
     /// Civility ceiling on the rate the attitude-hold loop will ask for: mirrors
@@ -701,9 +701,14 @@ public readonly record struct FlightControls(
         var gimbalPitchRadians = 0.0;
         var gimbalYawRadians = 0.0;
 
+        // Plan 2062: the gimbal and the wheels share the demand in proportion to their capacities on each axis, so both act from the
+        // first step the demand asks for torque (the wheels take the remainder below). The gimbal-first order left the wheels idle until
+        // the nozzle was on its stop, and a craft whose aerodynamic moment grows past the gimbal's stop then had only the lag of the
+        // wheels to answer it. A demand within the combined capacity is met exactly; a larger one saturates both.
+        var wheelCapacityPitchYaw = new Vec3(reactionWheelTorque.Pitch, reactionWheelTorque.Yaw, 0);
         var gimbal = new Vec3(
-            ClampSymmetric(demand.X, gimbalCapacity.X),
-            ClampSymmetric(demand.Y, gimbalCapacity.Y),
+            SharedWithWheels(demand.X, gimbalCapacity.X, wheelCapacityPitchYaw.X),
+            SharedWithWheels(demand.Y, gimbalCapacity.Y, wheelCapacityPitchYaw.Y),
             0);  // Roll is always zero
 
         // Derive the deflection angles from the gimbal torques used: each axis gets its own angle,
@@ -865,6 +870,18 @@ public readonly record struct FlightControls(
         else if (remaining < 0)
             credit = System.Math.Clamp(supplied, remaining, 0.0);
         return (command, credit);
+    }
+
+    /// <summary>
+    /// Plan 2062: the gimbal's share of one axis's demand when it shares the axis with the wheels: the demand in proportion to the gimbal's capacity
+    /// over the combined capacity, clamped to the gimbal's own capacity. The wheels take what is left (their share never exceeds their capacity).
+    /// </summary>
+    private static double SharedWithWheels(double demand, double gimbalCapacity, double wheelCapacity)
+    {
+        if (gimbalCapacity <= 0)
+            return 0;
+        var combined = gimbalCapacity + System.Math.Max(0.0, wheelCapacity);
+        return ClampSymmetric(demand * gimbalCapacity / combined, gimbalCapacity);
     }
 
     /// <summary>Clamp <paramref name="value"/> into [−<paramref name="limit"/>, +<paramref name="limit"/>].</summary>

@@ -145,8 +145,10 @@ public class GimbalAuthorityTests
     }
 
     [Fact]
-    public void BlendOrder_GimbalFirst_WheelsSecond_RcsLast()
+    public void BlendOrder_GimbalAndWheelsShare_ThenRcs()
     {
+        // Plan 2062: the gimbal and the wheels now share the demand in proportion to their capacities on each axis (the wheels take
+        // the remainder), so both act from the first step. RCS still comes last and stays dry while the two cover the demand.
         // POLICY CHANGED 2026-09-03, and this test changed with it. It previously asserted the
         // opposite — wheels first, gimbal only on the shortfall — which is what 024 shipped. That
         // made the gimbal unreachable rather than second: a stock pod's 5 kN.m of wheels swallows
@@ -177,13 +179,17 @@ public class GimbalAuthorityTests
             gimbalMounts: new[] { mount },
             throttle: 1.0);
 
-        // The gimbal takes the whole demand, so the wheels have nothing left to do and RCS stays dry.
+        // Shared by capacity: the gimbal (~70.7 kN.m) takes its share of 4000 N.m, the wheels (500 N.m) the rest, and RCS stays dry.
+        var gimbalCapacity = 10_000.0 * 10.0 * System.Math.Sin(System.Math.PI / 4.0);
+        var expectedGimbal = 4000.0 * gimbalCapacity / (gimbalCapacity + 500.0);
         Assert.True(
             System.Math.Abs(result.GimbalPitchRadians) > 1e-9,
-            "gimbal produced no deflection even though it had the demand first");
-        Assert.Equal(4000.0, result.GimbalTorque.X, 6);
+            "gimbal produced no deflection although it shares the demand");
+        Assert.Equal(expectedGimbal, result.GimbalTorque.X, 4);
+        // RCS is before the wheels in the order (the remainder goes to RCS while it has capacity, the wheels idle): the wheels get
+        // nothing here and RCS burns the remainder.
         Assert.Equal(0.0, result.ReactionWheelTorque.X, 6);
-        Assert.Equal(0.0, result.RcsPropellantMassFlowKgPerSec, 9);
+        Assert.True(result.RcsPropellantMassFlowKgPerSec > 0.0, "RCS takes the remainder before the wheels");
 
         // And the total is still exactly the demand — filling in a different order must not change
         // how much torque is produced.
