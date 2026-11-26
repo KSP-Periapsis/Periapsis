@@ -71,6 +71,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
     private DateTime _persistentTime;
     private List<string> _crewOfLanded = new();
     private string _expectedFocusKey = "";
+    private int _viewBodyBefore = -1;
 
     private Boot Flight => _flow.Flight!;
     private TrackingStationController T => Flight.Tracking!;
@@ -441,6 +442,9 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Do(CheckCareerConfirm);
         DoThenWait(() => Press(T.OpenConfirm?.ConfirmButton), 5);
         Do(CheckCareerTerminated);
+        // Plan 2070: the craft on the moon is terminated: the camera stays on the moon, not on a vessel of the home body.
+        Do(() => CheckFocusBodyKept("the moon craft", otherThanHome: true));
+        Do(() => Shot("tracking-terminated-moon"));
 
         // K. Terminate a flag, then the controlled vessel.
         DoThenWait(() => Press(T.View.RowButtons[KeyOfName(FlagName)]), 5);
@@ -1457,7 +1461,32 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
 
     // ---- I: terminate -----------------------------------------------------------------------------------------------------------------
 
-    private void TerminateAskPerson() => Press(T.View.TerminateButton);
+    private void TerminateAskPerson()
+    {
+        RecordViewBody();
+        Press(T.View.TerminateButton);
+    }
+
+    /// <summary>Plan 2070: the body the camera is at when Terminate is pressed (the selected vessel's), checked after the removal.</summary>
+    private void RecordViewBody() => _viewBodyBefore = Flight.StationMap?.CameraBodyId ?? -1;
+
+    /// <summary>
+    /// Plan 2070: after a removal the camera stays on the body it was at: no vessel is focused, the strip's body is the one before, and no row is selected.
+    /// <paramref name="otherThanHome"/> asks that the vessel was around another body than the home body (the craft on the moon).
+    /// </summary>
+    private void CheckFocusBodyKept(string what, bool otherThanHome = false)
+    {
+        var map = Flight.StationMap!;
+        _report["focusKept-" + what] = new Dictionary<string, object?>
+        {
+            ["before"] = _viewBodyBefore, ["home"] = S.PadBodyId, ["focusBodyId"] = map.FocusBodyId, ["cameraBodyId"] = map.CameraBodyId,
+            ["focusVesselIndex"] = map.FocusVesselIndex, ["selected"] = T.SelectedKey,
+        };
+        Check(_viewBodyBefore >= 0 && (!otherThanHome || _viewBodyBefore != S.PadBodyId), $"{what} must be around another body than the home body for this check (body {_viewBodyBefore})");
+        Check(map.FocusVesselIndex < 0 && map.FocusBodyId == _viewBodyBefore && map.CameraBodyId == _viewBodyBefore,
+            $"terminating {what} must keep the camera on its body {_viewBodyBefore}, not another vessel (read body {map.FocusBodyId}, camera {map.CameraBodyId}, vessel {map.FocusVesselIndex})");
+        Check(T.SelectedKey is null && T.View.SelectedKey is null, $"terminating {what} must select no other vessel");
+    }
 
     private void CheckConfirmOpen()
     {
@@ -1500,7 +1529,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Check(names.Contains(Orbiter) && names.Contains(PadCraft) && names.Contains(Debris), "the other vessels stay");
         Check(member is { Status: CrewStatus.Available, RespawnAtUt: null }, "in sandbox the person is back in the roster at once, with no return time");
         Check(T.Rows.Count == TrackingStationModel.Rows(S.VesselList()).Count && T.Rows.All(r => r.Name != Person) && !T.View.RowButtons.ContainsKey("Eva Tester#0"), "the list must update");
-        Check(T.SelectedKey is not null && map.FocusVesselIndex == T.SelectedIndex && T.SelectedIndex >= 0, "the selection and the map's focus must be on a remaining vessel");
+        CheckFocusBodyKept("the person");
         Check(!lineLeft, "no orbit line may remain for a removed index");
         Check(written != _persistentTime && !text.Contains(Person) && _persistentBefore.Length >= 0 && text.Contains(PadCraft), "the autosave must hold no such vessel and still hold the others");
         Check(!text.Contains("inactiveTimeEnd"), "in sandbox the save carries no missing crew");
@@ -1740,6 +1769,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         _countBefore = S.VesselCount;
         _switchBefore = S.ControlSwitchCount;
         Press(T.View.RowButtons[KeyOfName(_controlledBefore)]);
+        RecordViewBody();
         Check(!T.View.TerminateButton.Disabled, "the controlled vessel can be terminated");
         Press(T.View.TerminateButton);
     }
@@ -1756,6 +1786,7 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Check(_controlledBefore == Orbiter && !names.Contains(Orbiter) && S.VesselCount == _countBefore - 1, "the last-flown vessel is terminated like any other");
         Check(S.VesselCount > 0 && S.World.Vessels[0].Vessel.Name != _controlledBefore, "control moved to another vessel");
         Check(T.Rows.Count(r => r.IsControlled) == 1, "exactly one row is the controlled one");
+        CheckFocusBodyKept("the controlled orbiter");
         _ = steps;
     }
 

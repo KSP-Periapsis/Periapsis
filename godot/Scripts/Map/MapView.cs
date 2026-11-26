@@ -766,6 +766,9 @@ public sealed partial class MapView : Node3D
         return FocusBodyId >= 0 ? FocusBodyId : _lastBodyId;
     }
 
+    /// <summary>Plan 2070: the body the camera is at (a focused vessel's dominant body, else the focused body, else the last one): the station keeps it when the focused vessel is removed.</summary>
+    public int CameraBodyId => LodBodyId(_session.World);
+
     private double PixelsPerRadian() =>
         GetViewport().GetVisibleRect().Size.Y / (2.0 * System.Math.Tan(_camera.Fov * System.Math.PI / 360.0));
 

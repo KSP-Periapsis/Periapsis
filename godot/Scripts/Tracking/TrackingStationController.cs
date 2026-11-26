@@ -863,8 +863,8 @@ public sealed partial class TrackingStationController : Node
         CloseConfirm();
         if (_selectedKey is null || !_rowsByKey.TryGetValue(_selectedKey, out var row))
             return;
-        // The row to select afterwards: the one now at this place in the list, else the last.
-        var place = _visible.ToList().FindIndex(r => r.Index == row.Index);
+        // Plan 2070: the body the camera is at now (the vessel's dominant body) is where it stays once the vessel is gone; no other vessel is picked.
+        var viewBody = _map.CameraBodyId;
         if (_session.RemoveVessel(row.Index, how) is { } refusal)
         {
             _view.ShowNotice(refusal);
@@ -882,10 +882,7 @@ public sealed partial class TrackingStationController : Node
         if (!_autosave("tracking station"))
             GD.Print("[Periapsis.Godot] tracking station: nothing saved (the flight belongs to no game)");
         Refresh(force: true);
-        if (_visible.Count > 0)
-            Select(_keys[_visible[Math.Min(Math.Max(place, 0), _visible.Count - 1)].Index]);
-        else
-            FocusBody(_session.PadBodyId);
+        FocusBody(viewBody);
     }
 
     // ---- keys ---------------------------------------------------------------------------------------------------------------------
