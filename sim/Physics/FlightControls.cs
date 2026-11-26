@@ -279,43 +279,48 @@ public readonly record struct FlightControls(
     public const double DefaultResponseTimeSeconds = 0.25;
 
     /// <summary>
-    /// Time constant of the attitude-hold outer loop: the angular error is divided by this to get a
-    /// commanded body rate, which the existing rate controller then nulls. Slower than
-    /// <see cref="DefaultResponseTimeSeconds"/> on purpose — the two loops are cascaded, and an
-    /// outer loop faster than the inner one it commands is how a controller rings.
+    /// Time constant of the stability hold's target lead (<c>StabilityHold.LeadTargetDirection</c>). It is no longer the
+    /// attitude hold's gain: the hold is the stiffness-and-damping law of <see cref="AttitudeHoldNaturalFrequencyRadPerSec"/>.
+    /// </summary>
+    public const double AttitudeHoldTimeConstantSeconds = 0.5;
+
+    /// <summary>
+    /// Plan 2062: natural frequency of the attitude hold, rad/s. The hold on an uncommanded axis demands
+    /// <c>I · (ωn² · θ − 2 ζ ωn · ω)</c>, θ the attitude error as a body-frame rotation vector and ω the body rate, so the
+    /// stiffness is <c>ωn² · I</c> per radian for every craft (mass-normalised) and the demand reaches the craft's full
+    /// capacity (wheels, gimbal, RCS, surfaces) at a small error: <c>capacity / (ωn² · I)</c>, about 2 to 5 degrees for a
+    /// 2,000 kg·m² craft with 5 kN·m of wheels.
     /// </summary>
     /// <remarks>
-    /// <para><b>Correction (docs/plans/026, found by that plan's own acceptance test).</b> This was
-    /// 3.0 s. 026 diagnosed the fixed 0.125 rad/s² authority ceiling as the product of two
-    /// constants — the flat hold-rate clamp and a 2.0 s
-    /// <see cref="DefaultResponseTimeSeconds"/> — and changed both. Measuring afterwards showed
-    /// the same defect still standing, one constant further out: with the clamp gone and the inner
-    /// loop stiffened, the binding term became <c>angle / 3.0</c>, so demand was
-    /// <c>I · angle / (3.0 × 0.25)</c> and the angular acceleration it produced was again
-    /// fixed by constants alone. A 2,000 kg·m² pod at a 45° error asked for 2094 N·m of the
-    /// 5000 N·m it carries, and doubling its wheels changed that figure not at all — the
-    /// saturation comparison, the only place a craft's real capacity enters the result, was still
-    /// never reached. 42 % is better than the 5 % measured before 026 and is still the same bug.</para>
+    /// <para><b>Why the old cascade could not be raised.</b> The hold took the rate <c>θ / T</c> (T = 0.5 s) and nulled it
+    /// through the rate loop at <see cref="DefaultResponseTimeSeconds"/>, so its stiffness was <c>I / (T · τ) = 8 I</c> per
+    /// radian: a 4 degree error asked for about 0.56 I (about 950 N·m on the owner's 1,700 kg·m² craft) against 9.8 kN·m of
+    /// gimbal and wheel. Shortening T below 2τ puts the outer loop faster than the inner one it commands, which rings, so the
+    /// gain could not come from the cascade. A direct PD law has no such pair: its stiffness and damping are set independently.</para>
     ///
-    /// <para><b>Why the braking term did not cover it.</b> The braking-distance limit
-    /// <c>sqrt(2 · alphaMax · angle)</c> is meant to govern away from the target while this
-    /// proportional term governs near it. The two cross at <c>angle = 2 · alphaMax · tau²</c>,
-    /// so at 3.0 s that crossover sat at 45 rad for an ordinary pod — past any attitude error that
-    /// exists — and the braking term never bound anything. Shortening this constant is what puts
-    /// the crossover inside the useful range and lets capacity decide the answer, which is 026's
-    /// stated design.</para>
-    ///
-    /// <para><b>Derivation of 1.0 s.</b> Four times <see cref="DefaultResponseTimeSeconds"/>, which
-    /// keeps the outer loop clearly slower than the inner one it commands (the reason the summary
-    /// above gives for this constant existing at all, and unchanged). It also puts the linear term
-    /// equal to <see cref="AttitudeHoldCivilityCeilingRadPerSec"/> at exactly a 45° error, so at
-    /// errors that large assist slews at the player's own full-stick rate and no faster. Pinned by
-    /// <c>ControlAuthorityTests.Stronger_wheels_produce_more_torque_at_the_same_attitude_error</c>
-    /// and <c>Attitude_hold_settles_without_a_limit_cycle</c>; lengthening it again reintroduces the
-    /// defect above, and shortening it much further narrows the cascade separation that keeps this
-    /// loop from ringing.</para>
+    /// <para><b>Stability.</b> The explicit update is stable while <c>ωn · h</c> is well below 2, and the physics step is at
+    /// most <c>DemoFreePlaySession.PhysicsMaxStep</c> = 0.05 s (a longer tick is split), so <c>ωn · h</c> is at most 0.4.
+    /// The damping ratio 0.7 keeps the response close to critical: an overshoot of a few per cent on a step error.</para>
+    /// <para><b>How it is built.</b> The cascade is kept, with its 2:1 separation of outer and inner loop and its braking term (a PD law
+    /// with no braking term overshot a weak craft by 86 degrees). Only the gains change: the outer time constant is
+    /// <c>g / ωn²</c> and the inner one <c>1 / g</c>, where <c>g = 2 ζ ωn</c>.</para>
     /// </remarks>
-    public const double AttitudeHoldTimeConstantSeconds = 0.5;
+    public const double AttitudeHoldNaturalFrequencyRadPerSec = 8.0;
+
+    /// <summary>Plan 2062: damping ratio of the attitude hold (see <see cref="AttitudeHoldNaturalFrequencyRadPerSec"/>).</summary>
+    public const double AttitudeHoldDampingRatio = 0.7;
+
+    /// <summary>Plan 2062: the inner gain of the hold's rate loop, 1/s: <c>2 ζ ωn</c>, the damping of the hold per unit inertia.</summary>
+    public const double AttitudeHoldRateGainPerSec = 2.0 * AttitudeHoldDampingRatio * AttitudeHoldNaturalFrequencyRadPerSec;
+
+    /// <summary>Plan 436: the share of the craft's braking torque the hold counts on when it plans its stop (the rest absorbs lag, axis sharing and saturation).</summary>
+    public const double AttitudeHoldBrakingMargin = 0.6;
+
+    /// <summary>Plan 2062: the hold's inner (rate loop) time constant, seconds: <c>1 / g</c>. Its lag is the braking term's lag.</summary>
+    public const double AttitudeHoldInnerTimeConstantSeconds = 1.0 / AttitudeHoldRateGainPerSec;
+
+    /// <summary>Plan 2062: the hold's outer (angle to rate) time constant, seconds: <c>g / ωn²</c>, so the stiffness is <c>I ωn²</c> per radian.</summary>
+    public const double AttitudeHoldOuterTimeConstantSeconds = AttitudeHoldRateGainPerSec / (AttitudeHoldNaturalFrequencyRadPerSec * AttitudeHoldNaturalFrequencyRadPerSec);
 
     /// <summary>
     /// Civility ceiling on the rate the attitude-hold loop will ask for: mirrors
@@ -325,17 +330,10 @@ public readonly record struct FlightControls(
     /// Unity-side host — see docs/plans/026-control-authority-saturation.md for the reasoning.
     /// </summary>
     /// <remarks>
-    /// This is one of three terms the hold loop takes the minimum of (docs/plans/026 Block 2); it
-    /// only binds for a very large error where the braking-distance term below would otherwise ask
-    /// for something implausibly fast. It replaces the former flat
-    /// <c>MaxAttitudeHoldRateRadPerSec = 0.25</c> clamp, which bounded every error the same way
-    /// regardless of the craft's actual stopping capability — see the braking-distance term for why
-    /// that was wrong.
+    /// Plan 2062: the hold torque is no longer rate-limited (the stiffness law saturates at the craft's capacity instead), so this
+    /// constant now scales the player's stick: full stick is this rate, and the surfaces and the key bindings read it that way.
     /// </remarks>
     public const double AttitudeHoldCivilityCeilingRadPerSec = 0.7854;
-
-    /// <summary>Plan 436: the share of the craft's braking torque the hold counts on when it plans its stop (the rest absorbs lag, axis sharing and saturation).</summary>
-    public const double AttitudeHoldBrakingMargin = 0.6;
 
     /// <summary>
     /// Real-capacity control torque: converts the commanded body-rate error into the torque actually
@@ -537,7 +535,8 @@ public readonly record struct FlightControls(
         // So when assist is on and an axis is not being commanded, the commanded RATE for that axis
         // comes from the attitude error instead of being zero: error angle / time constant, clamped.
         // The existing controller then nulls to that rate, which is a standard cascade — outer loop
-        // on angle, inner loop on rate.
+        // on angle, inner loop on rate. Plan 2062: the gains are those of AttitudeHoldNaturalFrequencyRadPerSec (a stiffness
+        // that reaches the craft's capacity at a few degrees), not the 0.5 s / 0.25 s pair this loop used to have.
         //
         // This is the "hold current" mode 023's umbrella assigns to 023b, implemented early because
         // T is unusable without it. 023b extends the same seam with the other hold targets
@@ -549,6 +548,10 @@ public readonly record struct FlightControls(
         // fast as the side force can curve the path (about a 13 s time constant at 300 m/s). Pitch and roll keep the attitude
         // hold (level flight and a bank are what the pilot holds); a pilot's yaw command still works.
         var yawDamperOnly = stabilityAssist && !isGroundedAndWheeled && surfaceAuthority.Y > 1e-9;
+
+        // Plan 2062: the hold's own torque demand (N m, body frame) on the axes the player does not command, when the hold is on.
+        var holdActive = false;
+        var holdTorque = Vec3.Zero;
 
         if (stabilityAssist && holdAttitude is { } hold)
         {
@@ -568,83 +571,77 @@ public readonly record struct FlightControls(
             }
 
             var sinHalf = axis.Magnitude;
+            var holdRate = Vec3.Zero;
             if (sinHalf > 1e-9)
             {
                 var angle = 2.0 * System.Math.Atan2(sinHalf, w);
 
-                // Commanded rate is the smallest of three terms (docs/plans/026 Block 2), replacing
-                // the former flat MaxAttitudeHoldRateRadPerSec clamp:
+                // Commanded rate is the smallest of three terms (docs/plans/026 Block 2):
                 //
-                //  1. angle / AttitudeHoldTimeConstantSeconds — the existing proportional approach,
-                //     which governs near the target.
-                //  2. sqrt(2 * alphaMax * angle) — the braking-distance limit: the fastest slew from
-                //     which the craft can still stop exactly on target, given how hard it can
-                //     actually decelerate. A strong craft is allowed to slew fast because it can
-                //     brake; a weak one is held back because it cannot.
-                //  3. AttitudeHoldCivilityCeilingRadPerSec — a civility cap so a huge error still
-                //     commands something sane, mirroring the player's own full-stick rate.
+                //  1. angle / AttitudeHoldOuterTimeConstantSeconds — the proportional approach, which governs near the target.
+                //  2. sqrt(2 * alphaMax * angle) — the braking-distance limit: the fastest slew from which the craft can still stop
+                //     exactly on target, given how hard it can actually decelerate (plan 436: with AttitudeHoldBrakingMargin of the
+                //     torque, and the rate loop's lag, AttitudeHoldInnerTimeConstantSeconds, in place of the old response time).
+                //  3. AttitudeHoldCivilityCeilingRadPerSec — a civility cap so a huge error still commands something sane.
                 //
-                // alphaMax needs the per-axis torque capacity computed above (docs/plans/026 Block
-                // 1), from sources actually enabled this step: wheels are always available, gimbal
-                // is already scaled by throttle (zero when not firing), and rcsCapacity is zero
-                // whenever rcsEnabled is false (see the capacity block above) — so summing the three
-                // capacity vectors already respects "only sources enabled this step" without any
-                // extra conditional here.
-                //
-                // The hold rate is a single scalar about one 3D error axis, but capacity is per body
-                // axis (pitch/yaw/roll), so the three capacities must be resolved onto that one axis.
-                // Chosen resolution: weight each axis's capacity by the SQUARE of that axis's
-                // component in the unit error direction (weights sum to 1, since the axis is unit
-                // length), i.e. a variance-weighted projection rather than a raw dot product. This
-                // stays conservative — a craft cannot be promised braking on an axis it lacks — while
-                // not overstating capacity the way summing absolute components would (their squares
-                // sum to exactly 1, not up to sqrt(3)).
+                // alphaMax is the per-axis torque capacity of the sources enabled this step (wheels, gimbal already scaled by
+                // throttle, RCS when enabled, surfaces), resolved onto the error axis by the square of each axis's component
+                // (plan 026: conservative, and it never overstates capacity on an axis the craft lacks).
                 var unitAxis = axis / sinHalf;
                 var wheelCapacity = new Vec3(reactionWheelTorque.Pitch, reactionWheelTorque.Yaw, reactionWheelTorque.Roll);
-                // Plan 355: aerodynamic surfaces are actuators too. Left out, a plane with weak wheels (or none) got a zero or tiny
-                // braking rate and the hold either never turned it back or crawled at the wheels' rate while the surfaces could
-                // have done it in seconds.
+                // Plan 355: aerodynamic surfaces are actuators too.
                 var totalCapacity = wheelCapacity + gimbalCapacity + rcsCapacity + surfaceAuthority;
                 var axisTorqueCapacity =
                     unitAxis.X * unitAxis.X * totalCapacity.X +
                     unitAxis.Y * unitAxis.Y * totalCapacity.Y +
                     unitAxis.Z * unitAxis.Z * totalCapacity.Z;
 
-                // Guarded: momentOfInertia > 0 is validated at entry, and axisTorqueCapacity is a sum
-                // of non-negative capacities, so alphaMax is always >= 0 — no divide-by-zero, no NaN.
-                // A craft with zero capacity on this axis gets alphaMax == 0, so the braking term is
-                // exactly zero and therefore binds the minimum: commanded rate is zero, demand is
-                // zero (current rate is already zero for a craft with no torque sources at all), and
-                // torque comes out exactly zero, matching the "cannot turn" behaviour asserted for a
-                // craft with no sources.
+                // Guarded: momentOfInertia > 0 is validated at entry, so alphaMax is >= 0. A craft with zero capacity on this axis
+                // gets alphaMax == 0: the braking term is zero, the commanded rate is zero, and the torque is zero.
                 var alphaMax = axisTorqueCapacity / momentOfInertia;
 
-                var rate = angle / AttitudeHoldTimeConstantSeconds;
-                // Plan 436: the stopping distance of a rate v is v^2 / (2 a) plus the distance covered while the rate loop catches up (v times the response time),
-                // with only AttitudeHoldBrakingMargin of the torque counted on (the capacity is shared across axes and the wheels saturate). Solving
-                // v^2 / (2 a) + v * tau = angle for v gives the fastest rate from which the craft still stops on the target, so it begins to brake early
-                // enough not to overshoot and swing back.
+                var rate = angle / AttitudeHoldOuterTimeConstantSeconds;
+                // Plan 436: the stopping distance of a rate v is v^2 / (2 a) plus the distance covered while the rate loop catches up
+                // (v times its lag), with only AttitudeHoldBrakingMargin of the torque counted on. Solving v^2 / (2 a) + v * lag = angle
+                // for v gives the fastest rate from which the craft still stops on the target.
                 var usable = alphaMax * AttitudeHoldBrakingMargin;
-                var lagDistance = usable * responseTimeSeconds;
+                var lagDistance = usable * AttitudeHoldInnerTimeConstantSeconds;
                 var brakingRate = usable <= 0.0 ? 0.0 : -lagDistance + System.Math.Sqrt(lagDistance * lagDistance + 2.0 * usable * angle);
                 if (brakingRate < rate)
                     rate = brakingRate;
                 if (rate > AttitudeHoldCivilityCeilingRadPerSec)
                     rate = AttitudeHoldCivilityCeilingRadPerSec;
-                var holdRate = unitAxis * rate;
-
-                // Only on axes the player is not driving. A commanded axis stays the player's.
-                commandedRate = new Vec3(
-                    controls.PitchRate == 0 ? holdRate.X : controls.PitchRate,
-                    controls.YawRate == 0 ? (yawDamperOnly ? 0.0 : holdRate.Y) : -controls.YawRate,
-                    controls.RollRate == 0 ? holdRate.Z : controls.RollRate);
+                holdRate = unitAxis * rate;
             }
+
+            // Plan 2062: the hold's rate loop on the uncommanded axes runs at the hold's own inner gain (AttitudeHoldRateGainPerSec).
+            // Demand = I · g · (rate − ω): with the outer loop's gain that is I ωn² per radian of error and I · g per rad/s of
+            // damping, the PD law of AttitudeHoldNaturalFrequencyRadPerSec. Not clamped here; the blend below takes what the gimbal,
+            // the wheels, RCS and the surfaces can make. A 4 degree error now asks for ~5 kN m on the owner's craft (~0.95 kN m before).
+            holdTorque = (holdRate - current.AngularVelocity) * (momentOfInertia * AttitudeHoldRateGainPerSec);
+            holdActive = true;
+
+            // The player's own commands, as before; the hold axes ignore this rate (their demand is the hold torque above).
+            commandedRate = new Vec3(
+                controls.PitchRate,
+                controls.YawRate == 0 ? 0.0 : -controls.YawRate,
+                controls.RollRate);
         }
 
         var omegaError = commandedRate - current.AngularVelocity;
 
         // Torque that would null the rate error in responseTimeSeconds, if capacity were unlimited.
         var demand = omegaError * (momentOfInertia / responseTimeSeconds);
+
+        // Plan 2062: on the axes the player is not commanding, the hold's PD torque replaces the rate-error demand. Yaw keeps the rate
+        // loop when the yaw damper holds it (a craft with a rudder weathercocks; see plan 355 above).
+        if (holdActive)
+        {
+            demand = new Vec3(
+                controls.PitchRate == 0 ? holdTorque.X : demand.X,
+                controls.YawRate == 0 && !yawDamperOnly ? holdTorque.Y : demand.Y,
+                controls.RollRate == 0 ? holdTorque.Z : demand.Z);
+        }
 
         // Without stability assist, an uncommanded axis is simply left alone. Damping every axis
         // unconditionally makes the wheels a permanently-engaged SAS: release the controls mid-flip

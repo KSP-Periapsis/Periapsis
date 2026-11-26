@@ -4437,6 +4437,20 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// </summary>
     private void AdvanceAttitudeOnly(double deltaTime)
     {
+        // Plan 2062: the hold's rate loop is stable only within PhysicsMaxStep (its gain times the step must stay under 2), so a longer
+        // tick is split, as the powered path splits it, and the control law runs again in each sub-step.
+        _railsWheelTorque = Vec3.Zero;
+        var remaining = deltaTime;
+        while (remaining > 0)
+        {
+            var dt = remaining < PhysicsMaxStep ? remaining : PhysicsMaxStep;
+            AdvanceAttitudeSubStep(dt);
+            remaining -= dt;
+        }
+    }
+
+    private void AdvanceAttitudeSubStep(double deltaTime)
+    {
         _railsWheelTorque = Vec3.Zero;
         if (!AttitudeDynamicsAvailable() || _attitude is not { } attitude)
             return;

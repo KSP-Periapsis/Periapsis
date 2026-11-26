@@ -1,9 +1,10 @@
 # Plan 2062: the owner's craft tips over under FAR with SAS on (continues plan 2061)
 
-**Status:** reproduced; **not fixed**. The tilt-over is reproduced with the owner's own craft file and the Godot launch harness,
-and it does not come from a conversion error in the hosted load that I could find. Its cause is FAR's own load: the lateral lift on
-the top of the stack puts the centre of pressure ahead of the centre of mass, and the craft has no control authority to answer it.
-Acceptance (within 5 degrees to burnout with FAR) is **not met**. Whether FAR's lift on this craft is physically right is open (see Open).
+**Status:** the owner's tilt-over is fixed for this craft in the 45 s harness run (largest tilt 0.9 degrees, see "Second change"); the
+acceptance bar for a tilt at the point where FAR's moment passes gimbal + wheel is **not measured**, because that point is not reached
+in the run. Whether FAR's lift on this craft is physically right is still open (see Open). Earlier history: the tilt-over was reproduced
+with the owner's craft file, and its cause is FAR's load (the lateral lift on the top of the stack puts the centre of pressure ahead
+of the centre of mass). The hold's stiffness was the limit, not its authority (see "Second change").
 
 ## Problem (owner report)
 
@@ -162,9 +163,66 @@ craft's authority. Before 30 s the shortfall is ~0.2 to 0.6 kN m: the hold's sti
 - `modhost/Runtime/NativeModuleProvider.cs`: `LastPartAeroLog`, the active vessel's per-part loads, only when `PERIAPSIS_PART_AERO_LOG=1`
   (off by default: a string per part per step is not free).
 
-## Tests and checks run
+## Second change: a stiff attitude hold (branch 2062b-sas-early, on top of the shared allocation)
 
-See the report for the build and test lines (`dotnet build --no-incremental`, quick tier).
+The hold's stiffness was too low for the craft's authority, not its allocation. The hold took the rate `θ / 0.5 s` and nulled it through
+the rate loop at `DefaultResponseTimeSeconds` (0.25 s), so its stiffness was `I / (0.5 × 0.25) = 8 I` per radian. At a 4 degree error that
+asks for about 0.56 I (about 0.95 kN m on the owner's 1,741 kg·m² craft, `inertia` in the trace), against 9.8 kN m of gimbal and wheel:
+the wheel gave 450 to 2,500 N·m at 28 to 30 s while the error was 4 to 9 degrees, as the owner said.
+
+The change, in `sim/Physics/FlightControls.cs`: the hold keeps its cascade and its braking term (plan 436), with the gains of a
+natural frequency `AttitudeHoldNaturalFrequencyRadPerSec` = 8 rad/s and damping `AttitudeHoldDampingRatio` = 0.7. The inner rate-loop gain is
+`g = 2 ζ ωn` = 11.2 /s (`AttitudeHoldRateGainPerSec`), the outer time constant `g / ωn²` = 0.175 s, the inner one `1 / g` = 0.089 s. The
+linear stiffness is `I ωn²` = 64 I per radian and the damping `I g`. The 2:1 separation of outer and inner loop is the same as before. Every
+gain is per unit inertia, so the law is the same for every craft. The braking term binds for a weak craft (a pure PD law with no braking
+term overshot a weak craft by 86 degrees, measured in `ControlAuthorityTests.A_weak_craft_brakes_onto_the_target_rather_than_sailing_past_it`).
+
+A second fix came with it. The rails-coast attitude path (`DemoFreePlaySession.AdvanceAttitudeOnly`) integrated a whole physics tick in one
+step. At 5 Hz (0.2 s ticks) the new gain times the step is 2.2, past the explicit limit of 2, and the craft flipped (`DynamicPhysicsRateFlightTests`
+at 5/5 Hz failed). The path now splits the tick into sub-steps of at most `PhysicsMaxStep` (0.05 s), as the powered path already did.
+
+Feed-forward of the measured external torque was not added: the stiffness above holds the measured FAR moment without it (the error stays
+under 1.5 degrees), so there was nothing for it to fix.
+
+### Before and after, owner's craft with FAR, `-harness launch`, 45 s, SAS on (degrees; moments about the CoM, Y axis, N m)
+
+"Before" is the state at commit e61f7803 (the shared allocation, 0.5 s hold), measured again on this branch; "after" is the final build.
+
+| t (s) | Alt (m) | Tilt before | Tilt after | Hold error before / after | FAR moment before | FAR moment after | Wheel + gimbal before | Wheel + gimbal after |
+|---|---|---|---|---|---|---|---|---|
+| 25.5 | 2,006 | 3.0 | 0.2 | 3.4 / 0.40 | -667 | -621 | 689 | 637 |
+| 28 | 2,471 | 3.5 | 0.3 | 3.9 / 0.56 | -938 | -892 | 879 | 910 |
+| 28.5 | 2,571 | 4.3 | 0.3 | 4.7 / 0.62 | -1,276 | -984 | 1,157 | 1,005 |
+| 29 | 2,673 | 6.0 | 0.4 | 6.4 / 0.68 | -1,930 | -1,086 | 1,709 | 1,110 |
+| 30 | 2,882 | 16.0 | 0.5 | 16.4 / 0.82 | -5,364 | -1,312 | 4,794 | 1,343 |
+| 31 | 3,095 | 53.4 | 0.6 | 53.9 / 0.97 | -12,924 | -1,551 | 9,766 | 1,588 |
+| 45 | 5,737 | tipped by 31.5 s (the 30 s run of plan 2062 ends before it) | 0.7 | - / 0.04 | - | -84 | - | 73 |
+
+The 5 degree bound: the owner's craft stays within 0.9 degrees for the whole 45 s run (largest at 33.5 s, 3,674 m, the hold error
+1.3 degrees). The FAR moment peaks at 2.2 kN m (34 s, 3,793 m) against 9.8 kN m for gimbal and wheel combined, so the moment never
+exceeds the authority in this flight and the tilt at the point where it does is **not measured**. The gimbal reads zero from 34.5 s
+(burnout), after which the wheel alone holds a moment of about 2 kN m.
+
+### Stock craft without FAR (`Kerbal X`, reference install, no mods, SAS on, `-harness launch`, 45 s): no oscillation
+
+Hold error at each half second, degrees (90 samples; the error never falls between two samples, so there is no wobble):
+
+| t (s) | 5 | 10 | 15 | 20 | 25 | 30 | 34 | 36 | 40 | 45 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| error | 0.04 | 0.15 | 0.30 | 0.48 | 0.69 | 0.92 | 1.10 | 1.19 | 1.37 | 1.6 |
+
+The error rises slowly after about 30 s, when the gimbal (about 5.2 kN m, no wheels on this craft) saturates against the aero moment: the
+authority is the limit, not a limit cycle.
+
+### Tests
+
+- `AssistTrim355Tests.A_steady_disturbing_moment_leaves_an_attitude_error_without_the_integral_and_none_with_it`: the proportional-only
+  error of 2 kN m on 1,000 kg·m² was 14.3 degrees under the old 8 I stiffness and is 1.79 degrees (`M / (I ωn²)`) under 64 I. The assertion
+  is now that value (±10 %). The trim still removes the error (the integral test is unchanged).
+- Every other test in the attitude, gimbal, control-authority and SAS classes passes unchanged, including the braking tests.
+- Quick tier (`dotnet test Periapsis.sln --filter "Tier!=Install&Tier!=Slow"`): Data 1,389 of 1,389, ModHost.Native 526 passed and 8 skipped,
+  Sim 6,230 passed and 1 skipped (`DynamicPhysicsRateFlightTests` failed at 5 Hz before the sub-step fix, and passes after it).
+- `godot/Periapsis.Godot.csproj --no-incremental`: 0 warnings, 0 errors.
 
 ## Open
 
@@ -173,5 +231,6 @@ See the report for the build and test lines (`dotnet build --no-incremental`, qu
   for the stowed parachute and the pod), not a change to the sim.
 - The engine's own torque (-0.40 kN m at 23 s, the largest single term) is a pure couple from FAR on a part whose lateral force is small.
   Its source is not established.
-- The gimbal/wheel allocation and the hold gain (see Control sources in flight): a generic fix there is the candidate, not yet made.
-- Harness runs stop at 30 s. Burnout is later; the 5 degree check to burnout is not measured here.
+- The boundary the acceptance asks for (the tilt when FAR's moment passes gimbal + wheel, 9.8 kN m on this craft) is not reached in the
+  45 s run. A flight that does reach it needs a stronger disturbance or a longer burn; not measured here.
+- Harness runs stop at 45 s. The 5 degree check to burnout and past it is not measured here (the moment falls after burnout).
