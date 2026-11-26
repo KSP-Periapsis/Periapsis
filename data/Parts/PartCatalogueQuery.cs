@@ -9,6 +9,10 @@ public enum PartSortKey
     Mass,
     Cost,
     Size,
+    /// <summary>Plan 2074: an engine's max thrust (kN). Offered by the editor only where engines are listed; a part with no engine sorts last.</summary>
+    Thrust,
+    /// <summary>Plan 2074: an engine's vacuum specific impulse (s). Offered by the editor only where engines are listed; a part with no engine sorts last.</summary>
+    Isp,
 }
 
 /// <summary>
@@ -124,7 +128,8 @@ public static class PartCatalogueQuery
     public static IReadOnlyList<PartDefinition> SortBy(IEnumerable<PartDefinition> parts, Func<PartDefinition, string> displayName, PartSortKey key, bool descending)
     {
         var byName = Sort(parts, displayName);
-        IReadOnlyList<PartDefinition> ordered = key switch
+        if (key is PartSortKey.Thrust or PartSortKey.Isp)
+            return SortByEngineValue(byName, key == PartSortKey.Thrust ? PartInfoLines.EngineMaxThrustKn : PartInfoLines.EngineVacuumIsp, descending);        IReadOnlyList<PartDefinition> ordered = key switch
         {
             PartSortKey.Mass => byName.OrderBy(p => p.MassTonnes ?? 0.0).ToList(),
             PartSortKey.Cost => byName.OrderBy(p => p.Cost ?? 0.0).ToList(),
@@ -136,6 +141,29 @@ public static class PartCatalogueQuery
         var reversed = ordered.ToList();
         reversed.Reverse();
         return reversed;
+    }
+
+    /// <summary>
+    /// Plan 2074: the thrust or Isp order. The parts that have the value come first, ordered by it (ascending, or its exact reverse); the parts with no engine value
+    /// follow in name order whichever way the list runs, so an engine-less part is always last.
+    /// </summary>
+    private static IReadOnlyList<PartDefinition> SortByEngineValue(IReadOnlyList<PartDefinition> byName, Func<PartDefinition, double?> value, bool descending)
+    {
+        var valued = new List<(PartDefinition Part, double Value)>();
+        var without = new List<PartDefinition>();
+        foreach (var part in byName)
+        {
+            if (value(part) is { } v)
+                valued.Add((part, v));
+            else
+                without.Add(part);
+        }
+        // OrderBy is stable, so equal values keep the name order of byName.
+        var ordered = valued.OrderBy(x => x.Value).Select(x => x.Part).ToList();
+        if (descending)
+            ordered.Reverse();
+        ordered.AddRange(without);
+        return ordered;
     }
 
     /// <summary>

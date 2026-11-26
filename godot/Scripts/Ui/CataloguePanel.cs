@@ -53,13 +53,22 @@ public sealed partial class CataloguePanel : Control
     /// <summary>The sort control (the harness reads it).</summary>
     public OptionButton? SortDropdown => _sortDropdown;
 
+    /// <summary>Plan 2074: the keys the dropdown lists now, in its item order (the engine keys only while engines are listed).</summary>
+    public IReadOnlyList<PartSortKey> SortKeys => _sortKeys;
+
+    private readonly List<PartSortKey> _sortKeys = new();
+
+    /// <summary>Plan 2074: the keys that read an engine (thrust, vacuum Isp): offered only in the Engines category, or while a search shows engines.</summary>
+    public static bool IsEngineSortKey(PartSortKey key) => key is PartSortKey.Thrust or PartSortKey.Isp;
+
     /// <summary>Sets the grid's order and lists it again once (the filtered list is sorted on this change, never per frame).</summary>
     public void SetSort(PartSortKey key, bool descending)
     {
         SessionSortKey = key;
         SessionSortDescending = descending;
-        if (_sortDropdown is not null && _sortDropdown.Selected != (int)key)
-            _sortDropdown.Select((int)key);
+        var index = _sortKeys.IndexOf(key);
+        if (_sortDropdown is not null && index >= 0 && _sortDropdown.Selected != index)
+            _sortDropdown.Select(index);
         if (_sortDirection is not null)
             UiKit.RefreshGlyph(_sortDirection);
         Rebuild();
@@ -525,13 +534,13 @@ public sealed partial class CataloguePanel : Control
         }
         _sortDropdown = new OptionButton { Name = "SortBy", SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, TooltipText = Txt.Get("#PERI_cat_sort_tip") };
         _sortDropdown.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
-        foreach (var key in Enum.GetValues<PartSortKey>())
-            _sortDropdown.AddItem(Txt.Get("#PERI_cat_sort_x", Txt.Get(key switch { PartSortKey.Mass => "#PERI_cat_key_mass", PartSortKey.Cost => "#PERI_cat_key_cost", PartSortKey.Size => "#PERI_cat_key_size", _ => "#PERI_cat_key_name" })));
-        _sortDropdown.Select((int)SessionSortKey);
+        // Plan 2074: the engine keys are listed only when a rebuild finds engines (ReconcileSortKeys); the category is not chosen yet here.
+        ReconcileSortKeys(false);
         _sortDropdown.ItemSelected += index =>
         {
             UiKit.Clicked?.Invoke();
-            SetSort((PartSortKey)(int)index, SessionSortDescending);
+            if (index >= 0 && index < _sortKeys.Count)
+                SetSort(_sortKeys[(int)index], SessionSortDescending);
         };
         filterRow.AddChild(_sortDropdown);
         // Plan 1479: the direction is an arrow (up: ascending, down: descending), not the words Asc and Desc.
@@ -663,6 +672,38 @@ public sealed partial class CataloguePanel : Control
         return button;
     }
 
+    /// <summary>
+    /// Plan 2074: lists the sort keys the grid offers now. The thrust and Isp keys are offered while engines are listed (the Engines category, or a search that finds
+    /// one); a session key that is no longer offered falls back to name, the direction staying as it was.
+    /// </summary>
+    private void ReconcileSortKeys(bool enginesListed)
+    {
+        if (!enginesListed && IsEngineSortKey(SessionSortKey))
+            SessionSortKey = PartSortKey.Name;
+        _sortKeys.Clear();
+        foreach (var key in Enum.GetValues<PartSortKey>())
+        {
+            if (enginesListed || !IsEngineSortKey(key))
+                _sortKeys.Add(key);
+        }
+        if (_sortDropdown is null)
+            return;
+        _sortDropdown.Clear();
+        foreach (var key in _sortKeys)
+            _sortDropdown.AddItem(Txt.Get("#PERI_cat_sort_x", Txt.Get(SortKeyLabel(key))));
+        _sortDropdown.Select(_sortKeys.IndexOf(SessionSortKey));
+    }
+
+    private static string SortKeyLabel(PartSortKey key) => key switch
+    {
+        PartSortKey.Mass => "#PERI_cat_key_mass",
+        PartSortKey.Cost => "#PERI_cat_key_cost",
+        PartSortKey.Size => "#PERI_cat_key_size",
+        PartSortKey.Thrust => "#PERI_cat_key_thrust",
+        PartSortKey.Isp => "#PERI_cat_key_isp",
+        _ => "#PERI_cat_key_name",
+    };
+
     private void Rebuild()
     {
         if (_grid is null)
@@ -707,6 +748,11 @@ public sealed partial class CataloguePanel : Control
             ? PartCatalogueQuery.Filter(pool, _displayName, _search)
             : PartCatalogueQuery.Filter(pool, _displayName, null, _category);
         // Plan 412: the size chips narrow whatever the category or the search found.
+        // Plan 2074: the engine sort keys are offered where engines are listed: the Engines category, or a search that finds one.
+        var enginesListed = searching
+            ? shown.Any(p => PartInfoLines.EngineMaxThrustKn(p) is not null || PartInfoLines.EngineVacuumIsp(p) is not null)
+            : string.Equals(_category, "Engine", StringComparison.Ordinal);
+        ReconcileSortKeys(enginesListed);
         shown = PartSizeRules.Filter(shown, _sizes);
         if (SessionSortKey != PartSortKey.Name || SessionSortDescending)
             shown = PartCatalogueQuery.SortBy(shown, _displayName, SessionSortKey, SessionSortDescending);

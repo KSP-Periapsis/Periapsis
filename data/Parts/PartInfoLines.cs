@@ -154,6 +154,37 @@ public static class PartInfoLines
     private static string Rating(double v) =>
         v >= 1e9 ? F(v / 1e9, 2) + "G" : v >= 1e6 ? F(v / 1e6, 2) + "M" : v >= 1e3 ? F(v / 1e3, 2) + "k" : F(v, 2);
 
+    /// <summary>
+    /// Plan 2074: the engine's <c>maxThrust</c> in kN, read from the first engine module that states one, exactly as the part card's Thrust line shows it (the config value,
+    /// not corrected for the atmosphere). Null for a part with no such module: such a part sorts last in the editor's thrust order.
+    /// </summary>
+    public static double? EngineMaxThrustKn(PartDefinition part)
+    {
+        foreach (var module in EngineModules(part))
+        {
+            if (Number(module, "maxThrust") is { } thrust)
+                return thrust;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Plan 2074: the engine's vacuum specific impulse in seconds, the <c>atmosphereCurve</c> key at pressure 0 of the first engine module that has one, as the part
+    /// card's Isp line shows it as vacuum. Null for a part with no such key: such a part sorts last in the editor's Isp order.
+    /// </summary>
+    public static double? EngineVacuumIsp(PartDefinition part)
+    {
+        foreach (var module in EngineModules(part))
+        {
+            if (module.Nodes.FirstOrDefault(n => n.Name == "atmosphereCurve") is { } curve && CurveAt(curve, 0) is { } vac)
+                return vac;
+        }
+        return null;
+    }
+
+    private static IEnumerable<ConfigNode> EngineModules(PartDefinition part) =>
+        part.SourceNode.Nodes.Where(n => n.Name == "MODULE" && First(n, "name") is "ModuleEngines" or "ModuleEnginesFX");
+
     private static double? CurveAt(ConfigNode curve, double x)
     {
         foreach (var key in curve.GetValues("key"))

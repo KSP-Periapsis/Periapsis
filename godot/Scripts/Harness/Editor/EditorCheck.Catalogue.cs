@@ -7,6 +7,7 @@ using Godot;
 using Txt = Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
+using Periapsis.GodotHead.Ui;
 
 namespace Periapsis.GodotHead;
 
@@ -176,7 +177,8 @@ public sealed partial class EditorCheck
             var byName = Editor.PartCatalogue.ListedParts.ToDictionary(p => p.Name, StringComparer.Ordinal);
             Check(catalogue.SortDropdown is { } sd && sd.IsVisibleInTree() && sd.ItemCount == 4, "the sort dropdown is on screen with four keys");
             var sortReport = new Dictionary<string, object?>();
-            foreach (var key in Enum.GetValues<PartSortKey>())
+            // Plan 2074: the engine keys are offered only where engines are listed (checked below in Engines).
+            foreach (var key in Enum.GetValues<PartSortKey>().Where(k => !CataloguePanel.IsEngineSortKey(k)))
             {
                 double Key(PartDefinition p) => key switch
                 {
@@ -210,6 +212,53 @@ public sealed partial class EditorCheck
         Do(() =>
         {
             Shot("editor-catalogue-sort.png");
+            Editor.Catalogue.SetSort(PartSortKey.Name, false);
+        });
+        // Plan 2074: thrust and Isp are offered in Engines only; the listed order puts the engines with the value first, in order both ways, and the rest last.
+        Do(() =>
+        {
+            var catalogue = Editor.Catalogue;
+            var byName = Editor.PartCatalogue.ListedParts.ToDictionary(p => p.Name, StringComparer.Ordinal);
+            catalogue.SelectCategory("Engine");
+            Check(catalogue.SortDropdown is { } sd && sd.ItemCount == 6 && catalogue.SortKeys.Contains(PartSortKey.Thrust) && catalogue.SortKeys.Contains(PartSortKey.Isp),
+                "in Engines the sort dropdown offers thrust and Isp as two more keys (six in all)");
+            var engineReport = new Dictionary<string, object?>();
+            foreach (var key in new[] { PartSortKey.Thrust, PartSortKey.Isp })
+            {
+                double? Value(PartDefinition p) => key == PartSortKey.Thrust ? PartInfoLines.EngineMaxThrustKn(p) : PartInfoLines.EngineVacuumIsp(p);
+                bool Ordered(IList<PartDefinition> list, int sign)
+                {
+                    double? previous = null;
+                    var seenWithout = false;
+                    foreach (var part in list)
+                    {
+                        var value = Value(part);
+                        if (value is null)
+                        {
+                            seenWithout = true;
+                            continue;
+                        }
+                        if (seenWithout || (previous is { } p0 && sign * (value.Value - p0) < -1e-9))
+                            return false;
+                        previous = value;
+                    }
+                    return true;
+                }
+                catalogue.SetSort(key, false);
+                var up = catalogue.ListedPartNames.Select(n => byName[n]).ToList();
+                catalogue.SetSort(key, true);
+                var down = catalogue.ListedPartNames.Select(n => byName[n]).ToList();
+                Check(up.Count > 1 && Ordered(up, 1) && Ordered(down, -1) && up.Count == down.Count,
+                    $"sort by {key} in Engines: the engines with the value run in order both ways, the rest last, over {up.Count} parts");
+                engineReport[key.ToString()] = new { count = up.Count, valued = up.Count(p => Value(p) is not null), firstUp = up[0].Name, lastUp = up[^1].Name };
+            }
+            _report["engineSortChecks"] = engineReport;
+            catalogue.SetSort(PartSortKey.Thrust, false);
+        });
+        Add(() => _stepSeconds > 1.0);
+        Do(() =>
+        {
+            Shot("editor-catalogue-sort-thrust.png");
             Editor.Catalogue.SetSort(PartSortKey.Name, false);
         });
         // Each category through its icon.

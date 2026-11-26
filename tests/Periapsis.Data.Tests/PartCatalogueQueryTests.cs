@@ -157,4 +157,73 @@ public class PartCatalogueQueryTests
         Assert.Empty(PartCatalogueQuery.Filter(parts, Display, "reliant", "Pods"));
         Assert.Empty(PartCatalogueQuery.Filter(parts, Display, "nothing like it"));
     }
+
+    /// <summary>Plan 2074: an engine part with the given max thrust (kN) and vacuum Isp (s); a null leaves that value out of the part.</summary>
+    private static PartDefinition Engine(string name, double? thrustKn, double? vacuumIsp)
+    {
+        var text = "PART\n{\n name = " + name + "\n category = Engine\n MODULE\n {\n  name = ModuleEngines\n";
+        if (thrustKn is { } thrust)
+            text += "  maxThrust = " + thrust.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n";
+        if (vacuumIsp is { } isp)
+            text += "  atmosphereCurve\n  {\n   key = 0 " + isp.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n   key = 1 80\n  }\n";
+        return PartDefinition.Parse(text + " }\n}\n");
+    }
+
+    private static string[] Order(IEnumerable<PartDefinition> parts) => parts.Select(p => p.Name).ToArray();
+
+    [Fact]
+    public void Engine_sort_by_thrust_runs_both_ways_and_puts_the_parts_with_no_thrust_last()
+    {
+        var parts = new[]
+        {
+            Engine("a", 200, 300), Engine("b", 50, 350), Engine("c", 120, 250), Engine("d", null, 400), Part("s", "Structural"),
+        };
+        Assert.Equal(new[] { "b", "c", "a", "d", "s" }, Order(PartCatalogueQuery.SortBy(parts, Display, PartSortKey.Thrust, false)));
+        Assert.Equal(new[] { "a", "c", "b", "d", "s" }, Order(PartCatalogueQuery.SortBy(parts, Display, PartSortKey.Thrust, true)));
+    }
+
+    [Fact]
+    public void Engine_sort_by_vacuum_Isp_runs_both_ways_and_puts_the_parts_with_no_Isp_last()
+    {
+        var parts = new[]
+        {
+            Engine("a", 200, 300), Engine("b", 50, 350), Engine("c", 120, 250), Engine("d", null, 400), Part("s", "Structural"),
+        };
+        Assert.Equal(new[] { "c", "a", "b", "d", "s" }, Order(PartCatalogueQuery.SortBy(parts, Display, PartSortKey.Isp, false)));
+        Assert.Equal(new[] { "d", "b", "a", "c", "s" }, Order(PartCatalogueQuery.SortBy(parts, Display, PartSortKey.Isp, true)));
+    }
+
+    [Trait("Tier", "Install")]
+    [InstallFact]
+    public void Install_the_stock_engines_sort_by_thrust_and_by_vacuum_Isp_both_ways()
+    {
+        var root = KspCorpus.InstallRootRequired;
+        var (cat, _) = InstallCache.PartCatalogueFrom(System.IO.Path.Combine(root, "GameData"));
+        var engines = cat.ListedParts.Where(p => PartCatalogueQuery.CategoryOf(p) == "Engine").ToList();
+        foreach (var (key, value) in new (PartSortKey Key, Func<PartDefinition, double?> Value)[]
+                 { (PartSortKey.Thrust, PartInfoLines.EngineMaxThrustKn), (PartSortKey.Isp, PartInfoLines.EngineVacuumIsp) })
+        {
+            var valued = engines.Count(p => value(p) is not null);
+            Assert.True(valued >= 10, $"{key}: {valued} stock engines state the value");
+            var up = PartCatalogueQuery.SortBy(engines, Display, key, false);
+            var down = PartCatalogueQuery.SortBy(engines, Display, key, true);
+            Assert.Equal(engines.Count, up.Count);
+            Assert.Equal(up.Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal), engines.Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
+            for (var i = 0; i < up.Count; i++)
+            {
+                if (i >= valued)
+                {
+                    Assert.Null(value(up[i]));
+                    Assert.Null(value(down[i]));
+                    continue;
+                }
+                if (i > 0)
+                {
+                    Assert.True(value(up[i - 1])!.Value <= value(up[i])!.Value + 1e-9, $"{key} ascending at {up[i].Name}");
+                    Assert.True(value(down[i])!.Value <= value(down[i - 1])!.Value + 1e-9, $"{key} descending at {down[i].Name}");
+                }
+            }
+            Assert.Equal(up.Take(valued).Select(p => p.Name).Reverse(), down.Take(valued).Select(p => p.Name));
+        }
+    }
 }
