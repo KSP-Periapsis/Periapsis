@@ -58,11 +58,15 @@ public sealed partial class CareerUiCheck
             FlowCheckInput.Click(window.GetViewport(), closeRect.GetCenter());
     }
 
-    private void Window(string label, string shot, Action open, Func<Control?> get, bool escape = false)
+    private void Window(string label, string shot, Action open, Func<Control?> get, bool escape = false, Action<Control?>? extra = null)
     {
         DoThenWait(open, 2);
         WaitSeconds(0.9);
-        Do(() => CheckWindow(label, shot, get(), escape));
+        Do(() =>
+        {
+            CheckWindow(label, shot, get(), escape);
+            extra?.Invoke(get());
+        });
         WaitSeconds(0.3);
         Do(() => Check(get() is not { Visible: true } && Flight.OpenPauseMenuWindow is null, $"{label}: {(escape ? "Escape" : "the Close button")} must close it and nothing else"));
     }
@@ -168,7 +172,10 @@ public sealed partial class CareerUiCheck
         });
 
         // C. Every career window in the space centre.
-        Window("Mission Control", "career-ui-mission-control.png", () => Flight.ClickFacility("MissionControl"), () => Flight.Hub!.View.MissionControl);
+        // Plan 2072: the window's header holds the contract limit alone (the career bar is what shows the reputation).
+        Window("Mission Control", "career-ui-mission-control.png", () => Flight.ClickFacility("MissionControl"), () => Flight.Hub!.View.MissionControl,
+            extra: window => Check(window is MissionControlWindow mc && mc.LimitText == Flight.Session!.MissionControl.LimitLine,
+                $"Mission Control's header must be the limit line alone, with no reputation (read '{(window as MissionControlWindow)?.LimitText}')"));
         Window("R&D", "career-ui-tech-tree.png", () => Flight.ClickFacility("ResearchAndDevelopment"), () => Flight.Hub!.View.TechTree);
         Window("Science archive", "career-ui-archive.png", () => Flight.Hub!.View.OpenScienceArchive(Flight.Session!, true), () => Flight.Hub!.View.Archive, escape: true);
         Window("Administration", "career-ui-administration.png", () => Flight.ClickFacility("Administration"), () => Flight.Hub!.View.Administration);

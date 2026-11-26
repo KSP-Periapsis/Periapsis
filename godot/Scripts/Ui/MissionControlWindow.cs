@@ -350,7 +350,8 @@ public sealed partial class MissionControlWindow : DraggablePanel
     /// <summary>Redraws from the session. The lists are rebuilt when their rows changed (<paramref name="force"/> always); chips and the detail are kept in step.</summary>
     public void Refresh(bool force)
     {
-        _limit.Text = _model.LimitLine + (string.IsNullOrEmpty(_model.ReputationLine) ? "" : "    " + _model.ReputationLine);
+        // Plan 2072: the header holds the contract limit only; the career bar shows the reputation.
+        _limit.Text = _model.LimitLine;
         var blocked = _model.BlockedText;
         _blocked.Visible = blocked is not null;
         _blocked.Text = blocked ?? "";

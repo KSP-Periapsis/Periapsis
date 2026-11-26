@@ -125,9 +125,6 @@ public sealed class MissionControlModel
         }
     }
 
-    /// <summary>The reputation line of the top of the screen.</summary>
-    public string ReputationLine => _session.ReputationActive ? Periapsis.Data.Localization.OwnText.Get("#PERI_mc_reputation", _session.Reputation!.Value.ToString("N0", Inv)) : "";
-
     public static string TypeLabel(string type) => type switch
     {
         ContractTypes.Recovery => Periapsis.Data.Localization.OwnText.Get("#PERI_mc_type_rescue"),
