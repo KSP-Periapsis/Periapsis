@@ -89,6 +89,9 @@ public sealed partial class BootCheck : Node, IBootFlowCheck
         return check;
     }
 
+    /// <summary>Plan 2079: this check drives the install picker (it confirms the folder itself), so a picker in its run is not a hang.</summary>
+    public bool PicksInstall => true;
+
     /// <summary>The flow shows a screen: remembers it and starts counting frames for it.</summary>
     public void OnScreen(Control screen)
     {

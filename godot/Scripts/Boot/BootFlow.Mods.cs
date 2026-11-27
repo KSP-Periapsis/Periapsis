@@ -95,6 +95,9 @@ public partial class BootFlow
 
     private ModChoiceDialog ShowModDialog(StartMenu menu, string title, List<string> lines, List<(string Name, string Text, Action Action)> choices)
     {
+        // Plan 2079: a choice dialog waits for a player; a harness run with no flow check to answer it ends here.
+        if (HarnessRunGuard.Active && _check?.AnswersDialogs != true)
+            HarnessRunGuard.Fail($"a choice dialog is waiting for a player ({title}); the run has no flow check to answer it");
         _modDialog = new ModChoiceDialog(title, lines, choices);
         menu.AddChild(_modDialog);
         return _modDialog;

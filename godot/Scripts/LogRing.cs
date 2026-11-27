@@ -63,6 +63,9 @@ public sealed partial class LogRing : Logger
     public override void _LogMessage(string message, bool error)
     {
         Add(error ? "ERROR: " + message : message);
+        // Plan 2079: an exception the engine printed as a plain error line (a signal callback's) ends a harness run that cannot go on.
+        if (error)
+            HarnessRunGuard.OnEngineError(message);
     }
 
     public override void _LogError(string function, string file, int line, string code, string rationale, bool editorNotify, int errorType, Godot.Collections.Array<ScriptBacktrace> scriptBacktraces)
@@ -71,6 +74,7 @@ public sealed partial class LogRing : Logger
         Add((errorType == 1 ? "WARNING: " : "ERROR: ") + text);
         if (errorType == 1)
             return;
+        HarnessRunGuard.OnEngineError(string.IsNullOrEmpty(rationale) ? code : rationale);
         // Plan 1702: an engine error is counted by its condition and place, so a harness report can say what it logged (and physics-rate fails on any).
         lock (Gate)
         {

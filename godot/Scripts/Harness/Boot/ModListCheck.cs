@@ -117,6 +117,9 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
         File.WriteAllText(path, text);
     }
 
+    /// <summary>Plan 2079: this check answers the mod dialog itself (<see cref="BootFlow.ModDialogNow"/>), so a dialog in its run is not a hang.</summary>
+    public bool AnswersDialogs => true;
+
     public void OnScreen(Control screen)
     {
         if (screen is StartMenu menu)

@@ -394,6 +394,19 @@ public partial class Boot : Node3D
 
     public override void _Ready()
     {
+        // Plan 2079: an exception that escapes the flight's setup ends a harness run (logged, non-zero exit); a player's run is unchanged.
+        try
+        {
+            ReadyCore();
+        }
+        catch (Exception ex) when (HarnessRunGuard.Active)
+        {
+            HarnessRunGuard.Exception(ex, "flight setup");
+        }
+    }
+
+    private void ReadyCore()
+    {
         WheelGuard.Install(GetTree());
         // Plan 420: a staged load runs one step a frame under the loading screen, which draws between steps; with no screen the same steps run here at once, as the one long _Ready did before.
         if (Loading is { } screen && !screen.IsFinished)
@@ -1468,6 +1481,19 @@ public partial class Boot : Node3D
 
     public override void _Process(double delta)
     {
+        // Plan 2079: in a harness run an exception that escapes a frame is counted (the run fails when it repeats, HarnessRunGuard.RepeatLimit).
+        try
+        {
+            ProcessFrame(delta);
+        }
+        catch (Exception ex) when (HarnessRunGuard.Active)
+        {
+            HarnessRunGuard.Exception(ex, "flight frame");
+        }
+    }
+
+    private void ProcessFrame(double delta)
+    {
         LoadTimeline.Tick();
         // Plan 420: nothing runs until the staged load has built the session, the nodes and the screens.
         if (!_loadComplete || _session is null) return;
@@ -2215,6 +2241,7 @@ public partial class Boot : Node3D
 
     private void RunHarnessFrame(double delta)
     {
+        HarnessRunGuard.MarkRunning(); // plan 2079: from the first scenario frame an exception is counted, before it is setup and fails at once
         if (_harnessReported)
         {
             // The report was written last frame; this frame has rendered, so the viewport holds the final state.
@@ -2516,11 +2543,11 @@ public partial class Boot : Node3D
         }
         catch (Exception ex)
         {
-            GD.PushError($"[Periapsis.Godot] harness failed: {ex}");
+            // Plan 2079: the failure report and the exit code come from the guard (logs the error, writes harness-<scenario>.json, quits with 1).
             _harnessFailed = true;
             _harnessReported = true;
             _harnessShotSaved = true;
-            GetTree().Quit(1);
+            HarnessRunGuard.Fail($"the scenario threw: {ex.GetType().Name}: {ex.Message}", HarnessRunGuard.FailureExitCode, ex);
         }
     }
 

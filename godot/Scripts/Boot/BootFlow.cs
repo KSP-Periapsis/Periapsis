@@ -78,6 +78,22 @@ public partial class BootFlow : Node
 
     public override void _Ready()
     {
+        // Plan 2079: a harness run's guard reads its arguments first; an exception that escapes the boot ends the run (logged, non-zero exit).
+        HarnessRunGuard.Begin(OS.GetCmdlineUserArgs());
+        if (HarnessRunGuard.Active)
+            AddChild(new HarnessWatchdog());
+        try
+        {
+            ReadyCore();
+        }
+        catch (Exception ex) when (HarnessRunGuard.Active)
+        {
+            HarnessRunGuard.Exception(ex, "boot");
+        }
+    }
+
+    private void ReadyCore()
+    {
         // Plan 641: the log is kept in memory from the first moment ("Report bug" reads its tail); its first line is the build's version and the machine.
         LogRing.Start();
         WheelGuard.Install(GetTree());
@@ -342,6 +358,18 @@ public partial class BootFlow : Node
 
     public override void _Process(double delta)
     {
+        try
+        {
+            ProcessFrame(delta);
+        }
+        catch (Exception ex) when (HarnessRunGuard.Active)
+        {
+            HarnessRunGuard.Exception(ex, "boot frame"); // plan 2079: counted; the run fails when it repeats (HarnessRunGuard.RepeatLimit)
+        }
+    }
+
+    private void ProcessFrame(double delta)
+    {
         if (!_frameCap)
             return;
         // Static screens: the picker, the menu, a boot that has not built a flight yet, and a paused flight (the simulation is not stepping).
@@ -556,6 +584,12 @@ public partial class BootFlow : Node
 
     private void ShowPicker(string? current)
     {
+        // Plan 2079: the install-folder picker waits for a click. A harness run with no flow check to drive it (BootCheck picks the folder itself) ends here.
+        if (HarnessRunGuard.Active && _check?.PicksInstall != true)
+        {
+            HarnessRunGuard.Fail("the install-folder picker is waiting for a player: the run has no install folder. Pass -install <folder>, or give the -content-settings file an InstallPath that is a valid install.");
+            return;
+        }
         ClearScreen();
         GD.Print("[Periapsis.Godot] screen: install-folder picker"); // plan 650: the distributable build's start check reads it
         var picker = new PathPicker();
