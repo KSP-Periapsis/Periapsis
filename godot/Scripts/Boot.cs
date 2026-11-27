@@ -1464,6 +1464,8 @@ public partial class Boot : Node3D
             _harness = new Harness(harnessScenario, _boot.Session, craft, outDir, Log, SurfaceSiteArg(site) is { } surfaceStart && surfaceStart.IsRunway() ? "runway" : site,
                 ReadArg(args, "-settle") is { } settle && double.TryParse(settle, NumberStyles.Float, CultureInfo.InvariantCulture, out var settleSeconds)
                     ? settleSeconds : Harness.ContactsSettleSeconds);
+        if (_harness is not null)
+            _harness.PivotReader = () => PivotCheck.Read(_vessel, _boot.Session); // plan 2088: the launch harness's pivot trace
         // Plan 279: a new flight's camera starts behind the craft (a resume keeps the saved pose; -cam-heading pins its own).
         _flightBearingPending = resumeContent?.Camera is null && _camHeadingDegrees is null && !startInHub;
         yield return new LoadStep(0.90, startInHub ? Txt.Get("#PERI_boot_entering_the_space_centre") : Txt.Get("#PERI_boot_starting_the_flight"), 0.97);

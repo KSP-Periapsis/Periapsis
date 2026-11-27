@@ -56,6 +56,12 @@ public sealed class ControlHandover
         return controls with { PitchRate = _rate[0], YawRate = _rate[1], RollRate = _rate[2] };
     }
 
+    /// <summary>
+    /// The torque the actuators delivered in the last sub-step (N m, body frame): the state of the lag. The control law reads it to predict the rate the
+    /// torque already on its way will add (plan 2088), so it need not wait for the lag to show it.
+    /// </summary>
+    public Vec3 Delivered => new(_lagged[0], _lagged[1], _lagged[2]);
+
     /// <summary>The torque demand (N m) as the actuators deliver it: a first-order lag of <see cref="ActuatorLagSeconds"/> behind the demand.</summary>
     public Vec3 Lag(Vec3 demand, double deltaTime)
     {

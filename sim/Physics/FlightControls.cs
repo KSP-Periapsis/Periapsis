@@ -566,6 +566,25 @@ public readonly record struct FlightControls(
         var holdActive = false;
         var holdTorque = Vec3.Zero;
 
+        // Plan 2088 (lag-aware loop): the actuator lag (plan 2083) leaves the torque of the last sub-step on its way. The rate the craft will have once that
+        // torque has acted is the current rate plus its impulse, the lag times the delivered torque over the moment of inertia. The loops answer that
+        // rate, so they stop pushing before the target instead of overshooting it. Without a handover there is no lag and nothing to predict.
+        // The lag's state is the demand it follows, which can be far above what the actuators make (the blend below clamps it): the torque
+        // already on its way is what the capacity of each axis lets through.
+        var lagTime = handover is null ? 0.0 : ControlHandover.ActuatorLagSeconds;
+        var predictive = handover is not null && momentOfInertia > 0;
+        var omegaNow = current.AngularVelocity;
+        if (predictive)
+        {
+            var axisCapacity = new Vec3(reactionWheelTorque.Pitch, reactionWheelTorque.Yaw, reactionWheelTorque.Roll) + gimbalCapacity + rcsCapacity;
+            var lagged = handover!.Delivered;
+            var predicted = new Vec3(
+                System.Math.Clamp(lagged.X, -axisCapacity.X, axisCapacity.X),
+                System.Math.Clamp(lagged.Y, -axisCapacity.Y, axisCapacity.Y),
+                System.Math.Clamp(lagged.Z, -axisCapacity.Z, axisCapacity.Z));
+            omegaNow = current.AngularVelocity + predicted * (lagTime / momentOfInertia);
+        }
+
         if (stabilityAssist && holdAttitude is { } hold)
         {
             // Error expressed in BODY frame: the rotation that would take the craft from where it
@@ -576,7 +595,9 @@ public readonly record struct FlightControls(
             // error is more than 180 degrees the way it is written, and correcting the long way
             // round would spin the craft the wrong direction.
             var w = errorInBody.W;
-            var axis = new Vec3(errorInBody.X, errorInBody.Y, errorInBody.Z);
+            // Plan 2088 (lag-aware hold): the error the hold answers is the one the craft will have once the torque already on its way has acted,
+            // that is the error less one lag of the current rate (the rate loop below predicts the same way).
+            var axis = new Vec3(errorInBody.X, errorInBody.Y, errorInBody.Z) - (predictive ? current.AngularVelocity * lagTime : Vec3.Zero);
             if (w < 0)
             {
                 w = -w;
@@ -631,7 +652,7 @@ public readonly record struct FlightControls(
             // Demand = I · g · (rate − ω): with the outer loop's gain that is I ωn² per radian of error and I · g per rad/s of
             // damping, the PD law of AttitudeHoldNaturalFrequencyRadPerSec. Not clamped here; the blend below takes what the gimbal,
             // the wheels, RCS and the surfaces can make. A 4 degree error now asks for ~5 kN m on the owner's craft (~0.95 kN m before).
-            holdTorque = (holdRate - current.AngularVelocity) * (momentOfInertia * AttitudeHoldRateGainPerSec);
+            holdTorque = (holdRate - omegaNow) * (momentOfInertia * AttitudeHoldRateGainPerSec);
             holdActive = true;
 
             // The player's own commands, as before; the hold axes ignore this rate (their demand is the hold torque above).
@@ -641,7 +662,7 @@ public readonly record struct FlightControls(
                 controls.RollRate);
         }
 
-        var omegaError = commandedRate - current.AngularVelocity;
+        var omegaError = commandedRate - omegaNow;
 
         // Torque that would null the rate error in responseTimeSeconds, if capacity were unlimited.
         var demand = omegaError * (momentOfInertia / responseTimeSeconds);

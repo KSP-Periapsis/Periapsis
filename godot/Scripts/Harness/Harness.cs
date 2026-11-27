@@ -146,6 +146,27 @@ public sealed class Harness
     private bool _settleTaken;
     private readonly List<Dictionary<string, object?>> _trace = new();
     private readonly List<Dictionary<string, object?>> _launchTrace = new();
+    // Plan 2088: PERIAPSIS_LAUNCH_STEER=<start s>,<length s>,<pitch rate rad/s> holds a pitch command in the launch scenario, and PivotReader reads what the head draws
+    // (the vessel root, the top and bottom parts) every frame from the start of the steer to 3 s after its release (the report's pivotTrace).
+    private static readonly double[] LaunchSteer = ParseLaunchSteer(System.Environment.GetEnvironmentVariable("PERIAPSIS_LAUNCH_STEER"));
+    private readonly List<Dictionary<string, object?>> _pivotTrace = new();
+    public Func<Dictionary<string, object?>?>? PivotReader { get; set; }
+
+    private static double[] ParseLaunchSteer(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return Array.Empty<double>();
+        var parts = text.Split(',');
+        var numbers = new double[parts.Length];
+        if (parts.Length != 3)
+            return Array.Empty<double>();
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (!double.TryParse(parts[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out numbers[i]))
+                return Array.Empty<double>();
+        }
+        return numbers;
+    }
     // Plan 289: every roll step, whether any wheel reported the terrain as its surface, and how far along the strip the last all-paving step was.
     private int _rollSteps, _rollStepsOnTerrain;
     private double? _lastAllPavingMetres;
@@ -263,7 +284,8 @@ public sealed class Harness
             _extraStages++;
         }
         var previous = _session.CurrentControls;
-        _session.SetControls(new FlightControls(LaunchThrottle, previous.Attitude, StageRequested: stage));
+        var steerPitch = LaunchSteer.Length == 3 && _simSeconds >= LaunchSteer[0] && _simSeconds < LaunchSteer[0] + LaunchSteer[1] ? LaunchSteer[2] : 0.0;
+        _session.SetControls(new FlightControls(LaunchThrottle, previous.Attitude, steerPitch, 0.0, 0.0, StageRequested: stage));
     }
 
     /// <summary>Advances the scenario clock by the fixed step that was just taken.</summary>
@@ -310,6 +332,15 @@ public sealed class Harness
                 ["roll"] = Round(launchHud.RollDegrees, 1),
                 ["w"] = new[] { Round(w.X, 3), Round(w.Y, 3), Round(w.Z, 3) },
             });
+        }
+        // Plan 2088: what is drawn, every frame of the steer and for 3 s after it (see LaunchSteer).
+        if (_scenario == LaunchScenario && LaunchSteer.Length == 3 && PivotReader is not null
+            && _simSeconds >= LaunchSteer[0] - 0.5 && _simSeconds <= LaunchSteer[0] + LaunchSteer[1] + 3.0 && PivotReader() is { } pivot)
+        {
+            var spin = _session.AngularVelocity;
+            pivot["t"] = Round(_simSeconds, 3);
+            pivot["w"] = new[] { Round(spin.X, 4), Round(spin.Y, 4), Round(spin.Z, 4) };
+            _pivotTrace.Add(pivot);
         }
         // One line per simulated second of the contacts scenario: where the craft is, and what its wheels stand on.
         if (_scenario == ContactsScenario && System.Math.Abs(_simSeconds * _traceRate - System.Math.Round(_simSeconds * _traceRate)) < FixedStepSeconds * 0.5 * _traceRate
@@ -631,6 +662,8 @@ public sealed class Harness
             contacts,
             partState,
             launchTrace = _scenario == LaunchScenario ? _launchTrace : null,
+            launchSteer = _scenario == LaunchScenario && LaunchSteer.Length == 3 ? LaunchSteer : null,
+            pivotTrace = _scenario == LaunchScenario && LaunchSteer.Length == 3 ? _pivotTrace : null,
             // Plan 1618: the structural stress of the run (the worst joint's load over its limit, what broke).
             stress = new
             {
