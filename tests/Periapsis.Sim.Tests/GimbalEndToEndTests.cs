@@ -153,7 +153,9 @@ public class GimbalEndToEndTests
         // gimbal. With tau = 0.25 s (from plan 026), the craft converges 8× faster than before
         // (tau was 2.0 s). Re-derived: 0.4 s / 8 ≈ 0.05 s = 1 step, but use 2 steps (0.1 s)
         // for measurable rotation. The error is still large enough at 0.1 s for a meaningful test.
-        Fly(session, throttle: 1.0, pitchRate: 0.1, steps: 2);
+        // Plan 2083: the key ramps up over 0.2 s and the actuators lag 0.15 s, so the torque is only built by about 0.3 s; the window is 6 steps for that
+        // (the physics is the same, the horizon is longer).
+        Fly(session, throttle: 1.0, pitchRate: 0.1, steps: 6);
         Assert.True(
             session.AttitudeDynamicsActive,
             "attitude dynamics never engaged, so this fixture cannot say anything about torque");

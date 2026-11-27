@@ -481,6 +481,9 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     private readonly Aero.ControlSurfaceState _controlSurfaces = new();
 
+    /// <summary>Plan 2083: the press ramp and the release handover of the steering inputs; owned here so it outlives each flight step (see <see cref="ControlHandover"/>).</summary>
+    private readonly ControlHandover _controlHandover = new();
+
     /// <summary>
     /// Control-surface deflections, radians, keyed by part instance id (plan 112 M2), in the lifting-surface sampler's
     /// angle-of-attack sense. Empty when the vessel has no control surface or no attitude dynamics have run.
@@ -6156,7 +6159,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 isGroundedAndWheeled: _isRover,
                 thrusterGroups: thrusterGroups,
                 controlFrame: ControlFrame,
-                controlSurfaces: _controlSurfaces);
+                controlSurfaces: _controlSurfaces,
+                controlHandover: _controlHandover);
             }
             finally
             {
@@ -7349,7 +7353,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             foreach (var gimbal in gimbalSpecs)
             {
                 var coneRadians = gimbal.GimbalRangeDegrees * System.Math.PI / 180.0;
-                mounts.Add(new FlightControls.GimbalMount(leverArm, coneRadians, sharePerBlock));
+                // Plan 2083: the config's gimbalResponseSpeed (degrees per second), when the part says to use it.
+                var responseRad = gimbal.UseGimbalResponseSpeed && gimbal.GimbalResponseSpeed is { } speed && speed > 0 ? speed * System.Math.PI / 180.0 : 0.0;
+                mounts.Add(new FlightControls.GimbalMount(leverArm, coneRadians, sharePerBlock, responseRad));
             }
         }
 

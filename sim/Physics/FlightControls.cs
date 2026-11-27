@@ -177,7 +177,10 @@ public readonly record struct FlightControls(
     public readonly record struct GimbalMount(
         Vec3 ComRelativePosition,
         double ConeHalfAngleRadians,
-        double ThrustShare);
+        double ThrustShare,
+        /// <summary>Plan 2083: how fast the nozzle swings toward its commanded angle, rad/s (the config's <c>gimbalResponseSpeed</c>, read as degrees per second).
+        /// Zero when the part has none, and the nozzle then answers at once.</summary>
+        double ResponseSpeedRadPerSec = 0.0);
 
     /// <summary>
     /// What <see cref="ControlTorque(FlightControls, AttitudeState, double, ReactionWheelData.TorquePerAxis, IReadOnlyList{RcsThruster}?, bool, double, IReadOnlyList{GimbalMount}?, double)"/>
@@ -422,7 +425,9 @@ public readonly record struct FlightControls(
         Quat? holdAttitude = null,
         bool isGroundedAndWheeled = false,
         Vec3 surfaceAuthority = default,
-        Vec3 assistTrim = default)
+        Vec3 assistTrim = default,
+        ControlHandover? handover = null,
+        double deltaTime = 0)
     {
         if (momentOfInertia <= 0)
             throw new ArgumentOutOfRangeException(nameof(momentOfInertia), "Moment of inertia must be > 0.");
@@ -430,6 +435,14 @@ public readonly record struct FlightControls(
             throw new ArgumentOutOfRangeException(nameof(responseTimeSeconds), "Response time must be > 0.");
         if (throttle < 0 || throttle > 1)
             throw new ArgumentOutOfRangeException(nameof(throttle), "Throttle must be in [0, 1].");
+
+        // Plan 2083: with a handover, the commanded rates ramp up from a key press (and down to zero on release) rather than stepping.
+        if (handover is not null)
+        {
+            // The craft's measured rates in the controls' sign convention (the yaw command is the negated body yaw rate, as in the hold below).
+            var spin = current.AngularVelocity;
+            controls = handover.Ramp(controls, new Vec3(spin.X, -spin.Y, spin.Z), deltaTime);
+        }
 
         // When grounded and wheeled, PitchRate/YawRate drive throttle/steering (plan 039c Block 4),
         // not attitude rate. RollRate still works for attitude. Exclude the driving inputs from
@@ -656,6 +669,10 @@ public readonly record struct FlightControls(
                 controls.RollRate == 0 ? 0 : demand.Z);
         }
 
+        // Plan 2083: the actuators deliver the demand through a short lag (a stop of a spinning craft would otherwise saturate every actuator in one tick).
+        if (handover is not null)
+            demand = handover.Lag(demand, deltaTime);
+
         // TRIM INTEGRATOR (plan 355). Under assist the demand is proportional in the rate error, so a steady disturbance
         // (an aerodynamic moment about the centre of mass) leaves a steady attitude error. On the axes whose actuator is
         // an aerodynamic surface the demand is offset by the accumulated trim torque, which the caller integrates from
@@ -707,6 +724,18 @@ public readonly record struct FlightControls(
             SharedWithWheels(demand.X, gimbalCapacity.X, wheelCapacityPitchYaw.X),
             SharedWithWheels(demand.Y, gimbalCapacity.Y, wheelCapacityPitchYaw.Y),
             0);  // Roll is always zero
+
+        // Plan 2083: a nozzle with a response speed swings toward the angle it is commanded to at that speed, not at once (the original's
+        // ModuleGimbal with useGimbalResponseSpeed). Only the session path carries the state; a bare call answers at once, as before.
+        var gimbalRate = GimbalSlewRate(gimbalMounts);
+        if (handover is not null && gimbalRate > 0 && maxGimbalCone > 0)
+        {
+            var fractionX = gimbalCapacity.X > 0 ? gimbal.X / gimbalCapacity.X : 0.0;
+            var fractionY = gimbalCapacity.Y > 0 ? gimbal.Y / gimbalCapacity.Y : 0.0;
+            var step = gimbalRate * deltaTime / maxGimbalCone;
+            var slewed = handover.SlewGimbal(fractionX, fractionY, step);
+            gimbal = new Vec3(gimbalCapacity.X * slewed.X, gimbalCapacity.Y * slewed.Y, 0);
+        }
 
         // Derive the deflection angles from the gimbal torques used: each axis gets its own angle,
         // the capacity utilisation scaled by the widest cone available.
@@ -867,6 +896,22 @@ public readonly record struct FlightControls(
         else if (remaining < 0)
             credit = System.Math.Clamp(supplied, remaining, 0.0);
         return (command, credit);
+    }
+
+    /// <summary>
+    /// Plan 2083: the nozzles' response speed (rad/s) for the slew: the slowest of the mounts that have one, or zero when none has (they answer at once).
+    /// </summary>
+    public static double GimbalSlewRate(IReadOnlyList<GimbalMount>? mounts)
+    {
+        var rate = 0.0;
+        if (mounts is null)
+            return rate;
+        foreach (var mount in mounts)
+        {
+            if (mount.ResponseSpeedRadPerSec > 0)
+                rate = rate == 0.0 ? mount.ResponseSpeedRadPerSec : System.Math.Min(rate, mount.ResponseSpeedRadPerSec);
+        }
+        return rate;
     }
 
     /// <summary>

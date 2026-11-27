@@ -628,7 +628,8 @@ public sealed class FlightSession
         IReadOnlyList<Craft.ActiveEngines.ThrusterGroup>? thrusterGroups = null,
         Periapsis.Sim.Aero.VesselDragOcclusion? dragOcclusion = null,
         Quat? controlFrame = null,
-        Periapsis.Sim.Aero.ControlSurfaceState? controlSurfaces = null)
+        Periapsis.Sim.Aero.ControlSurfaceState? controlSurfaces = null,
+        ControlHandover? controlHandover = null)
     {
         Guard.ThrowIfNull(inventory);
         Guard.ThrowIfNull(bodies);
@@ -836,7 +837,9 @@ public sealed class FlightSession
                             holdAttitude,
                             isGroundedAndWheeled,
                             steerAuthority,
-                            controlSurfaces?.AssistTrim ?? default);
+                            controlSurfaces?.AssistTrim ?? default,
+                            controlHandover,
+                            dt);
 
                         // Plan 355: the trim follows the proportional demand while assist flies the aerodynamic surfaces.
                         if (controlSurfaces is not null)

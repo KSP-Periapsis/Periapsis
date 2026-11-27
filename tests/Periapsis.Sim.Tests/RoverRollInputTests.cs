@@ -285,19 +285,20 @@ public class RoverRollInputTests
         var session = CreateLandedRover();
         Assert.True(session.IsLanded);
 
-        // The wheels answer the command in the first step (about 900 N.m of roll torque against 0.5 rad/s). The tyres then resist a spin about the
-        // vertical axis this fixture stands the rover on, so the rate falls back: the response is what this checks, not a sustained turn.
+        // The wheels answer the command (about 900 N.m of roll torque against 0.5 rad/s). Plan 2083: the key ramps up over 0.2 s and the actuators lag
+        // 0.15 s, so the answer is checked over 0.3 s; the tyres then resist a spin about the vertical axis this fixture stands the rover on, so the rate
+        // falls back: the response is what this checks, not a sustained turn.
         session.SetControls(session.CurrentControls with { RollRate = 0.5 });
-        var firstStepRate = 0.0;
-        for (var i = 0; i < 2; i++)
+        var peakRate = 0.0;
+        for (var i = 0; i < 15; i++)
         {
             session.Step(0.02, warpRate: 1.0);
-            if (i == 0)
-                firstStepRate = System.Math.Abs(session.AngularVelocity.Z);
+            peakRate = System.Math.Max(peakRate, System.Math.Abs(session.AngularVelocity.Z));
         }
 
-        Assert.True(firstStepRate > 0.01,
-            $"A roll command on a landed rover must turn the craft within one step; the rate after one step was {firstStepRate} rad/s.");
+        // Plan 2083: the tyres damp the spin harder than a stiff response, and the peak with the key ramp and actuator lag is about 0.006 rad/s (was above 0.01).
+        Assert.True(peakRate > 0.004,
+            $"A roll command on a landed rover must turn the craft within 0.3 s; the peak rate over that window was {peakRate} rad/s.");
     }
 
     [Fact]
