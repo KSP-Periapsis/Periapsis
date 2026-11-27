@@ -11,7 +11,7 @@ using Periapsis.Sim.Presentation;
 namespace Periapsis.GodotHead.Ui;
 
 /// <summary>
-/// The flight readouts around the navball (plan 266): altitude (radar and sea level) with the situation line, the stability-assist hold
+/// The flight readouts around the navball (plan 266): the stability-assist hold
 /// buttons (the modes of the Unity <c>BuildStabilityHoldPanel</c>, drawn by the shared <see cref="HudText.HoldButton"/> rule and set on
 /// the session the same way), and a small status panel (stage, UT, warp). Text rules are <see cref="HudText"/>.
 /// </summary>
@@ -33,15 +33,11 @@ public sealed partial class FlightReadouts : Control
     };
 
     private readonly Dictionary<StabilityHoldMode, Button> _buttons = new();
-    private readonly Label _radarValue;
-    private readonly Label _seaValue;
-    private readonly Label _situation;
     private readonly Label _stage;
     private readonly Label _ut;
     private readonly Label _warp;
     private Button? _rcsButton;
     private Button? _brakeButton, _gearButton, _lightsButton;
-    private readonly PanelContainer _altitudePanel;
     private readonly PanelContainer _holdPanel;
     private readonly PanelContainer _statusPanel;
 
@@ -52,22 +48,8 @@ public sealed partial class FlightReadouts : Control
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsPreset(LayoutPreset.FullRect);
 
-        // Altitude (top, left of the centre) with the situation line.
-        var altitude = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        var (radarRow, radar) = UiKit.Row(Txt.Get("#PERI_hud_radar_altitude"),"0 m");
-        var (seaRow, sea) = UiKit.Row(Txt.Get("#PERI_hud_sea_level"),"0 m");
-        _radarValue = radar;
-        _seaValue = sea;
-        _situation = UiKit.Text("", UiTheme.FontCaption, UiTheme.Accent);
-        _situation.HorizontalAlignment = HorizontalAlignment.Center;
-        altitude.AddChild(radarRow);
-        altitude.AddChild(seaRow);
-        altitude.AddChild(_situation);
-        altitude.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.AltitudePanelWidth), 0);
-        _altitudePanel = UiKit.Panel(altitude);
-        AddChild(_altitudePanel);
-
-        // Plan 2029: the orbit and thrust box (apoapsis, periapsis, thrust-to-weight, total delta-v, position) is the bundled readouts mod's panel now (mods/Readouts).
+        // Plan 2029: the orbit and thrust box is the bundled readouts mod's panel now (mods/Readouts).
+        // Plan 2082: the altitude box (radar, sea level, situation line) is the same mod's panel now, a left-column flight panel.
 
         // Hold buttons (left column).
         var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
@@ -147,30 +129,18 @@ public sealed partial class FlightReadouts : Control
 
     public override void _Ready() => CallDeferred(nameof(PlacePanels));
 
-    /// <summary>Puts the panels where they go for the viewport's size (the first frame, and again when it changes).</summary>
+    /// <summary>Puts the panels where they go for the viewport's size (the first frame, and again when it changes). The mods' flight panels are placed by the flight after this.</summary>
     public void PlacePanels()
     {
         var size = GetViewportRect().Size;
         var margin = UiTheme.Px(UiTheme.Margin);
         var gap = UiTheme.Px(UiTheme.Gap);
-        // Plan 321: the screen centre stays clear. The altitude box ends just left of the clear region (the orbit box, now the readouts mod's, sits just right of it).
-        var centre = UiTheme.CentreClearRegion(size);
         _statusPanel.ResetSize();
         _statusPanel.Position = new Vector2(margin, margin);
-        _altitudePanel.ResetSize();
-        double altitudeTop = margin;
-        var altitudeLeft = centre.Position.X - gap - _altitudePanel.Size.X;
-        // A narrow screen: the box would land on the status panel, so it goes under it (still left of the clear region).
-        if (altitudeLeft < _statusPanel.Position.X + _statusPanel.Size.X + gap)
-            altitudeTop = _statusPanel.Position.Y + _statusPanel.Size.Y + gap;
-        _altitudePanel.Position = new Vector2(altitudeLeft, altitudeTop);
         _holdPanel.ResetSize();
         // Plan 960: the bottom-left strip belongs to the version label; the window ends a gap above it, not on it.
         _holdPanel.Position = new Vector2(margin, size.Y - margin - gap - _holdPanel.Size.Y);
     }
-
-    /// <summary>The altitude and situation box (the harness reads its place and size).</summary>
-    public Control AltitudePanel => _altitudePanel;
 
     /// <summary>The status panel (stage, UT, warp).</summary>
     public Control StatusPanel => _statusPanel;
@@ -268,9 +238,6 @@ public sealed partial class FlightReadouts : Control
 
     public void Refresh(in FlightHudSnapshot snapshot, int stage, double universalTime, double warp)
     {
-        Put(_radarValue, HudText.FormatDistance(snapshot.RadarAltitudeMetres));
-        Put(_seaValue, HudText.FormatDistance(snapshot.SeaLevelAltitudeMetres));
-        Put(_situation, HudText.SituationLine(snapshot));
         Put(_stage, stage.ToString(CultureInfo.InvariantCulture));
         Put(_ut, Periapsis.Sim.Presentation.TrackingStationModel.FormatUniversalTime(universalTime));
         Put(_warp, warp.ToString("0", CultureInfo.InvariantCulture) + "x");

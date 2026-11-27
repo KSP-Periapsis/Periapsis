@@ -78,7 +78,7 @@ public sealed class OrbitReadoutPanel : IModFlightPanel
         _panel = UiKit.Panel(data);
         _panel.Name = "DataPanel";
         // Step 4: on its first frame the box places itself, as the flight's readouts did (a deferred call, after the layout has sized it).
-        _panel.Ready += () => Callable.From(Place).CallDeferred();
+        _panel.Ready += () => Callable.From(() => Place(new FlightPanelLayout())).CallDeferred();
     }
 
     /// <inheritdoc />
@@ -114,7 +114,8 @@ public sealed class OrbitReadoutPanel : IModFlightPanel
     public DataTexts Data => new(_apoapsis.Text, _periapsis.Text, _twr.Text, _totalDeltaV.Text);
 
     /// <inheritdoc />
-    public void Place()
+    /// <remarks>The box needs nothing of the core's layout beyond the centre clear region, so the layout it is given is not read.</remarks>
+    public void Place(in FlightPanelLayout layout)
     {
         // Step 1: the viewport and the same margin and gap the flight's layout uses (UiTheme, scaled by the UI scale).
         var size = _panel.GetViewportRect().Size;

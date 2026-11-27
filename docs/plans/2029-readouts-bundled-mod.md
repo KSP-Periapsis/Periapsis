@@ -2,6 +2,10 @@
 
 Status: done (branch `2029-readouts-bundled-mod`, cut from `origin/main` at `ca14b032`; numbers in the Outcome at the end). Not pushed.
 
+**Update (plan 2082):** the altitude box (radar, sea level, situation line) was kept in core by this plan and has since moved into this mod, the
+same way (`IModFlightPanel.LeftOfCentre`, `Place(layout)`, `ModFlightPanels.LeftOfCentreRect()`). Where this document says the altitude box
+stays in core, read it as "stayed in core at plan 2029"; see `docs/plans/2082-altitude-box-to-readouts-mod.md`.
+
 ## Goal
 
 The flight's orbit and thrust readouts (the box under the altitude box at the top right of the centre: apoapsis, periapsis,
@@ -16,7 +20,7 @@ mod heads, a right-of-centre layout rule) and the readouts' words and numbers st
 ## Findings (what is on `origin/main` today)
 
 1. **The panels that match KER's two windows.** `godot/Scripts/Ui/FlightReadouts.cs` builds, for the flight:
-   - the altitude box (radar, sea level, situation line) top left of the centre: stays core;
+   - the altitude box (radar, sea level, situation line) top left of the centre: stayed core at this plan (moved into the mod by plan 2082);
    - the **orbit and thrust box** (`_dataPanel`, rows `ApoapsisRow`, `PeriapsisRow`, `TwrRow`, `DeltaVRow`, `CoordinatesRow`):
      apoapsis and periapsis (the orbital readouts) and thrust-to-weight and total delta-v (the vessel readouts). **This box moves.**
    - the hold-button column (SAS and the attitude holds, RCS, brake, gear, lights): stays core (controls, not readouts);
@@ -145,7 +149,7 @@ says the change takes effect on the next start. Select all and select none work 
 **What moved.** The orbit and thrust box (`FlightReadouts`' `_dataPanel`: apoapsis, periapsis, thrust-to-weight, total delta-v, latitude and
 longitude rows, `DataTexts`, `CoordinateTexts`, `SetCoordinatesVisible`, its placement and refresh) is now `mods/Readouts/Head/OrbitReadoutPanel.cs`.
 `mods/Readouts/Sim/ReadoutsMod.cs` is the entry (id `Readouts`, display name `Flight readouts`, bundled). `ReadoutsHead.cs` lists the panel and the
-`readouts` scenario. `mods/Readouts/README.md` documents it. Stays in core: altitude box, hold column, status box, burn box, stage stack, rail.
+`readouts` scenario. `mods/Readouts/README.md` documents it. Stays in core (the altitude box moved to the mod in plan 2082): hold column, status box, burn box, stage stack, rail.
 
 **Seams added (generic):**
 - `IPeriapsisMod.Bundled` (default false); `ModPlugins.Discovered` (every mod), `Installed` (the enabled set), `Bundled`, `DisabledBundled`,

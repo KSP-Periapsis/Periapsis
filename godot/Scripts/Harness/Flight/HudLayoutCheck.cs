@@ -69,9 +69,12 @@ public sealed class HudLayoutCheck
         var readouts = _hud.Readouts!;
         var always = new List<(string Name, Control Panel)>
         {
-            ("status", readouts.StatusPanel), ("altitude", readouts.AltitudePanel), ("holdButtons", readouts.HoldPanel),
+            ("status", readouts.StatusPanel), ("holdButtons", readouts.HoldPanel),
             ("stageStack", _hud.Stack!), ("warpBar", _hud.WarpBar!), ("toolRail", _hud.Rail!), ("heat", _hud.Heat!),
         };
+        // Plan 2082: the altitude box is the readouts mod's left-column panel; it is checked only when the mod shows it.
+        if (Periapsis.GodotHead.Mods.ModFlightPanels.LeftOfCentreControl() is { } altitudeBox)
+            always.Insert(1, ("altitude", altitudeBox));
         // Plan 2029: the data box is the readouts mod's flight panel; it is checked only when the mod shows it.
         if (Periapsis.GodotHead.Mods.ModFlightPanels.RightOfCentreControl() is { } dataBox)
             always.Insert(2, ("data", dataBox));
@@ -108,7 +111,9 @@ public sealed class HudLayoutCheck
         _report["panelOverlaps"] = overlaps;
 
         // The two split boxes: the whole central column stays clear of them, at any height.
-        var altitude = RectOf(readouts.AltitudePanel);
+        // Plan 2082: with the mod switched off there is no altitude box, so there is nothing to keep left of the column.
+        var altitudeControl = Periapsis.GodotHead.Mods.ModFlightPanels.LeftOfCentreControl();
+        var altitude = altitudeControl is null ? new Rect2(centre.Position.X, 0, 0, 0) : RectOf(altitudeControl);
         // Plan 2029: the data box is the readouts mod's; with the mod switched off there is no box, so there is nothing to keep right of the column.
         var dataControl = Periapsis.GodotHead.Mods.ModFlightPanels.RightOfCentreControl();
         var data = dataControl is null ? new Rect2(centre.End.X, 0, 0, 0) : RectOf(dataControl);
@@ -120,6 +125,16 @@ public sealed class HudLayoutCheck
             Fail($"the altitude box {Describe(altitude)} is not left of the centre column");
         if (!dataRightOk)
             Fail($"the data box {Describe(data)} is not right of the centre column");
+        // Plan 2082: with the bundled readouts mod switched off (-bundled-disable Readouts) no flight panel is drawn at all: the altitude box and the orbit box are both gone.
+        if (Periapsis.Data.Mods.ModPlugins.DisabledBundled.Contains("Readouts"))
+        {
+            var noPanels = Periapsis.GodotHead.Mods.ModFlightPanels.All.Count == 0
+                && Periapsis.GodotHead.Mods.ModFlightPanels.LeftOfCentreControl() is null
+                && Periapsis.GodotHead.Mods.ModFlightPanels.RightOfCentreControl() is null;
+            _report["readoutsOff"] = noPanels;
+            if (!noPanels)
+                Fail("the readouts mod is switched off, but a flight panel is still drawn (the altitude or orbit box)");
+        }
 
         // The navball: left of the screen centre by the theme's shift, the centre point clear, bottom-anchored on the screen.
         var navball = _hud.Navball!;

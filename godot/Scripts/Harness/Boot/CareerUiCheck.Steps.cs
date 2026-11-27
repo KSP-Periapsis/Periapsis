@@ -269,7 +269,8 @@ public sealed partial class CareerUiCheck
             var screen = hud.GetViewport().GetVisibleRect();
             Check(screen.Encloses(pill), $"the toast must lie on the screen ({pill})");
             var dataPanel = Periapsis.GodotHead.Mods.ModFlightPanels.RightOfCentreControl();
-            Check(!pill.Intersects(hud.Readouts!.AltitudePanel.GetGlobalRect()) && (dataPanel is null || !pill.Intersects(dataPanel.GetGlobalRect())) && !pill.Intersects(hud.Career!.GetGlobalRect()), "the toast must not cover the altitude box, the data panel or the career bar");
+            var altitudeBox = Periapsis.GodotHead.Mods.ModFlightPanels.LeftOfCentreControl();
+            Check((altitudeBox is null || !pill.Intersects(altitudeBox.GetGlobalRect())) && (dataPanel is null || !pill.Intersects(dataPanel.GetGlobalRect())) && !pill.Intersects(hud.Career!.GetGlobalRect()), "the toast must not cover the altitude box, the data panel or the career bar");
             Shot("career-ui-flight-toast.png");
         });
         WaitSeconds(2.0);

@@ -660,7 +660,8 @@ public partial class Hud : CanvasLayer
         // Plan 321: the readouts first (the data panel right of the clear centre); a stack that would reach up into the data panel starts under it, its cards closing up to make the room.
         // Plan 2029: the data panel is the readouts mod's now; the mods place their flight panels here, in the same order.
         Readouts?.PlacePanels();
-        ModFlightPanels.PlaceAll();
+        // Plan 2082: the mods' flight panels (the altitude box on the left, the orbit box on the right) are placed after the core's status panel, which they start under.
+        ModFlightPanels.PlaceAll(new FlightPanelLayout(Readouts is null ? default : new Rect2(Readouts.StatusPanel.Position, Readouts.StatusPanel.Size)));
         // Plan 429: the signal indicator under the status readout at the top left (the top right is too narrow at 1280 x 720 beside the data panel, whatever its text); the manoeuvre panel
         // moves down under it. Hidden, it takes no room.
         // Plan 691: on a narrow screen the altitude box also sits under the status panel, and the pill ("Partial Control" is the widest line) ran into it, so the box goes under the pill.
@@ -674,12 +675,12 @@ public partial class Hud : CanvasLayer
             if (Signal.Shown)
             {
                 signalBottom = signalTop + Signal.PillSize.Y + gap;
-                if (Readouts is not null)
+                // Plan 2082: a left-column panel the pill would cover (the altitude box, plan 691) goes under the pill; the same rule as before the move.
+                var pillRect = new Rect2(margin, (float)signalTop, Signal.PillSize.X, Signal.PillSize.Y);
+                foreach (var leftBox in ModFlightPanels.LeftOfCentreControls())
                 {
-                    var altitudeBox = Readouts.AltitudePanel;
-                    var pillRect = new Rect2(margin, (float)signalTop, Signal.PillSize.X, Signal.PillSize.Y);
-                    if (pillRect.Grow(gap).Intersects(new Rect2(altitudeBox.Position, altitudeBox.Size)))
-                        altitudeBox.Position = new Vector2(altitudeBox.Position.X, (float)signalBottom);
+                    if (pillRect.Grow(gap).Intersects(new Rect2(leftBox.Position, leftBox.Size)))
+                        leftBox.Position = new Vector2(leftBox.Position.X, (float)signalBottom);
                 }
             }
         }
@@ -689,19 +690,19 @@ public partial class Hud : CanvasLayer
             career.ResetSize();
             var left = (size.X - career.Size.X) * 0.5f;
             double barTop = margin;
-            if (Readouts is not null)
+            // Plan 2082: the left-column panels (the altitude box) are the ones the bar must clear on the left; with none shown there is nothing to clear.
+            if (ModFlightPanels.LeftOfCentreRect() is { } altitude0)
             {
-                var altitude0 = Readouts.AltitudePanel;
-                var altitudeEnd = altitude0.Position.X + altitude0.Size.X + gap;
+                var altitudeEnd = altitude0.End.X + gap;
                 if (left < altitudeEnd)
-                    barTop = Mathf.Max(barTop, altitude0.Position.Y + altitude0.Size.Y + gap);
-                // Plan 2029: the right-hand column's panels (the readouts mod's orbit box) are the ones the bar must clear; with none shown there is nothing to clear.
-                if (ModFlightPanels.RightOfCentreRect() is { } data0)
-                {
-                    var dataStart = data0.Position.X - gap;
-                    if (left + career.Size.X > dataStart)
-                        barTop = Mathf.Max(barTop, data0.Position.Y + data0.Size.Y + gap);
-                }
+                    barTop = Mathf.Max(barTop, altitude0.End.Y + gap);
+            }
+            // Plan 2029: the right-hand column's panels (the readouts mod's orbit box) are the ones the bar must clear; with none shown there is nothing to clear.
+            if (ModFlightPanels.RightOfCentreRect() is { } data0)
+            {
+                var dataStart = data0.Position.X - gap;
+                if (left + career.Size.X > dataStart)
+                    barTop = Mathf.Max(barTop, data0.Position.Y + data0.Size.Y + gap);
             }
             career.Position = new Vector2(left, (float)barTop);
         }
@@ -743,10 +744,11 @@ public partial class Hud : CanvasLayer
         foreach (var panel in ToolPanels())
             SetPlace(panel, new Vector2(panel.Position.X, panelTop));
         // Plan 327: the flight menu (Space Centre, Settings) is gone from the HUD; both are in the Escape pause menu. The heat line sits under the altitude box (clear of the status panel).
-        var altitude = Readouts?.AltitudePanel;
-        double menuTop = altitude is null ? margin : altitude.Position.Y + altitude.Size.Y + gap;
+        // Plan 2082: the altitude box is a mod's left-column panel; with the mod off the heat line sits at the top centre, as with no altitude box.
+        var altitude = ModFlightPanels.LeftOfCentreRect();
+        double menuTop = altitude is { } altitudeRect ? altitudeRect.End.Y + gap : margin;
         var heatWidth = UiTheme.Px(UiTheme.HeatWidth);
-        double heatLeft = altitude is null ? (size.X - heatWidth) * 0.5f : altitude.Position.X + altitude.Size.X - heatWidth;
+        double heatLeft = altitude is { } heatRect ? heatRect.End.X - heatWidth : (size.X - heatWidth) * 0.5f;
         double heatTop = menuTop;
         if (Readouts is not null && heatLeft < Readouts.StatusPanel.Position.X + Readouts.StatusPanel.Size.X + gap)
             heatTop = Mathf.Max(heatTop, Readouts.StatusPanel.Position.Y + Readouts.StatusPanel.Size.Y + gap);

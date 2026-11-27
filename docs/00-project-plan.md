@@ -806,6 +806,10 @@ Designed in, not retrofitted. Note §1.1 — the licence choice gates this.
   next start). The bundled switch (`IPeriapsisMod.Bundled`, `ModPlugins.Installed` as the enabled set, heads of a switched-off mod not listed) and the flight
   panel seam (`IModFlightPanel`, `ModFlightPanels`) are generic core seams. Harness `readouts` (mod scenario): 181 of 181 reads equal the HUD texts. Branch
   `2029-readouts-bundled-mod`, not pushed. Plan 1808's enable gate is now built (the clock is bundled too). Numbers and pictures in the plan Outcome.
+- [x] **Altitude box as part of the bundled readouts mod (plan 2082)** — the altitude box (radar, sea level, situation line) moved from core into `mods/Readouts`
+  (`AltitudeReadoutPanel`), on the same seams plus `IModFlightPanel.LeftOfCentre` and the status panel's rectangle passed to `Place`. Mod off: no altitude box, and the
+  heat line, career bar and menu lay out as with no altitude box. `hud-layout` rectangles identical to `origin/main` at 1600x900 and 1280x720; harness `readouts`
+  181 of 181 reads equal for both boxes. Branch `2082-altitude-box-to-readouts-mod`, not pushed.
 - [x] **Scan map as a bundled mod; the scan instruments folded into it (plan 2030)** — `mods/ScanMap` (Sim and Head, id `ScanMap`): the big and the small scan
   map, the scanned ground on the bodies (a new generic map-layer seam, `IModMapLayer`/`IModMapHost`) and the instruments as a section of the big map. The
   "Scan data" rail button is gone. On by default, switched off on the Mods page. The scan coverage, parts and contracts stay in core. Branch

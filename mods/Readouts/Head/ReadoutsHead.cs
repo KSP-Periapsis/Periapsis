@@ -9,7 +9,8 @@ namespace Periapsis.Mod.Readouts.Head;
 
 /// <summary>
 /// Plan 2029: the flight readouts' head, the entry point the core finds through <see cref="IPeriapsisModHead"/> (the <c>ModHeads</c> registry lists every mod head
-/// assembly beside the program, unless its mod is switched off). It contributes one flight panel, the orbit and thrust box (<see cref="OrbitReadoutPanel"/>), the
+/// assembly beside the program, unless its mod is switched off). It contributes two flight panels, the altitude box (<see cref="AltitudeReadoutPanel"/>, plan 2082) and
+/// the orbit and thrust box (<see cref="OrbitReadoutPanel"/>), the
 /// <c>readouts</c> harness scenario (<see cref="ReadoutsCheck"/>), and no tool and no request: the readouts only show what the session already reports.
 /// </summary>
 /// <remarks>
@@ -18,7 +19,10 @@ namespace Periapsis.Mod.Readouts.Head;
 /// </remarks>
 public sealed class ReadoutsHead : IModUiHead
 {
-    /// <summary>The panel the head draws: built once, so the layout and the refresh see the same box.</summary>
+    /// <summary>The panels the head draws: built once, so the layout and the refresh see the same boxes.</summary>
+    private readonly AltitudeReadoutPanel _altitude = new();
+
+    /// <summary>The orbit and thrust box, built once with the altitude box.</summary>
     private readonly OrbitReadoutPanel _orbit = new();
 
     /// <summary>The head's name for the mods report.</summary>
@@ -30,10 +34,10 @@ public sealed class ReadoutsHead : IModUiHead
     /// <summary>No tool: the readouts have no rail button, so the mod adds none to the rails.</summary>
     public IReadOnlyList<ModToolContribution> Tools { get; } = Array.Empty<ModToolContribution>();
 
-    /// <summary>The flight panels the head draws: the orbit and thrust box.</summary>
-    public IReadOnlyList<IModFlightPanel> FlightPanels => new IModFlightPanel[] { _orbit };
+    /// <summary>The flight panels the head draws: the altitude box (left of the centre) and the orbit and thrust box (right of it).</summary>
+    public IReadOnlyList<IModFlightPanel> FlightPanels => new IModFlightPanel[] { _altitude, _orbit };
 
-    /// <summary>The harness scenario the head adds: <c>readouts</c>, a flight check of the box's numbers and its picture.</summary>
+    /// <summary>The harness scenario the head adds: <c>readouts</c>, a flight check of the boxes' texts and their picture.</summary>
     public IReadOnlyList<ModHarnessScenario> Scenarios { get; } = new[]
     {
         new ModHarnessScenario(ReadoutsCheck.Scenario, ReadoutsCheck.ScenarioSeconds, host => new ReadoutsCheck(host)),
