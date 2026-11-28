@@ -3137,18 +3137,34 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
             dragCubesByPartName = dragCubeByPartName;
             partExtentsByPartName = extentByPartName;
+            CreateLap("drag cube and extent joins");
 
             // Electrical joins: solar panels, batteries, and EC consumers, keyed by part name.
-            solarPanelsByPartName = Data.Parts.SolarPanelData.BuildByPartName(catalogue.Parts);
-            if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } solarInstallRoot)
-                solarPanelsByPartName = Data.Parts.PanelTransformFan.WithFans(solarPanelsByPartName, catalogue.Parts, solarInstallRoot);
-            if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } surfaceInstallRoot)
-                solarPanelsByPartName = Data.Parts.SunCatcherSurface.WithSurfaces(solarPanelsByPartName, catalogue.Parts, surfaceInstallRoot, DeployedSurfacePose.Of);
-            // Plan 1707, generalised by plan 1710: the hull of every deployable part (a deploy clip: panels, antennas, radiators, legs, bay doors) at its deployed end. The shade
-            // takes it as a blocker while the part is past the halfway point of its transition toward extended, built once here.
-            if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } hullInstallRoot)
-                deployedHullsByPartName = Data.Parts.PartHullPoints.BuildDeployed(
-                    catalogue.Parts.Where(part => Data.Parts.DeployAnimationData.TryParse(part, out _)).ToList(), hullInstallRoot, DeployedSurfacePose.Of);
+            // Plan 2095: a head's preload (PartModelData) already read the panels' fans and surfaces and the deployed hulls beside the other model reads; without one they are built here, as before.
+            if (models.SolarPanels is { } preSolar && models.DeployedHulls is { } preHulls
+                && System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 })
+            {
+                solarPanelsByPartName = preSolar;
+                deployedHullsByPartName = preHulls;
+                CreateLap("solar panels and deployed hulls (preloaded)");
+            }
+            else
+            {
+                solarPanelsByPartName = Data.Parts.SolarPanelData.BuildByPartName(catalogue.Parts);
+                CreateLap("solar panel data");
+                if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } solarInstallRoot)
+                    solarPanelsByPartName = Data.Parts.PanelTransformFan.WithFans(solarPanelsByPartName, catalogue.Parts, solarInstallRoot);
+                CreateLap("panel fans");
+                if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } surfaceInstallRoot)
+                    solarPanelsByPartName = Data.Parts.SunCatcherSurface.WithSurfaces(solarPanelsByPartName, catalogue.Parts, surfaceInstallRoot, DeployedSurfacePose.Of);
+                CreateLap("sun catcher surfaces");
+                // Plan 1707, generalised by plan 1710: the hull of every deployable part (a deploy clip: panels, antennas, radiators, legs, bay doors) at its deployed end. The shade
+                // takes it as a blocker while the part is past the halfway point of its transition toward extended, built once here.
+                if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } hullInstallRoot)
+                    deployedHullsByPartName = Data.Parts.PartHullPoints.BuildDeployed(
+                        catalogue.Parts.Where(part => Data.Parts.DeployAnimationData.TryParse(part, out _)).ToList(), hullInstallRoot, DeployedSurfacePose.Of);
+                CreateLap("deployed hulls");
+            }
             batteriesByPartName = Data.Parts.BatteryData.BuildByPartName(catalogue.Parts);
             ecConsumersByPartName = Data.Parts.EcConsumerData.BuildByPartName(catalogue.Parts);
             generatorsByPartName = Data.Parts.GeneratorData.BuildByPartName(catalogue.Parts);

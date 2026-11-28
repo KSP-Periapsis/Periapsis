@@ -79,7 +79,7 @@ public static class FlightSessionBootstrap
         System.Threading.Tasks.Task<BodyElevationCatalog?>? elevationTask = null;
         if (request.ElevationCatalog is null)
             elevationTask = ElevationPrefetch.Take(root) ?? (data.IsParallel
-                ? System.Threading.Tasks.Task.Factory.StartNew(() => BodyElevationCatalog.Load(root, log.Info, log.Warn), System.Threading.Tasks.TaskCreationOptions.LongRunning)
+                ? System.Threading.Tasks.Task.Factory.StartNew(() => ElevationPrefetch.LoadWithSampler(root, log.Info, log.Warn), System.Threading.Tasks.TaskCreationOptions.LongRunning)
                 : null);
 
         // Stock body catalogue (required).
@@ -104,8 +104,9 @@ public static class FlightSessionBootstrap
         // Elevation sampler and biome maps: the caller's catalogue if it has one (the Unity host shares its cache), else
         // a fresh parse. One sampler per catalogue, so the flatten below is seen by every later reader.
         var elevation = request.ElevationCatalog ?? (elevationTask is not null ? elevationTask.GetAwaiter().GetResult() : BodyElevationCatalog.Load(root, log.Info, log.Warn));
-        var sampler = elevation?.Sampler;
         Lap("height and biome maps");
+        var sampler = elevation?.Sampler;
+        Lap("elevation sampler");
 
         // Level the ground under the space centre. Its geometry is one rigid flat slab (docs/17 SS5.3: every facility node
         // sits at the same site-frame y), so terrain that is not equally flat pokes through the buildings near the pad and
@@ -179,7 +180,9 @@ public static class FlightSessionBootstrap
 
         // The part catalogue, the resource densities, Physics.cfg and the drag cubes (a failure is a warning, not silence: attitude dynamics or most drag data would be missing).
         var partsRead = data.Parts.OrThrow();
+        Lap("part catalogue (wait)");
         partsRead.Replay(log.Info, log.Warn);
+        Lap("part catalogue (log replay)");
         var partCatalogue = partsRead.Value;
         // RESOURCE_DEFINITION nodes (stock densities in tonnes/unit, ×1000 → kg/unit for the sim).
         var densitiesRead = data.Densities.OrThrow();

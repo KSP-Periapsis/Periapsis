@@ -195,6 +195,100 @@ public class BootstrapData420Tests
         }
     }
 
+    private static void AssertSameSolarTable(IReadOnlyDictionary<string, SolarPanelEntry> expected, IReadOnlyDictionary<string, SolarPanelEntry> actual)
+    {
+        Assert.Equal(expected.Keys.OrderBy(k => k, StringComparer.Ordinal), actual.Keys.OrderBy(k => k, StringComparer.Ordinal));
+        foreach (var (name, entry) in expected)
+        {
+            var other = actual[name];
+            Assert.Equal(entry.GenerationRate, other.GenerationRate);
+            Assert.Equal(entry.IsDeployable, other.IsDeployable);
+            Assert.Equal(entry.IsTracking, other.IsTracking);
+            Assert.Equal(entry.IsRetractable, other.IsRetractable);
+            Assert.Equal(entry.PivotPoint, other.PivotPoint);
+            Assert.Equal(entry.PanelForwards ?? Array.Empty<(double, double, double)>(), other.PanelForwards ?? Array.Empty<(double, double, double)>());
+            Assert.Equal(entry.SunSamples ?? Array.Empty<(double, double, double)>(), other.SunSamples ?? Array.Empty<(double, double, double)>());
+        }
+    }
+
+    /// <summary>Plan 2095: the solar panel table (fans and surfaces) and the deployed hulls the preload reads beside the other model reads are what the session built serially after the catalogue.</summary>
+    [InstallFact]
+    public void Deployable_geometry_read_ahead_equals_the_serial_build()
+    {
+        if (Root is not { } root)
+            return;
+        var parts = BootstrapData.Fresh(root, parallel: false).Parts.Value!.Parts;
+        var solar = SolarPanelData.BuildByPartName(parts);
+        solar = PanelTransformFan.WithFans(solar, parts, root);
+        solar = SunCatcherSurface.WithSurfaces(solar, parts, root, DeployedSurfacePose.Of);
+        var hulls = PartHullPoints.BuildDeployed(parts.Where(part => DeployAnimationData.TryParse(part, out _)).ToList(), root, DeployedSurfacePose.Of);
+        Assert.NotEmpty(hulls);
+
+        foreach (var parallel in new[] { false, true })
+        {
+            var models = PartModelData.Build(parts, root, parallel);
+            Assert.NotNull(models.SolarPanels);
+            Assert.NotNull(models.DeployedHulls);
+            AssertSameSolarTable(solar, models.SolarPanels!);
+            Assert.Equal(hulls.Keys.OrderBy(k => k, StringComparer.Ordinal), models.DeployedHulls!.Keys.OrderBy(k => k, StringComparer.Ordinal));
+            foreach (var (name, points) in hulls)
+                Assert.Equal(points, models.DeployedHulls[name]);
+        }
+    }
+
+    /// <summary>Plan 2095: the sampler built on the read-ahead thread answers as the one built on first use.</summary>
+    [InstallFact]
+    public void An_elevation_catalogue_read_with_its_sampler_answers_as_one_whose_sampler_is_built_on_use()
+    {
+        if (Root is not { } root)
+            return;
+        var lazy = Periapsis.Data.Scene.BodyElevationCatalog.Load(root);
+        var ahead = ElevationPrefetch.LoadWithSampler(root, null, null);
+        Assert.NotNull(lazy);
+        Assert.NotNull(ahead);
+        var a = lazy!.Sampler;
+        var b = ahead!.Sampler;
+        Assert.Same(b, ahead.Sampler);
+        var rng = new Random(2095);
+        var compared = 0;
+        foreach (var bodyId in new[] { 4, 5, 7, 9, 15, 16 })
+        {
+            for (var i = 0; i < 400; i++)
+            {
+                var lat = (rng.NextDouble() - 0.5) * System.Math.PI;
+                var lon = (rng.NextDouble() - 0.5) * 2 * System.Math.PI;
+                var okA = a.TryGetElevationMetres(bodyId, lat, lon, out var heightA);
+                var okB = b.TryGetElevationMetres(bodyId, lat, lon, out var heightB);
+                Assert.Equal(okA, okB);
+                Assert.Equal(heightA, heightB);
+                compared++;
+            }
+        }
+        Assert.Equal(2400, compared);
+    }
+
+    /// <summary>Plan 2095: a replay hands the informational lines over in one call, in order, then the warnings one by one.</summary>
+    [Fact]
+    public void A_replay_batches_the_infos_into_one_call_and_keeps_every_line_and_warning()
+    {
+        var read = new BootstrapRead<string>("x", new[] { "a", "b", "c" }, new[] { "w1", "w2" }, null);
+        var infos = new List<string>();
+        var warns = new List<string>();
+        read.Replay(infos.Add, warns.Add);
+        Assert.Equal(new[] { "a\nb\nc" }, infos);
+        Assert.Equal(new[] { "w1", "w2" }, warns);
+
+        infos.Clear();
+        warns.Clear();
+        new BootstrapRead<string>("x", new[] { "only" }, Array.Empty<string>(), null).Replay(infos.Add, warns.Add);
+        Assert.Equal(new[] { "only" }, infos);
+        Assert.Empty(warns);
+
+        infos.Clear();
+        new BootstrapRead<string>("x", Array.Empty<string>(), Array.Empty<string>(), null).Replay(infos.Add, warns.Add);
+        Assert.Empty(infos);
+    }
+
     [InstallFact]
     public void A_read_that_fails_is_reported_not_thrown_until_asked_for()
     {

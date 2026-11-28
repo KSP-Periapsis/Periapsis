@@ -2,6 +2,7 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
 
@@ -27,8 +28,24 @@ public sealed record PartModelData(
     string? RcsFailure,
     IReadOnlyDictionary<string, Periapsis.Data.Robotics.RoboticJointGeometry>? Robotics = null,
     IReadOnlyDictionary<string, DragCube>? MeshBoxes = null,
-    IReadOnlyDictionary<string, Periapsis.Data.Geometry.Vec3d[]>? HullPoints = null)
+    IReadOnlyDictionary<string, Periapsis.Data.Geometry.Vec3d[]>? HullPoints = null,
+    IReadOnlyDictionary<string, SolarPanelEntry>? SolarPanels = null,
+    IReadOnlyDictionary<string, Periapsis.Data.Geometry.Vec3d[]>? DeployedHulls = null)
 {
+    /// <summary>
+    /// Plan 2095: the solar panel table with its panel fans and sun-catcher surfaces from the models (<see cref="PanelTransformFan.WithFans"/>, <see cref="SunCatcherSurface.WithSurfaces"/>) and the hull of every
+    /// deployable part at its deployed end (<see cref="PartHullPoints.BuildDeployed"/>): what <see cref="DemoFreePlaySession.Create"/> computed serially after the catalogue; each is a function of the catalogue and the
+    /// models alone, so the preload reads them beside the other model reads. Both are null together when the read failed (the session then computes them as it always did).
+    /// </summary>
+    internal static (IReadOnlyDictionary<string, SolarPanelEntry> Solar, IReadOnlyDictionary<string, Periapsis.Data.Geometry.Vec3d[]> Hulls) BuildDeployableGeometry(IReadOnlyList<PartDefinition> parts, string installRoot)
+    {
+        var solar = SolarPanelData.BuildByPartName(parts);
+        solar = PanelTransformFan.WithFans(solar, parts, installRoot);
+        solar = SunCatcherSurface.WithSurfaces(solar, parts, installRoot, DeployedSurfacePose.Of);
+        var hulls = PartHullPoints.BuildDeployed(parts.Where(part => DeployAnimationData.TryParse(part, out _)).ToList(), installRoot, DeployedSurfacePose.Of);
+        return (solar, hulls);
+    }
+
     /// <summary>
     /// Plan 490: which parts get a box from their mesh for the ground and the inertia (<see cref="PartMeshBounds.MergeInto"/>): every engine (the table's cubes for the second-model Reliant, Swivel
     /// and Poodle are the first model's, 0.8 to 1.2 m short) and every part the table has no cube for (the NERV, the engine plates, the service modules). <paramref name="cubes"/> is the install's drag-cube table.
@@ -51,6 +68,7 @@ public sealed record PartModelData(
         IReadOnlyDictionary<string, Periapsis.Data.Robotics.RoboticJointGeometry>? robotics = null;
         IReadOnlyDictionary<string, DragCube>? meshBoxes = null;
         IReadOnlyDictionary<string, Periapsis.Data.Geometry.Vec3d[]>? hullPoints = null;
+        (IReadOnlyDictionary<string, SolarPanelEntry> Solar, IReadOnlyDictionary<string, Periapsis.Data.Geometry.Vec3d[]> Hulls)? deployable = null;
         var phaseClock = System.Diagnostics.Stopwatch.StartNew();
         void Phase(string what)
         {
@@ -63,10 +81,12 @@ public sealed record PartModelData(
             System.Threading.Tasks.Task<IReadOnlyDictionary<string, PartLadders>?>? laddersTask = null;
             System.Threading.Tasks.Task<IReadOnlyDictionary<string, PartAirlock>?>? airlocksTask = null;
             System.Threading.Tasks.Task<IReadOnlyDictionary<string, Periapsis.Data.Geometry.Vec3d[]>>? hullTask = null;
+            System.Threading.Tasks.Task<(IReadOnlyDictionary<string, SolarPanelEntry> Solar, IReadOnlyDictionary<string, Periapsis.Data.Geometry.Vec3d[]> Hulls)?>? deployableTask = null;
             if (parallel && !string.IsNullOrEmpty(installRoot))
             {
                 var hullRoot = installRoot;
                 hullTask = System.Threading.Tasks.Task.Factory.StartNew(() => PartHullPoints.Build(parts, hullRoot, true), System.Threading.Tasks.TaskCreationOptions.LongRunning);
+                deployableTask = System.Threading.Tasks.Task.Factory.StartNew<(IReadOnlyDictionary<string, SolarPanelEntry> Solar, IReadOnlyDictionary<string, Periapsis.Data.Geometry.Vec3d[]> Hulls)?>(() => TryBuildDeployableGeometry(parts, hullRoot), System.Threading.Tasks.TaskCreationOptions.LongRunning);
             }
             if (!string.IsNullOrEmpty(installRoot))
             {
@@ -213,12 +233,29 @@ public sealed record PartModelData(
                     hullPoints = null;
                 }
             }
+
+            Phase("hull points");
+            // Plan 2095: the solar table and the deployed hulls (a failure leaves both null: the session builds them itself, as before).
+            if (!string.IsNullOrEmpty(installRoot))
+                deployable = deployableTask is not null ? deployableTask.GetAwaiter().GetResult() : TryBuildDeployableGeometry(parts, installRoot);
         }
         finally
         {
-            Phase("hull points (end)");
+            Phase("deployable geometry (end)");
             ModelExtractCache.End();
         }
-        return new PartModelData(ladders, airlocks, rcs, failure, robotics, meshBoxes, hullPoints);
+        return new PartModelData(ladders, airlocks, rcs, failure, robotics, meshBoxes, hullPoints, deployable?.Solar, deployable?.Hulls);
+    }
+
+    private static (IReadOnlyDictionary<string, SolarPanelEntry> Solar, IReadOnlyDictionary<string, Periapsis.Data.Geometry.Vec3d[]> Hulls)? TryBuildDeployableGeometry(IReadOnlyList<PartDefinition> parts, string installRoot)
+    {
+        try
+        {
+            return BuildDeployableGeometry(parts, installRoot);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 }

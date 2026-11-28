@@ -33,10 +33,13 @@ public sealed record BootstrapRead<T>(T? Value, IReadOnlyList<string> Infos, IRe
     }
 
     /// <summary>Hands the messages to the load's logger.</summary>
-    internal void Replay(Action<string> info, Action<string> warn)
+    public void Replay(Action<string> info, Action<string> warn)
     {
-        foreach (var message in Infos)
-            info(message);
+        // Plan 2095: the informational lines go out in one call, a line each in the text (a mod set's part catalogue is about 860 of them, and a log call costs 0.6 ms in the head).
+        if (Infos.Count == 1)
+            info(Infos[0]);
+        else if (Infos.Count > 1)
+            info(string.Join("\n", Infos));
         foreach (var message in Warnings)
             warn(message);
     }
@@ -436,8 +439,31 @@ public static class ElevationPrefetch
             if (_task is not null && string.Equals(_root, installRoot, StringComparison.OrdinalIgnoreCase))
                 return;
             _root = installRoot;
-            _task = System.Threading.Tasks.Task.Factory.StartNew(() => BodyElevationCatalog.Load(installRoot, log, warn), System.Threading.Tasks.TaskCreationOptions.LongRunning);
+            _task = System.Threading.Tasks.Task.Factory.StartNew(() => LoadWithSampler(installRoot, log, warn), System.Threading.Tasks.TaskCreationOptions.LongRunning);
         }
+    }
+
+    /// <summary>
+    /// Plan 2095: reads the catalogue and builds its sampler on the same thread. The sampler is built on first use (the height bindings, the small moons' flats and topography rasters: 0.8 s of the stock home
+    /// load, on the load's own thread after everything else was waiting for it), so the read-ahead builds it too and the load finds it ready. The sampler is the one the catalogue gives every reader; building it
+    /// early changes nothing it holds. A failure here is left for the load's own first use to raise, as before.
+    /// </summary>
+    public static BodyElevationCatalog? LoadWithSampler(string installRoot, Action<string>? log, Action<string>? warn)
+    {
+        var catalogue = BodyElevationCatalog.Load(installRoot, log, warn);
+        if (catalogue is null)
+            return null;
+        try
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            _ = catalogue.Sampler;
+            log?.Invoke($"[Periapsis] Elevation sampler built in {clock.ElapsedMilliseconds} ms (read ahead)");
+        }
+        catch (Exception)
+        {
+            // The load's first use of the sampler builds it again and raises the error there.
+        }
+        return catalogue;
     }
 
     /// <summary>The read started for <paramref name="installRoot"/>, taken (the next call gets none), or null when none is waiting.</summary>
