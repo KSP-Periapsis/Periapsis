@@ -12,6 +12,15 @@ namespace Periapsis.Sim.Presentation;
 /// <param name="VesselName">The vessel's name.</param>
 public sealed record LaunchObstruction(string VesselName);
 
+/// <summary>Plan 2145: a vessel standing on a launch site, as the space centre offers it to fly.</summary>
+/// <param name="Index">Its index in the world.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Kind">Its kind (the list's icon and class).</param>
+/// <param name="TypeName">Its type name, as the vessel list reads it (null when none).</param>
+/// <param name="IsControlled">True for the vessel the player controls now.</param>
+/// <param name="FlyRefusal">Null when Fly is offered, else why control cannot move there.</param>
+public sealed record SiteVessel(int Index, string Name, VesselKind Kind, string? TypeName, bool IsControlled, string? FlyRefusal);
+
 /// <summary>
 /// Plan 796: the words of the "launch site not clear" question, the install's own (<c>#autoLOC_253369</c> title, <c>#autoLOC_253374</c> line per vessel,
 /// <c>#autoLOC_253379</c> confirming button, <c>#autoLOC_253384</c> cancel). The English defaults are the install's texts, used where the dictionary is not loaded (tests).
@@ -81,6 +90,45 @@ public sealed partial class DemoFreePlaySession
                 found.Add(i);
         }
         return found;
+    }
+
+    /// <summary>
+    /// Plan 2145: every vessel standing on <paramref name="site"/> now, the controlled one first then by index. The rule is <see cref="LaunchSiteOccupancy"/> with the launch
+    /// clearance of <see cref="LaunchSiteClearMetres"/>, the radius a launch is refused on. Empty when the site is clear.
+    /// </summary>
+    public IReadOnlyList<SiteVessel> VesselsOnSite(SpawnSite site)
+    {
+        var point = ResolveLaunchPoint(site, null);
+        var body = FindBody(World, PadBodyId);
+        var candidates = new List<SiteVesselCandidate>(World.Vessels.Count);
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            var entry = World.Vessels[i];
+            Vec3? at = entry.LandedBodyFixed;
+            if (i == PrimaryVesselIndex)
+            {
+                // The controlled vessel's own state is the session's, as in ObstructingIndices.
+                at = null;
+                if (IsVesselLanded(i) && TryGetPrimaryRelativeState(out var rel, out _))
+                    at = BodyFixedFrame.FromInertial(rel.Position, body.RotationAngleAt(UniversalTime));
+            }
+            candidates.Add(new SiteVesselCandidate(i, entry.Kind, entry.Vessel.DominantBodyId, at));
+        }
+        var rows = new List<SiteVessel>();
+        foreach (var i in LaunchSiteOccupancy.IndicesOnSite(candidates, PadBodyId, point, LaunchSiteClearMetres))
+        {
+            var entry = World.Vessels[i];
+            var controlled = i == PrimaryVesselIndex;
+            rows.Add(new SiteVessel(
+                i,
+                string.IsNullOrEmpty(entry.Vessel.Name) ? "vessel " + i : entry.Vessel.Name!,
+                entry.Kind,
+                VesselTypes.Effective(entry.Kind, entry.Vessel.Name, entry.TypeName),
+                controlled,
+                controlled ? null : SwitchRefusal(i)));
+        }
+        rows.Sort((a, b) => a.IsControlled != b.IsControlled ? (a.IsControlled ? -1 : 1) : a.Index.CompareTo(b.Index));
+        return rows;
     }
 
     /// <summary>The vessels standing on the body-fixed <paramref name="launchPoint"/> (empty when it is clear).</summary>

@@ -309,12 +309,16 @@ public partial class Boot
 
     private void OnHubClick(string nodeName, HubClick click)
     {
-        if (_craftPicker is not null || _settingsWindow is not null)
+        if (_craftPicker is not null || _settingsWindow is not null || _siteVessels is not null)
             return;
         switch (click.Kind)
         {
             case HubClickKind.OpenCraftPicker:
-                OpenCraftPicker(nodeName, click);
+                // Plan 2145: a pad or runway with vessels standing on it offers them to fly; an empty site opens the craft picker as it always did.
+                if (_session is not null && _session.VesselsOnSite(click.Site) is { Count: > 0 } onSite)
+                    OpenVesselsOnSite(click, onSite);
+                else
+                    OpenCraftPicker(nodeName, click);
                 break;
             case HubClickKind.EnterTrackingStation:
                 // Plan 334: the station is a scene of its own (the map with no active flight), not the flight with the map toggled.
@@ -409,6 +413,56 @@ public partial class Boot
             AddChild(_techPreviews);
         }
         return _hub.View.OpenTechTree(_session, _techIcons, _techPreviews, open);
+    }
+
+    // ---- vessels on a launch site (plan 2145) -----------------------------------------------------------------------------------
+
+    private VesselsOnSiteWindow? _siteVessels;
+
+    /// <summary>Plan 2145: the window of the vessels standing on the pad or runway that was clicked, or null while it is not open.</summary>
+    public VesselsOnSiteWindow? VesselsOnSite => _siteVessels;
+
+    /// <summary>Plan 2145: the pad or runway clicked with vessels on it: the window lists them, each with Fly. The hub's clicks wait until it is closed.</summary>
+    private void OpenVesselsOnSite(HubClick click, IReadOnlyList<SiteVessel> vessels)
+    {
+        if (_modalLayer is null)
+            return;
+        var site = Txt.Get(click.Site.IsRunway() ? "#PERI_hub_site_runway" : "#PERI_hub_site_pad");
+        var window = new VesselsOnSiteWindow(Txt.Get("#PERI_pvs_title", site), vessels);
+        window.FlyRequested += FlyFromSite;
+        window.Closed += CloseVesselsOnSite;
+        _siteVessels = window;
+        _modalLayer.AddChild(window);
+        _hub!.SetInputEnabled(false);
+    }
+
+    /// <summary>Plan 2145: closes the site's window (idempotent) and gives the hub its clicks back, unless a picker or the settings are open.</summary>
+    private void CloseVesselsOnSite()
+    {
+        if (_siteVessels is not { } window)
+            return;
+        _siteVessels = null;
+        window.Closed -= CloseVesselsOnSite;
+        window.FlyRequested -= FlyFromSite;
+        window.QueueFree();
+        _hub?.SetInputEnabled(_craftPicker is null && _settingsWindow is null);
+    }
+
+    /// <summary>
+    /// Plan 2145: Fly on a vessel of the site's window. Control moves to it (the switch the tracking station's Fly makes) and the flight goes on with it; the controlled vessel
+    /// itself just goes on. A refused switch says why and stays in the hub.
+    /// </summary>
+    private void FlyFromSite(int index)
+    {
+        if (_session is null || !_hubActive)
+            return;
+        CloseVesselsOnSite();
+        if (index != DemoFreePlaySession.PrimaryVesselIndex && _session.SwitchControlTo(index) is { } refusal)
+        {
+            _hub?.View.ShowNotice(refusal);
+            return;
+        }
+        EnterFlightOfPrimary();
     }
 
     private void OpenCraftPicker(string nodeName, HubClick click)
