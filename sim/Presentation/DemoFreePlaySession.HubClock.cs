@@ -36,5 +36,9 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>The universal time of the next local morning at the stock pad (strictly after now).</summary>
     public double NextPadMorningUniversalTime() =>
-        SiteDaylight.NextUtWithSolarDayFraction(World.Bodies, PadBodyId, PadLongitudeRadians, World.UniversalTime, HubMorningDayFraction);
+        NextPadSolarUniversalTime(HubMorningDayFraction);
+
+    /// <summary>Plan 2127: the universal time the stock pad's local solar time next reaches <paramref name="dayFraction"/> of the solar day (0.5 is noon), strictly after now; a harness uses it to put the sun high over the site.</summary>
+    public double NextPadSolarUniversalTime(double dayFraction) =>
+        SiteDaylight.NextUtWithSolarDayFraction(World.Bodies, PadBodyId, PadLongitudeRadians, World.UniversalTime, dayFraction);
 }

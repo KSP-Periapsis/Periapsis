@@ -135,6 +135,9 @@ public partial class Boot
         _hub.View.StrategySource = () => _session?.Strategies;
         _hub.View.ContractsSource = () => _session;
         _hub.FacilityClicked += OnHubClick;
+        // Plan 2127: a vessel standing on the pad or the runway has a marker over it: Recover or Fly.
+        _hub.Markers.VesselsOn = site => _session?.VesselsOnSite(site) ?? Array.Empty<LaunchSiteVessel>();
+        _hub.SiteVesselPressed += AskAboutSiteVessel;
         // Plan 417: a career game hovers and right-clicks every building to show its level and open its info and upgrade panel.
         _hub.Picker.ExtraTargets = name => FacilityInfoModel.IsInfoTarget(_session!, name);
         _hub.LevelLineOf = name => FacilityInfoModel.HoverLevelLine(_session!, name);
@@ -309,16 +312,12 @@ public partial class Boot
 
     private void OnHubClick(string nodeName, HubClick click)
     {
-        if (_craftPicker is not null || _settingsWindow is not null || _siteVessels is not null)
+        if (_craftPicker is not null || _settingsWindow is not null)
             return;
         switch (click.Kind)
         {
             case HubClickKind.OpenCraftPicker:
-                // Plan 2145: a pad or runway with vessels standing on it offers them to fly; an empty site opens the craft picker as it always did.
-                if (_session is not null && _session.VesselsOnSite(click.Site) is { Count: > 0 } onSite)
-                    OpenVesselsOnSite(click, onSite);
-                else
-                    OpenCraftPicker(nodeName, click);
+                OpenCraftPicker(nodeName, click);
                 break;
             case HubClickKind.EnterTrackingStation:
                 // Plan 334: the station is a scene of its own (the map with no active flight), not the flight with the map toggled.
@@ -415,56 +414,6 @@ public partial class Boot
         return _hub.View.OpenTechTree(_session, _techIcons, _techPreviews, open);
     }
 
-    // ---- vessels on a launch site (plan 2145) -----------------------------------------------------------------------------------
-
-    private VesselsOnSiteWindow? _siteVessels;
-
-    /// <summary>Plan 2145: the window of the vessels standing on the pad or runway that was clicked, or null while it is not open.</summary>
-    public VesselsOnSiteWindow? VesselsOnSite => _siteVessels;
-
-    /// <summary>Plan 2145: the pad or runway clicked with vessels on it: the window lists them, each with Fly. The hub's clicks wait until it is closed.</summary>
-    private void OpenVesselsOnSite(HubClick click, IReadOnlyList<SiteVessel> vessels)
-    {
-        if (_modalLayer is null)
-            return;
-        var site = Txt.Get(click.Site.IsRunway() ? "#PERI_hub_site_runway" : "#PERI_hub_site_pad");
-        var window = new VesselsOnSiteWindow(Txt.Get("#PERI_pvs_title", site), vessels);
-        window.FlyRequested += FlyFromSite;
-        window.Closed += CloseVesselsOnSite;
-        _siteVessels = window;
-        _modalLayer.AddChild(window);
-        _hub!.SetInputEnabled(false);
-    }
-
-    /// <summary>Plan 2145: closes the site's window (idempotent) and gives the hub its clicks back, unless a picker or the settings are open.</summary>
-    private void CloseVesselsOnSite()
-    {
-        if (_siteVessels is not { } window)
-            return;
-        _siteVessels = null;
-        window.Closed -= CloseVesselsOnSite;
-        window.FlyRequested -= FlyFromSite;
-        window.QueueFree();
-        _hub?.SetInputEnabled(_craftPicker is null && _settingsWindow is null);
-    }
-
-    /// <summary>
-    /// Plan 2145: Fly on a vessel of the site's window. Control moves to it (the switch the tracking station's Fly makes) and the flight goes on with it; the controlled vessel
-    /// itself just goes on. A refused switch says why and stays in the hub.
-    /// </summary>
-    private void FlyFromSite(int index)
-    {
-        if (_session is null || !_hubActive)
-            return;
-        CloseVesselsOnSite();
-        if (index != DemoFreePlaySession.PrimaryVesselIndex && _session.SwitchControlTo(index) is { } refusal)
-        {
-            _hub?.View.ShowNotice(refusal);
-            return;
-        }
-        EnterFlightOfPrimary();
-    }
-
     private void OpenCraftPicker(string nodeName, HubClick click)
     {
         var entries = CraftFor(click.Facility);
@@ -480,7 +429,11 @@ public partial class Boot
         _craftPicker.Chosen += entry =>
         {
             var chosenSite = _craftPicker!.SelectedSite;
-            BeginTransition(Txt.Get("#PERI_hub_launching_x", entry.Name), Txt.Get("#PERI_hub_building_the_craft"), () => LaunchFromHub(entry, chosenSite), LaunchSettled);
+            // Plan 2127: a vessel on that pad or runway is asked about first (recover it and go on, or abort and stay in the picker), before anything loads.
+            void Go() => BeginTransition(Txt.Get("#PERI_hub_launching_x", entry.Name), Txt.Get("#PERI_hub_building_the_craft"), () => LaunchFromHub(entry, chosenSite), LaunchSettled);
+            if (AskIfSiteBlocked(chosenSite, Go))
+                return;
+            Go();
         };
         _craftPicker.Cancelled += CloseCraftPicker;
         _modalLayer!.AddChild(_craftPicker);
@@ -616,7 +569,11 @@ public partial class Boot
             LaunchFromHub(new CraftListEntry(Path.GetFileNameWithoutExtension(path), path, CraftSource.Game, facility, DateTime.UtcNow), launchSite, manifest, null, savedAs, loose);
         }
         var shipName = string.IsNullOrWhiteSpace(editor.TypedShipName) ? Path.GetFileNameWithoutExtension(path) : editor.TypedShipName;
-        BeginTransition(Txt.Get("#PERI_hub_launching_x", shipName), Txt.Get("#PERI_hub_building_the_craft"), Launch, LaunchSettled);
+        // Plan 2127: a vessel on that pad or runway is asked about while the editor is still open: Recover and the launch goes on, or abort and the draft stays in the editor.
+        void Go() => BeginTransition(Txt.Get("#PERI_hub_launching_x", shipName), Txt.Get("#PERI_hub_building_the_craft"), Launch, LaunchSettled);
+        if (AskIfSiteBlocked(launchSite, Go))
+            return;
+        Go();
     }
 
     private void CloseCraftPicker()
@@ -721,9 +678,27 @@ public partial class Boot
     private void AskClearLaunchSite(
         CraftListEntry entry, SpawnSite site, (Periapsis.Sim.Math.Vec3 Surface, Periapsis.Sim.Math.Vec3? Nose)? place, IReadOnlyList<LaunchObstruction> standing,
         IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest, RevertRecord? revertOf, (string? Name, string? Path)? savedAs, IReadOnlyList<string>? looseCraft)
+        => ConfirmClearSite(site, place, standing, () => LaunchFromHub(entry, site, crewManifest, revertOf, savedAs, looseCraft));
+
+    /// <summary>
+    /// Plan 2127: asks before a launch is started when a vessel stands on the site it goes to (the editor's Launch, the craft picker): the player recovers it and the launch goes on, or aborts and
+    /// stays where they were (the editor with its draft, the picker). True when the question was opened, so the caller does not go on; false when the site is clear.
+    /// </summary>
+    private bool AskIfSiteBlocked(SpawnSite site, Action proceed)
+    {
+        if (_session is null)
+            return false;
+        (Periapsis.Sim.Math.Vec3 Surface, Periapsis.Sim.Math.Vec3? Nose)? place = site.IsSurfaceObjectSite() ? ResolveSurfaceSite(site) : null;
+        if (_session.LaunchObstructionsAtSite(site, place) is not { Count: > 0 } standing)
+            return false;
+        return ConfirmClearSite(site, place, standing, proceed);
+    }
+
+    /// <summary>The question "the site is not clear" (plan 796): Recover and go on with <paramref name="proceed"/>, or abort (nothing changes). True when it was opened.</summary>
+    private bool ConfirmClearSite(SpawnSite site, (Periapsis.Sim.Math.Vec3 Surface, Periapsis.Sim.Math.Vec3? Nose)? place, IReadOnlyList<LaunchObstruction> standing, Action proceed)
     {
         if (_launchSiteConfirm is not null || _modalLayer is null)
-            return;
+            return false;
         var siteName = LaunchObstructionTexts.SiteName(site);
         _launchSiteConfirm = new ConfirmDialog(
             LaunchObstructionTexts.Title(siteName), LaunchObstructionTexts.Message(siteName, standing), LaunchObstructionTexts.ConfirmText(siteName, standing),
@@ -737,11 +712,13 @@ public partial class Boot
                 _hub?.View.ShowNotice(refusal);
                 return;
             }
-            LaunchFromHub(entry, site, crewManifest, revertOf, savedAs, looseCraft);
+            _hub?.Markers.Invalidate();
+            proceed();
         };
         _launchSiteConfirm.Cancelled += CloseLaunchSiteConfirm;
         _modalLayer.AddChild(_launchSiteConfirm);
         _hub?.SetInputEnabled(false);
+        return true;
     }
 
     private void CloseLaunchSiteConfirm()
@@ -751,7 +728,80 @@ public partial class Boot
         _modalLayer!.RemoveChild(_launchSiteConfirm);
         _launchSiteConfirm.QueueFree();
         _launchSiteConfirm = null;
-        _hub?.SetInputEnabled(_settingsWindow is null);
+        _hub?.SetInputEnabled(_craftPicker is null && _settingsWindow is null && _editor is null);
+    }
+
+    private ConfirmDialog? _siteVesselConfirm;
+
+    /// <summary>Plan 2127: the "vessel on the pad or runway" question a marker opens (Recover, Fly or leave it), or null.</summary>
+    public ConfirmDialog? SiteVesselConfirm => _siteVesselConfirm;
+
+    /// <summary>The marker over a site was pressed: asks whether to recover the vessel standing there or fly it.</summary>
+    private void AskAboutSiteVessel(SpawnSite site)
+    {
+        if (_siteVesselConfirm is not null || _modalLayer is null || _session is null || !_hubActive || _craftPicker is not null || _settingsWindow is not null)
+            return;
+        if (_session.VesselsOnSite(site) is not { Count: > 0 } on)
+            return;
+        var vessel = on[0];
+        var siteName = HubFacilityRules.DisplayName(site.IsRunway() ? "Runway" : "LaunchPad");
+        var text = vessel.RecoverRefusal is null
+            ? TrackingStationModel.RecoverText(vessel.CrewCount, _session.RecoveryPreview(vessel.Index)) + (vessel.FlyRefusal is null ? " " + Txt.Get("#PERI_hub_site_vessel_fly_hint") : "")
+            : vessel.RecoverRefusal;
+        _siteVesselConfirm = new ConfirmDialog(
+            Txt.Get("#PERI_hub_site_vessel_title", vessel.Name, siteName), text, Txt.Get("#PERI_ts_recover"), Txt.Get("#PERI_hub_site_vessel_leave"), vessel.FlyRefusal is null ? Txt.Get("#PERI_ts_fly") : null);
+        _siteVesselConfirm.Confirmed += () => RecoverSiteVessel(vessel.Index);
+        _siteVesselConfirm.Alternated += () => FlySiteVessel(vessel.Index);
+        _siteVesselConfirm.Cancelled += CloseSiteVesselConfirm;
+        _modalLayer.AddChild(_siteVesselConfirm);
+        _hub!.SetInputEnabled(false);
+    }
+
+    private void CloseSiteVesselConfirm()
+    {
+        if (_siteVesselConfirm is null)
+            return;
+        _modalLayer!.RemoveChild(_siteVesselConfirm);
+        _siteVesselConfirm.QueueFree();
+        _siteVesselConfirm = null;
+        _hub?.SetInputEnabled(_craftPicker is null && _settingsWindow is null);
+    }
+
+    /// <summary>Plan 2127: Recover from the marker: the shared recovery (funds and science in a career game, the crew back to available), the summary window, then a save.</summary>
+    private void RecoverSiteVessel(int index)
+    {
+        CloseSiteVesselConfirm();
+        if (_session is null)
+            return;
+        if (_session.RemoveVessel(index, VesselRemoval.Recover) is { } refusal)
+        {
+            GD.Print("[Periapsis.Godot] recover refused: " + refusal);
+            _hub?.View.ShowNotice(refusal);
+            return;
+        }
+        GD.Print("[Periapsis.Godot] recovered from the site: " + _session.LastRemoval?.Name);
+        // The recovered vessel's parts leave the scene; the vessel that took its place (or none) is drawn when the flight is entered.
+        if (_session.VesselCount == 0)
+            _vessel?.Clear();
+        else
+            _vessel?.Invalidate();
+        _hub?.Markers.Invalidate();
+        SaveBeforeLeaving(true, "recovery at the space centre");
+        ShowRecoverySummary();
+    }
+
+    /// <summary>Plan 2127: Fly from the marker: control goes to the vessel and the flight goes on with it, as the tracking station's Fly does.</summary>
+    private void FlySiteVessel(int index)
+    {
+        CloseSiteVesselConfirm();
+        if (_session is null || !_hubActive)
+            return;
+        if (index != DemoFreePlaySession.PrimaryVesselIndex && _session.SwitchControlTo(index) is { } failed)
+        {
+            _hub?.View.ShowNotice(Txt.Get("#PERI_tsc_cannot_take_control", failed));
+            return;
+        }
+        EnterFlightOfPrimary();
     }
 
     /// <summary>Plan 402: the hub's mode line as drawn (the harness reads it); empty with no hub.</summary>
@@ -1252,6 +1302,14 @@ public partial class Boot
         _hubWarp = 1.0;
         _hubRefusedRate = null;
         _hubSkipTargetUt = _session.NextPadMorningUniversalTime();
+    }
+
+    /// <summary>Plan 2127 (harness): skips the hub's clock to the next local solar time of <paramref name="dayFraction"/> (0.5 is noon), as the sun button skips to the morning.</summary>
+    public void WarpHubToSolarFraction(double dayFraction)
+    {
+        _hubWarp = 1.0;
+        _hubRefusedRate = null;
+        _hubSkipTargetUt = _session!.NextPadSolarUniversalTime(dayFraction);
     }
 
     /// <summary>Plan 1566: the alarm window's Warp to: skips the hub's clock to the alarm as the sun button skips to the morning (the step ends on the alarm, the alarm fires and the warp stops). Returns why not, or null.</summary>

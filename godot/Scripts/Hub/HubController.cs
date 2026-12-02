@@ -40,7 +40,16 @@ public sealed partial class HubController : Node
         _vesselInWorld = vesselInWorld;
         View = new HubView { Visible = false };
         Picker = new FacilityPicker(camera, site, vesselInWorld) { Enabled = false };
+        Markers = new HubSiteMarkers(camera, site);
     }
+
+    /// <summary>Plan 2127: the markers over a launch site a vessel stands on.</summary>
+    public HubSiteMarkers Markers { get; }
+
+    /// <summary>Plan 2127: a marker over the pad or the runway was pressed: the site.</summary>
+    public event Action<Periapsis.Sim.Presentation.SpawnSite>? SiteVesselPressed;
+
+    private Vector3 _lastUp = Vector3.Up;
 
     /// <summary>The overlay.</summary>
     public HubView View { get; }
@@ -64,6 +73,8 @@ public sealed partial class HubController : Node
     {
         AddChild(View);
         AddChild(Picker);
+        AddChild(Markers);
+        Markers.Pressed += site => SiteVesselPressed?.Invoke(site);
         Picker.Clicked += (name, _) => FacilityClicked?.Invoke(name, HubFacilityRules.Resolve(name, _vesselInWorld()));
         Picker.RightClicked += (name, _) => FacilityRightClicked?.Invoke(name);
     }
@@ -90,6 +101,7 @@ public sealed partial class HubController : Node
         _active = false;
         View.Visible = false;
         Picker.Enabled = false;
+        Markers.HideAll();
         Picker.ClearHover();
         View.SetHover(null, "", Vector2.Zero);
         _camera.MinDistanceMetres = 3.0;
@@ -116,6 +128,7 @@ public sealed partial class HubController : Node
     /// <param name="up">The site's radial up in the Godot world.</param>
     public Vector3 Frame(Vector3 up)
     {
+        _lastUp = up;
         if (_bearingPending)
         {
             // Surface north is the projection of the sim pole (Godot +Y) onto the tangent plane; east = north x up.
@@ -176,5 +189,7 @@ public sealed partial class HubController : Node
         }
         View.SetResumeVisible(_vesselInWorld());
         View.SetResources(Ui.CareerFiles.State);
+        // Plan 2127: a marker over the site a vessel stands on; hidden while a window or the tracking station has the hub's clicks.
+        Markers.Tick(deltaSeconds, _lastUp, Picker.Enabled && _vesselInWorld());
     }
 }

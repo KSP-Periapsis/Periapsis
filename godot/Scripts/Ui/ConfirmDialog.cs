@@ -19,13 +19,24 @@ public sealed partial class ConfirmDialog : Control
 
     private readonly string _cancelText;
 
-    public ConfirmDialog(string title, string message, string confirmText, string? cancelText = null)
+    private readonly string? _alternateText;
+    private Button? _alternate;
+
+    /// <param name="alternateText">Plan 2127: a third answer between the confirming button and Cancel (the vessel on the pad: Fly), or null for the plain two-answer question.</param>
+    public ConfirmDialog(string title, string message, string confirmText, string? cancelText = null, string? alternateText = null)
     {
         _title = title;
         _message = message;
         _confirmText = confirmText;
         _cancelText = cancelText ?? Periapsis.Data.Localization.OwnText.Get("#PERI_menu_cancel");
+        _alternateText = alternateText;
     }
+
+    /// <summary>Plan 2127: raised when the player takes the third answer.</summary>
+    public event Action? Alternated;
+
+    /// <summary>Plan 2127: the third button, or null when the question has two answers.</summary>
+    public Button? AlternateButton => _alternate;
 
     /// <summary>Raised when the player confirms.</summary>
     public event Action? Confirmed;
@@ -69,6 +80,13 @@ public sealed partial class ConfirmDialog : Control
         _cancel.Name = "Cancel";
         _cancel.Pressed += () => Cancelled?.Invoke();
         row.AddChild(_confirm);
+        if (_alternateText is not null)
+        {
+            _alternate = UiKit.ActionButton(_alternateText);
+            _alternate.Name = "Alternate";
+            _alternate.Pressed += () => Alternated?.Invoke();
+            row.AddChild(_alternate);
+        }
         row.AddChild(_cancel);
         column.AddChild(row);
         centre.AddChild(UiKit.Panel(column, active: true));

@@ -40,7 +40,8 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
     private enum Step
     {
         WaitMenu, WaitHub, Overview, HazeSet, HazeA, HazeB, HazeC, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, WarpKeyFaster, WarpKeyFasterRead, WarpKeyReset, WarpKeyResetRead, Overview2Done, Hover, Sweep, Research, Complex, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
-        FindRunway, ClickRunway, PickAeris, WaitRunwayFlight, CrewFlow, Finished,
+        FindRunway, ClickRunway, PickAeris, WaitRunwayFlight, CrewFlow,
+        PvNoon, PvMarker, PvDialog, PvLeft, PvFly, PvFlying, PvBack, PvLaunchPick, PvBlocked, PvAborted, PvCleared, PvLaunched, PvBack2, PvRecover, PvRecovered, Finished,
     }
 
     private BootFlow _flow = null!;
@@ -78,6 +79,8 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         var check = new HubCheck { _flow = flow, _outDir = FlowCheckInput.Arg(args, "-out") ?? OS.GetUserDataDir() };
         Directory.CreateDirectory(check._outDir);
         Directory.CreateDirectory(saves);
+        check._padVessel = PadVesselArg(args);
+        check._noMarkers = Array.IndexOf(args, "-no-site-markers") >= 0;
         if (int.TryParse(FlowCheckInput.Arg(args, "-hub-tier"), out var tier) && tier is >= GameInfo.MinFacilityTier and <= GameInfo.MaxFacilityTier)
             check._tier = tier;
         // The install is remembered in the (temp) settings file, so the flow goes straight to the menu.
@@ -133,7 +136,14 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
                 Next(Step.WaitHub);
                 break;
             case Step.WaitHub:
-                if (CrewFlowOn && flight is { HubActive: true, Site: { Done: true }, TerrainSettled: true } && flight.Hub is not null && _frames >= SettleFrames)
+                if (_padVessel && flight is { HubActive: true, Site: { Done: true }, TerrainSettled: true } && flight.Hub is not null && _frames >= SettleFrames)
+                {
+                    // Plan 2127: straight to the pad's craft list; the flow then launches Kerbal X and returns to the hub (OnReturned goes on with the pad-vessel steps).
+                    _padPoint = FindFacilityPoint(flight, "LaunchPad", out _);
+                    Click(_padPoint);
+                    Next(Step.ClickPad);
+                }
+                else if (CrewFlowOn && flight is { HubActive: true, Site: { Done: true }, TerrainSettled: true } && flight.Hub is not null && _frames >= SettleFrames)
                     BeginRunwaySearch(flight); // plan 367: the owner's path: hub, runway, picker, Aeris 4A; no pad flight first
                 else if (flight is { HubActive: true, Site: { Done: true }, TerrainSettled: true } && flight.Hub is not null && _frames >= SettleFrames)
                     OnHubReady(flight);
@@ -315,6 +325,9 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
                 break;
             case Step.CrewFlow:
                 CrewFlowTick(flight!);
+                break;
+            case >= Step.PvNoon and < Step.Finished:
+                PadVesselTick(flight!);
                 break;
             case Step.WaitRunwayFlight:
                 if (_stepSeconds >= SettleSeconds)
@@ -682,6 +695,11 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         Check(persistent?.Contains("Kerbal X", StringComparison.Ordinal) == true || (persistent?.Contains("VESSEL", StringComparison.Ordinal) ?? false), "the autosave must hold the vessel");
         Check(flight.Hub.View.ResumeButton.Visible, "the hub must offer Resume flight while a vessel is kept");
         Shot("hub-return.png");
+        if (_padVessel)
+        {
+            BeginPadVesselSteps(flight);
+            return;
+        }
         // A click on the pad, with a vessel in the world, goes on with the flight (the Unity head's rule).
         _padPoint = FindFacilityPoint(flight, "LaunchPad", out _);
         Click(_padPoint);
