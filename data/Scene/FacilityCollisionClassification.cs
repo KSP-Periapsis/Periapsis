@@ -91,7 +91,7 @@ public static class FacilityCollisionClassification
     /// <c>grass_dirt_transition</c> and <c>transition</c> skirts; level 1 <c>runway_lev1_v2</c>. Plan 584: levels 1 and 2 were not listed, so their whole strip
     /// was an obstacle (a craft driving off its edge met a roof, not ground, and the wheels lost their support).
     /// </summary>
-    public static bool IsRunwaySlabNode(string lower) => Regex.IsMatch(lower, @"^((end\d\d|section\d+)_mesh|runway\d+|runway_lev\d+_v\d+|grass_dirt_transition|transition)$");
+    public static bool IsRunwaySlabNode(string lower) => Regex.IsMatch(lower, @"^((end\d\d|section\d+)_mesh|runway\d+|runway_lev\d+_v\d+|grass_dirt_transition|transition|runway_collider)$");
 
     /// <summary>
     /// Plan 069: a box primitive that is a paved slab, by shape: its thinnest side is within a degree of the facility's up, at

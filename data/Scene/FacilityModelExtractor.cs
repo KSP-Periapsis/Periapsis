@@ -348,6 +348,7 @@ public sealed class FacilityModelExtractor
         // than dropped, so the builder can attach it to the collision layer.
         bool hasMeshRenderer = false;
         bool hasMeshCollider = false;
+        (int FileId, long PathId)? colliderMeshRef = null;
         SceneMeshRenderer? meshRendererComponent = null;
         SceneBoxCollider? boxCollider = null;
         SceneSphereCollider? sphereCollider = null;
@@ -371,6 +372,7 @@ public sealed class FacilityModelExtractor
                 else if (cid == 64)
                 {
                     hasMeshCollider = true;
+                    colliderMeshRef = ReadMeshColliderMesh(_sourceFile.ReadObjectBytes(FindObjectEntry(componentPathId)!));
                 }
                 else if (cid == 65) // BoxCollider
                 {
@@ -444,6 +446,11 @@ public sealed class FacilityModelExtractor
                 }
             }
         }
+
+        // Plan 2148: a MeshCollider names its own mesh (sharedMesh), and a node can carry one with no MeshFilter at all (the launch pad's "Launch Pad",
+        // collider_pad: the whole pad with its sloped sides and flame trench). With no mesh from the filter, the collider's is the node's collision geometry.
+        if (meshes.Count == 0 && colliderMeshRef is { } cref && ResolveAndDecodeMesh(cref, isExternalRef: cref.FileId != 0) is { } colliderMesh)
+            meshes.Add(AsCollisionMesh(colliderMesh));
 
         // Read the Light component (classId 108) this node carries, if any, so the presentation
         // layer can build it with the file's own parameters instead of invented ones.
@@ -605,6 +612,17 @@ public sealed class FacilityModelExtractor
     /// Uses the workspace for cross-file resolution and tracks physical file paths for streamed data.
     /// Caches by (fileKey, pathId) so each unique mesh is decoded exactly once.
     /// </summary>
+    /// <summary>
+    /// The mesh a MeshCollider (classId 64) points at: its last PPtr, the final 12 bytes of the component (the install's layout: GameObject and material
+    /// PPtrs, trigger/enabled flags, the convex and cooking fields, then <c>m_Mesh</c>). Null when the component is too short to hold one.
+    /// </summary>
+    private static (int FileId, long PathId)? ReadMeshColliderMesh(byte[] bytes)
+    {
+        if (bytes.Length < 48)
+            return null;
+        return (BitConverter.ToInt32(bytes, bytes.Length - 12), BitConverter.ToInt64(bytes, bytes.Length - 8));
+    }
+
     private MeshData? ResolveAndDecodeMesh((int FileId, long PathId) meshRef, bool isExternalRef)
     {
         // Null reference: pathId == 0 (and fileId == 0).

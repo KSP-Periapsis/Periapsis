@@ -24,7 +24,7 @@ public class PadDeck294Tests
             return;
         var (world, counts, frame) = built;
         Assert.DoesNotContain(world.Shapes, s => s.Name == "col_box_PadFXReceiver");
-        Assert.Equal(77, counts["LaunchPad"].Authored); // still counted as authored, as the Unity head counts it
+        Assert.Equal(82, counts["LaunchPad"].Authored); // plan 2148: 77 plus the pad's own collider, the roost and the three water-tower colliders (mesh colliders with no MeshFilter)
 
         var up = frame.Up;
         var down = new Vec3(-up.X, -up.Y, -up.Z);
@@ -44,9 +44,10 @@ public class PadDeck294Tests
                 travelled += 0.001;
             }
             _out.WriteLine($"column ({dx}, {dz}): " + string.Join(", ", hits.Select(h => $"{h.Shape} at {h.Height:F4}")));
-            Assert.Single(hits);
-            Assert.Contains("ground_collider", hits[0].Shape);
-            Assert.InRange(hits[0].Height, -4.9001, -4.8999); // the apron: the marker is 4.9 m above it
+            // Plan 2148: the pad's own collider (the deck, trench and sides) is solid now, so the column meets it, then the apron.
+            Assert.All(hits.Take(hits.Count - 1), h => Assert.Equal("col_Launch Pad", h.Shape));
+            Assert.Contains("ground_collider", hits[^1].Shape);
+            Assert.InRange(hits[^1].Height, -4.9001, -4.8999); // the apron: the marker is 4.9 m above it
         }
     }
 }

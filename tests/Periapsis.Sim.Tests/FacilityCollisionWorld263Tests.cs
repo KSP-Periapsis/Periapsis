@@ -235,11 +235,12 @@ public class FacilityCollisionWorld263Tests
         Assert.True(world.TriangleCount > 1000);
 
         // The collider count per facility is what the Unity head logs when it builds the same site ("SC: collision for 'X' - N authored",
-        // Editor.log of 2026-10-15, before and after the builder moved onto FacilityCollisionClassification).
+        // Editor.log of 2026-10-15, before and after the builder moved onto FacilityCollisionClassification). Plan 2148: a mesh collider with no MeshFilter now
+        // gives its own mesh, so the pad gains 5 (Launch Pad, collider_roost, three Water Tower), the hangar and the R&D building 3 (the Water Towers), the runway 1 (runway_collider).
         var unityAuthored = new Dictionary<string, int>
         {
-            ["LaunchPad"] = 77, ["FlagPole"] = 3, ["AstronautComplex"] = 2, ["Crawlerway"] = 1, ["VehicleAssemblyBuilding"] = 68,
-            ["TrackingStation"] = 23, ["SpaceplaneHangar"] = 53, ["Runway"] = 11, ["ResearchAndDevelopment"] = 54, ["MissionControl"] = 2,
+            ["LaunchPad"] = 82, ["FlagPole"] = 3, ["AstronautComplex"] = 2, ["Crawlerway"] = 1, ["VehicleAssemblyBuilding"] = 68,
+            ["TrackingStation"] = 23, ["SpaceplaneHangar"] = 56, ["Runway"] = 12, ["ResearchAndDevelopment"] = 57, ["MissionControl"] = 2,
             ["Administration"] = 16,
         };
         foreach (var (facility, authored) in unityAuthored)
