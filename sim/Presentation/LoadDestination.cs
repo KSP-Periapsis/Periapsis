@@ -31,7 +31,12 @@ public static class LoadDestination
     /// <param name="holdsNoFlyableVessel">The resume left no vessel the player can control as the active one.</param>
     public static LoadScene Decide(string? savePointName, bool savedInSpaceCentre, bool holdsNoFlyableVessel)
     {
-        if (savedInSpaceCentre || holdsNoFlyableVessel || IsAutosave(savePointName))
+        if (holdsNoFlyableVessel)
+            return LoadScene.SpaceCentre;
+        // Plan 2150: a quicksave goes to the flight of its active vessel even when it was written in the space centre (the original game's quickload).
+        if (string.Equals(savePointName, GameFolder.QuicksaveName, StringComparison.OrdinalIgnoreCase))
+            return LoadScene.Flight;
+        if (savedInSpaceCentre || IsAutosave(savePointName))
             return LoadScene.SpaceCentre;
         return LoadScene.Flight;
     }

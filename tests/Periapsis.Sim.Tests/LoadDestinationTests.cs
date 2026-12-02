@@ -27,9 +27,16 @@ public class LoadDestinationTests
         Assert.Equal(LoadScene.Flight, LoadDestination.Decide(point, savedInSpaceCentre: false, holdsNoFlyableVessel: false));
     }
 
+    [Fact]
+    public void A_quicksave_written_in_the_space_centre_still_enters_the_flight_of_its_active_vessel()
+    {
+        Assert.Equal(LoadScene.Flight, LoadDestination.Decide(GameFolder.QuicksaveName, savedInSpaceCentre: true, holdsNoFlyableVessel: false));
+    }
+
     [Theory]
-    [InlineData(GameFolder.QuicksaveName, true, false)]
     [InlineData(GameFolder.QuicksaveName, false, true)]
+    [InlineData(GameFolder.QuicksaveName, true, true)]
+    [InlineData("Before the burn", true, false)]
     [InlineData("Before the burn", false, true)]
     public void A_save_from_the_space_centre_or_with_no_flyable_vessel_enters_the_space_centre_whatever_its_name(string point, bool inCentre, bool noVessel)
     {
