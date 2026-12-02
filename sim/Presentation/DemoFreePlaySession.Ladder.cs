@@ -282,7 +282,6 @@ public sealed partial class DemoFreePlaySession
             EvaLadder.AxisPositionNear(b.Site.Volume, rel), EvaLadder.OutwardFace));
         _evaOnGround = false;
         IsLanded = false;
-        LastCrewEvent = (UniversalTime, "grabbed a ladder");
         return null;
     }
 
@@ -329,7 +328,6 @@ public sealed partial class DemoFreePlaySession
         _attitude = new AttitudeState(releasedAttitude.Normalized, Vec3.Zero);
         _controls = _controls with { Attitude = _attitude.Value.Orientation };
         CommitFlightToWorld();
-        LastCrewEvent = (UniversalTime, jump ? "jumped off a ladder" : "let go of the ladder");
         return null;
     }
 
@@ -385,7 +383,6 @@ public sealed partial class DemoFreePlaySession
         if (host < 0 || !TryHostFrame(host, body, ut1, out var frame))
         {
             ReleaseLadder();
-            LastCrewEvent = (UniversalTime, "lost the ladder");
             return false;
         }
         // A vessel in the bubble moves while this step runs; extrapolate it, a held one is exact at ut1.
@@ -400,7 +397,6 @@ public sealed partial class DemoFreePlaySession
         if (current < 0 || !sites[current].Usable)
         {
             ReleaseLadder();
-            LastCrewEvent = (UniversalTime, "lost the ladder");
             return false;
         }
 
