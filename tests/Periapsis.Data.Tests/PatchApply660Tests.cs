@@ -339,6 +339,35 @@ public sealed class PatchApply660Tests : IDisposable
         Assert.Equal(0, db.PatchReport.UnexplainedSkips);
     }
 
+    /// <summary>Plan 2164: every reference form the fuel-switch patches use, from inside a temporary node a statement creates (the node is not yet in the part).</summary>
+    [Fact]
+    public void References_from_a_temporary_node_read_the_part_the_node_and_its_siblings()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
+            "@PART[a]\n{\n TMP\n {\n  %LF = #$../RESOURCE[R1]/amount$\n  %cap = #$../RESOURCE[R1]/amount$\n  @cap += #$../RESOURCE[R1]/amount$\n  %mass1 = #$LF$\n  @mass1 *= 0.5\n" +
+            "  %mass2 = #$mass1$\n  @mass2 += #$mass1$\n }\n MODULE\n {\n  name = M7\n  amounts = #$../TMP/LF$,$../TMP/cap$;$../TMP/mass2$\n  base = #$../mass$\n }\n !TMP {}\n}\n"));
+        var a = Part(db, "a");
+        var m7 = a.Nodes.First(n => Val(n, "name") == "M7");
+        Assert.Equal("10,20;10", Val(m7, "amounts"));
+        Assert.Equal("2", Val(m7, "base"));
+        Assert.DoesNotContain(a.Nodes, n => n.Name == "TMP");
+        Assert.Empty(db.PatchReport.Skips);
+    }
+
+    /// <summary>Plan 2164: <c>NEEDS[A|B&amp;!C]</c> is (A or B) and not C: '|' binds tighter than '&amp;', so a negated term that fails closes the gate whatever A and B say.</summary>
+    [Fact]
+    public void Needs_or_binds_tighter_than_and()
+    {
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
+            "@PART[a]:NEEDS[Mod|Absent&!Mod]\n{\n g1 = 1\n}\n@PART[a]:NEEDS[Mod|Absent&!Absent]\n{\n g2 = 1\n}\n@PART[a]:NEEDS[Absent|Other&!Absent]\n{\n g3 = 1\n}\n" +
+            "@PART[a]:NEEDS[!Absent,Mod|Absent]\n{\n g4 = 1\n}\n"));
+        var a = Part(db, "a");
+        Assert.Null(Val(a, "g1"));
+        Assert.Equal("1", Val(a, "g2"));
+        Assert.Null(Val(a, "g3"));
+        Assert.Equal("1", Val(a, "g4"));
+    }
+
     [Fact]
     public void A_leading_slash_in_a_reference_starts_at_the_part()
     {
@@ -436,15 +465,10 @@ public sealed class PatchApply660Tests : IDisposable
             _output.WriteLine("  zero " + z);
         Assert.True(report.Statements > 0);
         Assert.Equal(0, report.UnexplainedSkips);
-        // Plan 2106: one statement of the corpus skips its references on three parts, which is the mod's own data (the Science.cfg refusal ended with plan 2108).
-        // FuelTanksPlus' Firespitter fuel-switch statement (FuelSwitch_FS.cfg:247, NEEDS[Firespitter|InterstellarFuelSwitch&!...&!FTP_B9PS]) reads
-        // `#$../RESOURCE[LiquidFuel]/maxAmount$` of the three radial tanks TPtankR01 to R03, which have no RESOURCE nodes left by then (an earlier patch
-        // took them; which one is not traced) while the statement still applies: its '|' binds weaker than '&' here (docs/40), so Firespitter alone
-        // satisfies it. Whether Module Manager reads that gate the same way is not checked: owner's call (plan 2106).
-        var tolerated = report.Skips.Where(s => s.File == "FuelTanksPlus/PatchManager/ActiveMMPatches/FuelSwitch_FS.cfg" && s.Reason == "NotApplied:ReferenceUnresolved"
-            && s.Line is >= 254 and <= 283).ToList();
-        _output.WriteLine("tolerated skips (FuelTanksPlus Firespitter fuel switch): " + tolerated.Count);
-        Assert.Empty(report.Skips.Except(tolerated));
+        // Plan 2164: no skip at all. FuelTanksPlus' Firespitter fuel-switch statement (FuelSwitch_FS.cfg:247, NEEDS[Firespitter|InterstellarFuelSwitch&!...&!FTP_B9PS])
+        // used to apply to the radial tanks the B9 patch had already taken the resources from, because '|' was read weaker than '&'; with '|' binding tighter
+        // (as Module Manager does) the FTP_B9PS pass name closes the gate and nothing is read from a missing node.
+        Assert.Empty(report.Skips);
         Assert.Empty(db.FailedFiles);
 
         // Evidence the references and the temporary-node idiom resolved: the B9 switch modules the fuel patches add have a numeric volume, no temp node is left.

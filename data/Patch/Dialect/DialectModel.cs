@@ -230,7 +230,10 @@ public sealed class DialectHas
 /// <summary>One term of a <c>:NEEDS[...]</c> list.</summary>
 public readonly record struct DialectNeedsTerm(string Name, bool Negated);
 
-/// <summary>A <c>:NEEDS[...]</c> condition: alternatives (<c>|</c>), each an and-list of terms (<c>,</c> or <c>&amp;</c>).</summary>
+/// <summary>
+/// A <c>:NEEDS[...]</c> condition (plan 2164): groups joined by <c>,</c> or <c>&amp;</c> (all must hold), each group the terms joined by <c>|</c> (one must hold).
+/// <c>A|B&amp;!C</c> is two groups, <c>A|B</c> and <c>!C</c>. <c>Alternatives</c> is the list of groups.
+/// </summary>
 public sealed class DialectNeeds
 {
     public DialectNeeds(string raw, IReadOnlyList<IReadOnlyList<DialectNeedsTerm>> alternatives)
@@ -246,11 +249,19 @@ public sealed class DialectNeeds
 /// <summary>A <c>#$...$</c> reference found in a value.</summary>
 public sealed class DialectReference
 {
-    public DialectReference(string raw, IReadOnlyList<string> path)
+    public DialectReference(string raw, IReadOnlyList<string> path, int start = 0, int length = 0)
     {
         Raw = raw;
         Path = path;
+        Start = start;
+        Length = length;
     }
+
+    /// <summary>Where the reference's text (<c>#$path$</c>, or <c>$path$</c> after the first of a value that starts with <c>#</c>) begins in the value (plan 2164).</summary>
+    public int Start { get; }
+
+    /// <summary>How many characters of the value the reference's text takes, delimiters included (plan 2164).</summary>
+    public int Length { get; }
 
     /// <summary>The text between <c>#$</c> and <c>$</c>.</summary>
     public string Raw { get; }

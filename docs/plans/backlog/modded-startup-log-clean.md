@@ -5,20 +5,26 @@ loaded to the space centre and quit, should leave a log with no `WARNING`/`ERROR
 host gap fixed in the native host (`modhost/`), a message of our own at the wrong level, or a line the original game prints
 too (kept, and listed here as such).
 
-## Baseline (owner's run, 2026-12-03, build 96bc90a, sandbox, all mods)
+Plans 2162 to 2164 worked through the owner's run of 2026-12-03 (build 96bc90a): our own lines at info level, FAR's
+SaveUpgradePipeline, Kerbal Changelog's save, KSPTextureLoader's quit line, ReStock's doubled lines and the FuelTanksPlus patch
+skips are gone (their Outcomes have the numbers).
 
-The batch of plans 2151 to 2161 removed the KSPBurst crash, the ShadowMan duplicate, `PQS.relativeTargetPosition` and the
-TweakScale `StandardPartScaler` error (an older build's log had about 370 error and stack lines; this one has one exception).
-What is left, roughly easiest first. Every item is a guess at the cause until checked:
+## Kept on purpose (the original prints them too)
 
-| # | Line | Likely cause | Guess at size |
-|---|---|---|---|
-| 5 | `[KSPTextureLoader] Failed to initialize DebugUIManager, skipping debug menu registration` | Checked in plan 2162 (kept): `DebugUIManager.Initialize` returns true only when `DebugScreenSpawner.Instance` holds screens named Debug, Database and Debugging whose children (`BottomBar/InputField`, `BottomBar/Button`, `TotalLabel`, `PrintErrorsToScreen` with a `DebugScreenToggle`, a scroll view with a `Scrollbar`) it clones as prefabs, then builds a window prefab from `UIWindowArea`, TMP text and layout groups. An empty spawner still returns false. A stand-in for it is the stock debug toolbar's whole prefab hierarchy, for a developer menu the host draws nowhere. Decide: accept the line (the mod's own message) or build the hierarchy | Medium, only for the line |
-| 7 | `[Kopernicus] No main menu object!` (2) | Checked in plan 2162 (kept): `MainMenuFixer` is a main-menu addon (`Awake` and `Start` each call `FindObjectOfType<MainMenu>`); the host starts the menu's addons at load with no menu scene. A stand-in `MainMenu` with two or more areas would let `Start` go on into the menu scenery: `Kerbin` and `MunPivot` transforms, the stock system prefab's scaled body cloned and turned, `Rotato`, a layer. Scenery nobody sees here and a new source of errors. Decide: accept the line, or hold that addon back in the host | Small to medium, only for the line |
-| 9 | `B9TankSettings: The tank type LiquidFuel/LFO/Xenon already exists` | Either B9PartSwitch's tank-type load runs twice in the host, or two mods define the same type (then the original prints it too); check against the patched config | Small, needs a look |
-| 10 | `Patch skipped: FuelTanksPlus/.../FuelSwitch_FS.cfg ... ReferenceUnresolved #$../RESOURCE[Oxidizer]/maxAmount$` and 7 like it | Our patch engine does not resolve a `#$../NODE[name]/value$` reference from inside a nested node; check whether the tanks lose their fuel-switch setups | Medium: patch engine |
+- `[Restock] No files found matching url ...` (11 lines): 7 old textures named by `Mk2Expansion/M2X.restockwhitelist` and 4
+  `Squad/zDeprecated/...` folders named without the install's `_v1` suffix; none exist on disk (plan 2163).
+- `B9TankSettings: The tank type LiquidFuel/LFO/Xenon already exists`: B9PartSwitch, Mk2Expansion and Near Future Construction
+  define the same tank types (plan 2164).
+
+## Open
+
+| Line | Finding | Next |
+|---|---|---|
+| `[KSPTextureLoader] Failed to initialize DebugUIManager, skipping debug menu registration` | `DebugUIManager.Initialize` needs `DebugScreenSpawner.Instance` with the screens Debug, Database and Debugging and their children cloned as prefabs, then builds a window from `UIWindowArea`, TMP text and layout groups; an empty spawner still fails (plan 2162) | Owner: accept the line, or build the stock debug toolbar's hierarchy for a menu the host never draws |
+| `[Kopernicus] No main menu object!` (2) | `MainMenuFixer` is a main-menu addon (`FindObjectOfType<MainMenu>` in `Awake` and `Start`); the host starts menu addons at load with no menu scene. A stand-in menu would run unseen menu scenery (plan 2162) | Owner (asked 2026-12-03): accept the line, or hold that addon back |
+| Kopernicus exceptions seen with `-mod-log info`: `TextureInfo.isNormalMap` missing, `Material.SetMatrix` missing, "Unable to apply node" | Found by plan 2162's run, not in the owner's default-level log; not diagnosed | Missing stand-in members; check what each loader then skips |
 
 ## Done means
 
 The same run (clean save, standard modded list, `-mod-log` default) leaves no warning or error our side can fix; anything kept
-is listed in this plan's Outcome with the reason (the original prints it too). One test or harness check per host fix.
+is listed above with the reason. One test or harness check per host fix.

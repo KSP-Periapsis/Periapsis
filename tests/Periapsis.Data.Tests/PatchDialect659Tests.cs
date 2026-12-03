@@ -175,10 +175,12 @@ public sealed class PatchDialect659Tests
     {
         var node = One("@PART[a]:NEEDS[A,B&!C|D/Sub]\n{\n}\n");
         var needs = node.Needs!;
-        Assert.Equal(2, needs.Alternatives.Count);
-        Assert.Equal(new[] { "A", "B", "C" }, needs.Alternatives[0].Select(t => t.Name).ToArray());
-        Assert.True(needs.Alternatives[0][2].Negated);
-        Assert.Equal("D/Sub", needs.Alternatives[1][0].Name);
+        // Plan 2164: ',' and '&' separate groups that must all hold; '|' joins the terms of one group.
+        Assert.Equal(3, needs.Alternatives.Count);
+        Assert.Equal(new[] { "A" }, needs.Alternatives[0].Select(t => t.Name).ToArray());
+        Assert.Equal(new[] { "B" }, needs.Alternatives[1].Select(t => t.Name).ToArray());
+        Assert.Equal(new[] { "C", "D/Sub" }, needs.Alternatives[2].Select(t => t.Name).ToArray());
+        Assert.True(needs.Alternatives[2][0].Negated);
         Assert.Contains(DialectConstruct.Needs, node.Constructs);
         Assert.Contains(DialectConstruct.NeedsNegated, node.Constructs);
         Assert.Contains(DialectConstruct.NeedsOr, node.Constructs);

@@ -304,7 +304,7 @@ public static class DialectParser
             var all = item.Needs.Alternatives.SelectMany(a => a).ToList();
             if (all.Any(t => t.Negated))
                 item.Constructs.Add(DialectConstruct.NeedsNegated);
-            if (item.Needs.Alternatives.Count > 1)
+            if (item.Needs.Alternatives.Any(g => g.Count > 1))
                 item.Constructs.Add(DialectConstruct.NeedsOr);
             if (all.Any(t => t.Name.Contains('/')))
                 item.Constructs.Add(DialectConstruct.NeedsPath);
@@ -344,11 +344,12 @@ public static class DialectParser
 
     private static DialectNeeds ParseNeeds(string raw)
     {
+        // Plan 2164: ',' and '&' split the list first and '|' binds tighter, as Module Manager reads it: 'A|B&!C' is (A or B) and not C.
         var alternatives = new List<IReadOnlyList<DialectNeedsTerm>>();
-        foreach (var alt in raw.Split('|'))
+        foreach (var alt in raw.Split(new[] { ',', '&' }, StringSplitOptions.RemoveEmptyEntries))
         {
             var terms = new List<DialectNeedsTerm>();
-            foreach (var term in alt.Split(new[] { ',', '&' }, StringSplitOptions.RemoveEmptyEntries))
+            foreach (var term in alt.Split('|', StringSplitOptions.RemoveEmptyEntries))
             {
                 var t = term.Trim();
                 var neg = t.StartsWith('!');
@@ -545,7 +546,19 @@ public static class DialectParser
         var pos = 0;
         while (true)
         {
+            // Plan 2164: a value that starts with '#$' is a template: every '$path$' after the first reference is one too (`#$a$,$b$;$c$`), as the fuel-switch
+            // patches write their amount lists. Anywhere else only '#$path$' is a reference.
             var start = v.IndexOf("#$", pos, StringComparison.Ordinal);
+            var bare = false;
+            if (item.References.Count > 0 && v.StartsWith("#$", StringComparison.Ordinal))
+            {
+                var next = v.IndexOf('$', pos);
+                if (next >= 0 && (start < 0 || next < start))
+                {
+                    start = next - 1;
+                    bare = true;
+                }
+            }
             if (start < 0)
                 break;
             var end = v.IndexOf('$', start + 2);
@@ -555,7 +568,8 @@ public static class DialectParser
                 break;
             }
             var raw = v[(start + 2)..end];
-            item.References.Add(new DialectReference(raw, SplitTop(raw, '/')));
+            var from = bare ? start + 1 : start;
+            item.References.Add(new DialectReference(raw, SplitTop(raw, '/'), from, end + 1 - from));
             item.Constructs.Add(DialectConstruct.VariableReference);
             pos = end + 1;
         }

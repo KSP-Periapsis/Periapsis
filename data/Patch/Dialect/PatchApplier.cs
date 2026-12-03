@@ -209,21 +209,22 @@ public static class PatchApplier
 
         private bool NeedsOk(DialectNeeds needs)
         {
-            foreach (var alt in needs.Alternatives)
+            // Every group must hold (plan 2164); a group holds when any of its '|' terms does.
+            foreach (var group in needs.Alternatives)
             {
-                var ok = true;
-                foreach (var term in alt)
+                var any = false;
+                foreach (var term in group)
                 {
-                    if (Present(term.Name) == term.Negated)
+                    if (Present(term.Name) != term.Negated)
                     {
-                        ok = false;
+                        any = true;
                         break;
                     }
                 }
-                if (ok)
-                    return true;
+                if (!any)
+                    return false;
             }
-            return needs.Alternatives.Count == 0;
+            return true;
         }
 
         private static int StageGroup(Stmt s) => s.Node.Pass switch
@@ -753,14 +754,17 @@ public static class PatchApplier
         private string? ResolveReferences(DialectValue v)
         {
             var text = v.Value;
+            var sb = new System.Text.StringBuilder();
+            var pos = 0;
             foreach (var reference in v.References)
             {
                 var resolved = Resolve(reference.Path);
                 if (resolved is null)
                     return null;
-                text = text.Replace("#$" + reference.Raw + "$", resolved, StringComparison.Ordinal);
+                sb.Append(text, pos, reference.Start - pos).Append(resolved);
+                pos = reference.Start + reference.Length;
             }
-            return text;
+            return sb.Append(text, pos, text.Length - pos).ToString();
         }
 
         /// <summary>The value a <c>#$a/b/key$</c> path names, read from the tree as it is now; null when a step does not exist (docs/40 §4).</summary>
