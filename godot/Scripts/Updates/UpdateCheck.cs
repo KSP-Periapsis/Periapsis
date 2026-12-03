@@ -908,7 +908,12 @@ public sealed partial class UpdateCheck : Node
             }
             else if (path.StartsWith("/assets/", StringComparison.Ordinal) && path.EndsWith("/SHA256SUMS", StringComparison.Ordinal))
             {
-                var tag = path.Split('/')[2];
+                var tag = KnownTag(path.Split('/')[2]);
+                if (tag is null)
+                {
+                    Write(response, 404, "text/plain", Encoding.UTF8.GetBytes("not found"));
+                    return;
+                }
                 var archive = ArchiveName(tag);
                 var file = BuildArchive(tag);
                 var hash = BadChecksum ? new string('0', 64) : Periapsis.Sim.Updates.Checksums.Sha256Hex(file);
@@ -922,7 +927,12 @@ public sealed partial class UpdateCheck : Node
             }
             else if (path.StartsWith("/storage/", StringComparison.Ordinal))
             {
-                var tag = path.Split('/')[2];
+                var tag = KnownTag(path.Split('/')[2]);
+                if (tag is null)
+                {
+                    Write(response, 404, "text/plain", Encoding.UTF8.GetBytes("not found"));
+                    return;
+                }
                 Write(response, 200, "application/octet-stream", File.ReadAllBytes(BuildArchive(tag)));
             }
             else
@@ -930,6 +940,11 @@ public sealed partial class UpdateCheck : Node
                 Write(response, 404, "text/plain", Encoding.UTF8.GetBytes("not found"));
             }
         }
+
+        /// <summary>The server's own tag equal to <paramref name="requested"/> (taken from the request's path), or null. Archive paths are built only
+        /// from a tag this server lists, never from the request's text, so a crafted path cannot reach a file outside the scratch folder.</summary>
+        private string? KnownTag(string requested) =>
+            Releases.Select(r => r.Tag).Concat(ChannelReleases.Select(c => c.Tag)).FirstOrDefault(t => string.Equals(t, requested, StringComparison.Ordinal));
 
         private string ArchiveName(string tag) => "periapsis-" + tag.TrimStart('v') + UpdatePlatforms.AssetSuffix(_platform);
 

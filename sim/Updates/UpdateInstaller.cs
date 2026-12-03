@@ -253,12 +253,9 @@ public static class UpdateInstaller
     public static void RunTool(string tool, IEnumerable<string> arguments, bool ignoreFailure = false)
     {
         var info = new ProcessStartInfo(tool) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, CreateNoWindow = true };
-#if NET8_0_OR_GREATER
+        // Each argument is passed as its own argv entry (no shell, no joined command line), so a path cannot add options or commands.
         foreach (var argument in arguments)
             info.ArgumentList.Add(argument);
-#else
-        info.Arguments = string.Join(" ", arguments.Select(a => "\"" + a + "\""));
-#endif
         using var process = Process.Start(info) ?? throw new UpdateException(Txt.Get("#PERI_upd_tool_start", tool));
         process.StandardOutput.ReadToEnd();
         process.StandardError.ReadToEnd();
