@@ -224,6 +224,18 @@ Game assets must never be committed — not a texture, not an icon.
 
 `docs/plans/how-to-implement-a-plan.md` describes how larger changes are planned and reviewed.
 
+## Supporting the project
+
+Periapsis is free and stays free. Every feature is in every build, and nothing is ever sold or locked behind a payment.
+
+The ready builds are not code-signed yet. Windows warns before it starts an unknown program (SmartScreen), and macOS refuses an
+unnotarised app until you allow it by hand in its security settings. Signing makes both warnings go away and lets the self-updater
+check that a release really came from this project, not only that it arrived undamaged. Signing costs money every year: Apple's
+developer membership for notarising the macOS build, and a code-signing certificate or signing service for the Windows build.
+
+Donations through the **Sponsor** button at the top of this repository go to those signing costs first, and then to build and
+hosting costs. They are not payment for the game: you still need your own copy of the original game, and Periapsis ships none of it.
+
 ## Licence
 
 Apache-2.0 — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). The reasoning, including why plain GPLv3
