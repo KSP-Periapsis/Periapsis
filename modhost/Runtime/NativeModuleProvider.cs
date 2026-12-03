@@ -3703,12 +3703,41 @@ public sealed partial class NativeModuleProvider : IExternalModuleProvider, IExt
             var key = id;
             for (var n = 2; !seen.Add(key); n++)
                 key = id + "#" + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var normal = filter.PeriapsisIcon?.Normal;
+            var normal = ReadablePicture(filter.PeriapsisIcon?.Normal, filter.PeriapsisIcon?.Selected);
             var picture = (normal as UnityEngine.Texture2D is { } t ? PublishedTexture(t) : null) ?? normal?.name ?? "";
             made.Add(new ExternalPartFilter(key, KSP.Localization.Localizer.Format(parent.button.categorydisplayName ?? ""),
                 KSP.Localization.Localizer.Format(filter.button.categorydisplayName ?? id), picture, names));
         }
         return _partFilters = made;
+    }
+
+    /// <summary>
+    /// Plan 2165: the picture of a filter button on our dark icon bar. A mod draws its normal icon dark (Community Category Kit's own, Near Future Launch
+    /// Vehicles', SCANsat's: about 36 of 255 grey) for the original's light button face and its selected icon light; on our dark button the normal one
+    /// is nearly invisible. When the normal picture is dark and the selected one is clearly lighter, the selected one is drawn (our selected state is the
+    /// button's own look), otherwise the normal one is kept. No mod is named: the rule reads the pixels.
+    /// </summary>
+    public static UnityEngine.Texture? ReadablePicture(UnityEngine.Texture? normal, UnityEngine.Texture? selected)
+    {
+        if (normal is not UnityEngine.Texture2D n || selected is not UnityEngine.Texture2D s || !n.PeriapsisHasPixels || !s.PeriapsisHasPixels)
+            return normal;
+        const double DarkBelow = 0.45, LighterBy = 0.2;
+        var ln = CoverageLuminance(n);
+        return ln < DarkBelow && CoverageLuminance(s) > ln + LighterBy ? selected : normal;
+    }
+
+    /// <summary>Plan 2165: the mean brightness (0 to 1) of the pixels a picture draws, each weighted by its alpha; 0 for a picture that draws nothing.</summary>
+    private static double CoverageLuminance(UnityEngine.Texture2D tex)
+    {
+        var rgba = tex.PeriapsisRgbaTopDown();
+        double sum = 0, weight = 0;
+        for (var i = 0; i + 3 < rgba.Length; i += 4)
+        {
+            var a = rgba[i + 3] / 255.0;
+            sum += a * (0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2]) / 255.0;
+            weight += a;
+        }
+        return weight > 0 ? sum / weight : 0;
     }
 
     /// <summary>Plan 2067 (harness diagnostic): one line per rail button, the title chosen and the name-like strings found on its callback's target.</summary>

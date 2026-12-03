@@ -189,6 +189,19 @@ public sealed class EditorShipTests : IDisposable
             Assert.All(filters, f => Assert.NotEmpty(f.Parts)); // the mod skips a filter with no part (its own log line)
             Assert.All(filters, f => Assert.False(string.IsNullOrWhiteSpace(f.Title)));
             Assert.All(filters, f => Assert.False(string.IsNullOrWhiteSpace(f.Group))); // each sits under the function category the mod found
+            // Plan 2165: every picture is readable on the head's dark button (the mods' normal icons are dark, their selected icons light).
+            Assert.All(filters, f =>
+            {
+                Assert.True(ExternalTextures.TryGet(f.TextureName, out var px), "published picture: " + f.Title);
+                double sum = 0, weight = 0;
+                for (var i = 0; i + 3 < px.Rgba.Length; i += 4)
+                {
+                    var a = px.Rgba[i + 3] / 255.0;
+                    sum += a * (0.2126 * px.Rgba[i] + 0.7152 * px.Rgba[i + 1] + 0.0722 * px.Rgba[i + 2]) / 255.0;
+                    weight += a;
+                }
+                Assert.True(weight > 0 && sum / weight > 0.45, $"{f.Title}: the picture is too dark for the dark button ({sum / Math.Max(weight, 1e-9):F2})");
+            });
             var parts = PartLoader.LoadedPartsList;
             var eva = filters.FirstOrDefault(f => f.TextureName.EndsWith("KIS/Textures/EVAItemsFilterIcon", StringComparison.Ordinal)); // a picture the host published: "external-texture:<n>:<name>"
             Assert.NotNull(eva);
