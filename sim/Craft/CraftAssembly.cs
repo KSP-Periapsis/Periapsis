@@ -43,7 +43,8 @@ public readonly record struct CraftAssemblyPart(
     string? JettisonOnly = null, // plan 1534: this part IS those released objects (the debris vessel's one part): it draws only the objects named here; null: a whole part
     string? SymmetryGroupId = null, // plan 1732: the part's symmetry set (CraftSymmetryGroups), so a steering setting reaches its counterparts; null: no counterpart
     double EngineThrustFactor = 1.0, // plan 2055: the part's stock engine thrust as a DLL module's rescale left it, over the config's (1 = stock; thrust and fuel flow follow it)
-    double ExternalMassKg = 0.0) // what a mod's module (KIS's inventory) added to or took from the part's mass in flight since the craft was built (signed); part of MassKg, kept by the live-mass refresh
+    double ExternalMassKg = 0.0, // what a mod's module (KIS's inventory) added to or took from the part's mass in flight since the craft was built (signed); part of MassKg, kept by the live-mass refresh
+    double ModelScale = 1.0) // plan 2168: the factor a DLL module's rescale (TweakScale) drew the part at against its stock size, as the editor draws it (1 = stock); the head scales the part's model by it
 {
     /// <summary>
     /// A point or vector given in the part's own axes, with the part's flip applied (plan 638): the component along <see cref="MirrorAxis"/> negated. The identity for a part that is not flipped.
@@ -266,6 +267,8 @@ public sealed class CraftAssembly
                 mass = total > 0 ? total : null;
             }
 
+            var modelScale = catalogue is null ? 1.0 : CraftModuleMass.ModelScale(cp, def, catalogue); // plan 2168
+
             parts.Add(new CraftAssemblyPart(
                 cp.PartValue, cp.GetPartName(), pose, mass, ReadStage(cp),
                 AftExtentBelowOrigin(def?.WithVariant(PartVariantsData.SavedSelection(cp))), // plan 380: the saved variant's nodes
@@ -294,8 +297,9 @@ public sealed class CraftAssembly
                 MirrorAxis: cp.MirrorAxis,
                 SymmetryGroupId: symmetryGroups[i],
                 EngineThrustFactor: catalogue is null ? 1.0 : CraftModuleMass.EngineThrustFactor(cp, def, catalogue), // plan 2055: a rescaled engine's thrust
+                ModelScale: modelScale, // plan 2168: a rescaled part is drawn at its size
                 KeptModules: catalogue is null ? null : ModuleSupport.For(catalogue).KeptNodesOf(cp.ChildNodes),
-                B9Key: def?.B9ExtentKey,
+                B9Key: Periapsis.Data.Parts.PartExtentKey.WithSize(def?.B9ExtentKey, modelScale), // plan 2168: a rescaled part's box and hull are its stock ones at its size
                 ShroudHidden: ReadShroudHidden(cp) ? true : null));
 
             foreach (var link in cp.Links)

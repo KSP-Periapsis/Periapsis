@@ -977,7 +977,8 @@ public sealed class VesselNodes
         if (partsKey is not null && _layoutKeyUsable && ReferenceEquals(partsKey, _layoutKey) && parts.Count == _layoutKeyCount && _layout is not null
             && ReferenceEquals(parts[0].PartName, _layoutFirstName) && ReferenceEquals(parts[parts.Count - 1].PartName, _layoutLastName))
             return;
-        var layout = string.Join("|", parts.Select(p => p.PartName)) + "#" + parts.Count;
+        // Plan 2168: a part drawn at another size than stock (a rescaled part) is another node set than the same part at stock size, so its factor is part of the layout.
+        var layout = string.Join("|", parts.Select(p => Math.Abs(p.ModelScale - 1.0) > 1e-9 ? p.PartName + "*" + p.ModelScale.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : p.PartName)) + "#" + parts.Count;
         if (parts.Any(p => CrewFigureRules.IsCrewOrFlagPart(p.PartName)))
             layout += "|" + (CrewRole?.Invoke() ?? "") + "|" + (CrewFemale?.Invoke() == true ? "f" : "m") + (CrewSlim?.Invoke() == true ? "s" : "");
         if (layout == _layout)
@@ -1566,6 +1567,9 @@ public sealed class VesselNodes
             var clone = figure
                 ? (string.Equals(part.PartName, DemoFreePlaySession.FlagPartName, StringComparison.Ordinal) ? CrewFigureNodes.BuildFlag(part.FlagUrl ?? FlagLibrary.Agency) : BuildCrew())
                 : rock ? HeldRockBuilder!(part.RockSeed, part.RockRadiusMetres) : InstancePart(part.PartName);
+            // Plan 2168: a part a DLL module resized (TweakScale) is drawn at that size, as the editor draws it; once here, when the node is built (before the rest poses are captured), never per frame.
+            if (!figure && !rock && Math.Abs(part.ModelScale - 1.0) > 1e-9)
+                clone.Scale *= (float)part.ModelScale;
             holder.AddChild(clone);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.instance-part", ref lapR);
             if (figure)

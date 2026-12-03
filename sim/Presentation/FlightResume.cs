@@ -64,7 +64,12 @@ public static class FlightResume
             // Plan 663: a part the catalogue does not hold is left out and the player is told (once for the whole save).
             var vessel = catalogue is null ? loadedVessel : WithoutMissingParts(loadedVessel, catalogue, missingReports);
             if (vessel is { } kept)
+            {
+                // Plan 2168: a part a DLL module rescaled (TweakScale) is drawn and given a hull at its size, as in a flight launched from the editor.
+                if (catalogue is not null && kept.AssemblyParts is { Count: > 0 } savedParts && Periapsis.Sim.Craft.CraftModuleMass.WithModelScales(savedParts, catalogue) is var sized && !ReferenceEquals(sized, savedParts))
+                    kept = kept with { AssemblyParts = sized };
                 session.World.AddVessel(kept);
+            }
         }
         if (missingReports.Count > 0)
         {

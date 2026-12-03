@@ -39,6 +39,41 @@ public static class CraftModuleMass
     }
 
     /// <summary>
+    /// Plan 2168: the factor a DLL module's rescale (TweakScale) drew the part at against its stock size: the same <see cref="ExternalPartScale.ScaleRatio"/> the editor
+    /// scales the part's model by (<c>EditorScene.SizeRatioOf</c>). 1 for a part no module resized, one with no saved module state, or without a provider.
+    /// </summary>
+    public static double ModelScale(CraftPart craftPart, PartDefinition? definition, IReadOnlyDictionary<string, PartDefinition> catalogue)
+    {
+        if (ExternalModules.Provider is null || definition is null)
+            return 1.0;
+        var kept = ModuleSupport.For(catalogue).KeptNodesOf(craftPart.ChildNodes);
+        if (kept is not { Count: > 0 })
+            return 1.0;
+        return ExternalModules.PartScale(definition, kept) is { } scale && scale.ScaleRatio > 0 ? scale.ScaleRatio : 1.0;
+    }
+
+    /// <summary>
+    /// Plan 2168: <paramref name="parts"/> of a saved flight (read with no catalogue, so no part has its size yet) with each rescaled part's <see cref="CraftAssemblyPart.ModelScale"/>
+    /// and its extent key set from its saved module state, as <see cref="CraftAssembly.Build"/> does for a craft launched from the editor. The same list when no part is resized.
+    /// </summary>
+    public static IReadOnlyList<CraftAssemblyPart> WithModelScales(IReadOnlyList<CraftAssemblyPart> parts, Periapsis.Data.Parts.PartCatalogue catalogue)
+    {
+        if (ExternalModules.Provider is null)
+            return parts;
+        List<CraftAssemblyPart>? changed = null;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var p = parts[i];
+            if (p.KeptModules is not { Count: > 0 } kept || !catalogue.TryGet(p.PartName, out var def) || def is null
+                || ExternalModules.PartScale(def, kept) is not { } scale || scale.ScaleRatio <= 0 || System.Math.Abs(scale.ScaleRatio - 1.0) < 1e-9)
+                continue;
+            changed ??= new List<CraftAssemblyPart>(parts);
+            changed[i] = p with { ModelScale = scale.ScaleRatio, B9Key = Periapsis.Data.Parts.PartExtentKey.WithSize(def.B9ExtentKey, scale.ScaleRatio) };
+        }
+        return changed ?? parts;
+    }
+
+    /// <summary>
     /// The saved state a module sizes a craft part from: its kept MODULE nodes with its RESOURCE and ATTACHNODE nodes (plan 1775), or null when the part saved none
     /// (a default tank: the module gives its default size).
     /// </summary>

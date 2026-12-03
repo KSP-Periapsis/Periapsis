@@ -565,7 +565,8 @@ public static class SimPresentationAdapter
                 rockSeed, rockRadius, p.ShroudHidden ?? false, p.CradleReleased ?? false, p.CradleOnly ?? false,
                 moduleStates is not null && moduleStates.TryGetValue(p.PartInstanceId, out var moduleState) ? moduleState : 0.0,
                 p.JettisonedObjects, p.JettisonOnly,
-                hiddenModelObjects is not null && hiddenModelObjects.TryGetValue(p.PartInstanceId, out var hiddenObjects) ? hiddenObjects : null));
+                hiddenModelObjects is not null && hiddenModelObjects.TryGetValue(p.PartInstanceId, out var hiddenObjects) ? hiddenObjects : null,
+                p.ModelScale));
         }
         var made = new RenderPartsMemo(
             wheelStatesByInstanceId, activatedPartIds, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId,

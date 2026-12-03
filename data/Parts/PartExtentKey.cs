@@ -9,6 +9,21 @@ namespace Periapsis.Data.Parts;
 /// </summary>
 public static class PartExtentKey
 {
+    /// <summary>Plan 2168: the marker a part drawn at another size than stock carries at the end of its B9 key (<see cref="WithSize"/>); <see cref="ScaledPartTable{T}"/> reads the ratio after it.</summary>
+    public const string SizeMarker = "sz=";
+
+    /// <summary>
+    /// Plan 2168: <paramref name="b9Key"/> with the size ratio of a part a DLL module rescaled (TweakScale) added, so a table wrapped in <see cref="ScaledPartTable{T}"/> answers with
+    /// the part's box and hull at that size. A ratio of 1 (stock) leaves the key as it is.
+    /// </summary>
+    public static string? WithSize(string? b9Key, double ratio)
+    {
+        if (Math.Abs(ratio - 1.0) < 1e-9)
+            return b9Key;
+        var size = SizeMarker + ratio.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        return b9Key is null ? size : b9Key + "|" + size;
+    }
+
     /// <summary>The key of the box of <paramref name="partKey"/> for a saved variant name (null or empty: the plain key).</summary>
     public static string Of(string partKey, string? variant) =>
         string.IsNullOrWhiteSpace(variant) ? partKey : partKey.Replace('.', '_') + "#" + variant.Trim();

@@ -367,6 +367,7 @@ public static class DockingMagnet
                 CrewMassKg: part.CrewMassKg,
                 ExternalMassKg: part.ExternalMassKg,
                 CrossFeed: part.CrossFeed,
+                ModelScale: part.ModelScale, // plan 2168
                 KeptModules: part.KeptModules)); // plan 697: a held asteroid's module state (and any module this build keeps unread) goes with the part
         }
 

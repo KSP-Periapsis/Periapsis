@@ -175,7 +175,7 @@ public sealed partial class DemoFreePlaySession
             }
             // The part weighs the new subtype's dry mass, what its tanks hold now and the people seated in it (a part with no tank left is not touched by the live refresh).
             var mass = newDryKg - LiveMassRefresh.ReleasedKg(p, CradleKgByPartName()) + (inv.Tanks.Where(t => string.Equals(t.OwnerPartInstanceId, partInstanceId, StringComparison.Ordinal) && !managed.Contains(t.Definition.Name)).Sum(t => t.ContentsMassKg) + addedKg) + p.CrewMassKg;
-            fresh.Add(p with { KeptModules = newKept, B9Key = newBound.B9ExtentKey, MassKg = mass > 0 ? mass : null });
+            fresh.Add(p with { KeptModules = newKept, B9Key = Periapsis.Data.Parts.PartExtentKey.WithSize(newBound.B9ExtentKey, p.ModelScale), MassKg = mass > 0 ? mass : null });
         }
 
         var dry = inv.DryMassKg + (newDryKg - oldDryKg);

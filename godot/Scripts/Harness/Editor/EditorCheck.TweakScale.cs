@@ -89,6 +89,7 @@ public sealed partial class EditorCheck
             report["sliderBefore"] = window?.SliderText(sliderId);
             report["scaleIntervalsBefore"] = ModStateProbe.EditorTweakScaleIntervals("tweakScale").ToArray(); // plan 2055: the steps the mod offers (its scale field)            report["resourcesBefore"] = window?.ResourceLines.Select(l => l.Text).ToArray(); // plan 1789: the window's fill readout
             Shot("editor-tweakscale-before.png"); // plan 1789: the part at stock size, before the slider moves
+            report["editorExtentStock"] = SortedExtent(BoundsOf(0)); // plan 2168: the drawn mesh box of the part at stock size (metres, sorted)
             var slider = window?.SliderFor(sliderId);
             report["sliderMin"] = slider?.MinValue;
             report["sliderMax"] = slider?.MaxValue;
@@ -111,6 +112,7 @@ public sealed partial class EditorCheck
             report["keptAfter"] = (Editor.Draft.KeptModulesOf(entry) ?? Array.Empty<Periapsis.Data.Config.ConfigNode>())
                 .Select(n => n.Name + ":" + string.Join(",", n.GetValues("name")) + " currentScale=" + string.Join(",", n.GetValues("currentScale")) + " mass=" + string.Join(",", n.GetValues("mass"))).ToArray();
             Shot("editor-tweakscale-set.png");
+            report["editorExtentScaled"] = SortedExtent(BoundsOf(0)); // plan 2168: what the editor draws at the set scale
         });
         // Plan 1841: a craft with nobody aboard and no probe core is refused at Launch (plan 832; the status line says so, nothing else does), and the
         // run then waited ten minutes for a flight that never came. The root gets a probe core on its bottom node, as a player stacks one, before the save.
@@ -152,6 +154,8 @@ public sealed partial class EditorCheck
                 Editor.Draft.KeptModulesOf(entry)) is { EngineMaxThrustKn: var kn } ? kn : null;
             report["craftFactor"] = Periapsis.Sim.World.ExternalModules.Provider is null ? "no provider" : "provider";
             Shot("editor-tweakscale-reloaded.png");
+            report["editorExtentReloaded"] = SortedExtent(BoundsOf(0)); // plan 2168: the reloaded part, the box the flight is compared with
+            report["editorPartGapM"] = Editor.Draft.Entries.Count > 1 ? (Centre(BoundsOf(0)) - Centre(BoundsOf(1))).Magnitude : double.NaN; // plan 2168: root centre to core centre
             // The launch below can stall the run (a flight that never starts), so the numbers so far are written first.
             File.WriteAllText(Path.Combine(_outDir, "harness-tweakscale-checkpoint.json"), HarnessJson.Serialize(report, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
             Editor.PartWindows.CloseAll();
@@ -186,6 +190,17 @@ public sealed partial class EditorCheck
             report["launchedMassKg"] = session.PrimaryPhysics?.Mass ?? double.NaN;
             Check(session.VesselCount == 1 && session.IsLanded, "the reloaded fuel tank must stand on the pad");
             Shot("editor-tweakscale-launched.png");
+            ReportFlightPartSizes(report, session, "flight");
+            // Plan 2168: the same flight resumed from a save (the vessel's saved text applied to the live session, as the start menu's Load does into a fresh one); its parts are drawn again from the loaded list.
+            report["resumeText"] = session.World.ToFlightSaveText().Length;
+            FlightResume.Apply(session, session.World.ToFlightSaveText(), Flight!.Vessel!.Catalogue);
+        });
+        Wait(1.0);
+        Do(() =>
+        {
+            var session = Flight!.Session!;
+            ReportFlightPartSizes(report, session, "resumed");
+            Shot("editor-tweakscale-resumed.png");
             // Plan 2055: the flight's applied thrust at full throttle with the stage pressed (the engine lit).
             session.SetControls(session.CurrentControls with { Throttle = 1.0, StageRequested = true });
         });
@@ -197,6 +212,57 @@ public sealed partial class EditorCheck
             report["thrustAfterMassKg"] = session.PrimaryPhysics?.Mass ?? double.NaN;
             Shot("editor-tweakscale-thrust.png");
         });
+    }
+
+    private static double[] SortedExtent((Vec3 Min, Vec3 Max) b) => Extent(b).OrderBy(v => v).Select(v => Math.Round(v, 4)).ToArray();
+
+    /// <summary>
+    /// Plan 2168: the drawn size of the flight's first two parts (the scaled root and the part under it) and of the vessel's hull. Each part's visible meshes are boxed in the part holder's own frame (sorted
+    /// side lengths, metres, to compare with the editor's), the gap is root centre to second part's centre (metres), and the hull is the box of the contact points (sorted sides).
+    /// </summary>
+    private void ReportFlightPartSizes(Dictionary<string, object?> report, DemoFreePlaySession session, string prefix)
+    {
+        var parts = session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts;
+        var vessel = Flight?.Vessel;
+        if (parts is not { Count: > 0 } || vessel is null)
+            return;
+        var centres = new List<Vector3>();
+        for (var i = 0; i < Math.Min(2, parts.Count); i++)
+        {
+            var holder = vessel.PartHolder(parts[i].PartInstanceId);
+            if (holder is null)
+                continue;
+            var toHolder = holder.GlobalTransform.AffineInverse();
+            Vector3? min = null, max = null;
+            foreach (var mesh in holder.FindChildren("*", "MeshInstance3D", true, false).Cast<MeshInstance3D>().Where(m => m.IsVisibleInTree() && m.Mesh is not null))
+            {
+                var box = mesh.GetAabb();
+                for (var c = 0; c < 8; c++)
+                {
+                    var corner = box.Position + new Vector3((c & 1) != 0 ? box.Size.X : 0, (c & 2) != 0 ? box.Size.Y : 0, (c & 4) != 0 ? box.Size.Z : 0);
+                    var p = toHolder * (mesh.GlobalTransform * corner);
+                    min = min is { } lo ? new Vector3(Math.Min(lo.X, p.X), Math.Min(lo.Y, p.Y), Math.Min(lo.Z, p.Z)) : p;
+                    max = max is { } hi ? new Vector3(Math.Max(hi.X, p.X), Math.Max(hi.Y, p.Y), Math.Max(hi.Z, p.Z)) : p;
+                }
+            }
+            if (min is { } a && max is { } b)
+            {
+                var size = b - a;
+                report[$"{prefix}Part{i}Extent"] = new[] { size.X, size.Y, size.Z }.OrderBy(v => v).Select(v => Math.Round((double)v, 4)).ToArray();
+                centres.Add(holder.GlobalTransform * ((a + b) * 0.5f));
+            }
+            report[$"{prefix}Part{i}ModelScale"] = Flight!.Vessel!.PartHolder(parts[i].PartInstanceId)?.GetChildOrNull<Node3D>(0)?.Scale.X;
+        }
+        if (centres.Count == 2)
+            report[$"{prefix}PartGapM"] = Math.Round((double)(centres[0] - centres[1]).Length(), 4);
+        var hull = session.HullPointsVesselFrame;
+        if (hull.Count > 0)
+        {
+            var lo = new Vec3(hull.Min(h => h.X), hull.Min(h => h.Y), hull.Min(h => h.Z));
+            var hi = new Vec3(hull.Max(h => h.X), hull.Max(h => h.Y), hull.Max(h => h.Z));
+            report[$"{prefix}HullExtent"] = SortedExtent((lo, hi));
+            report[$"{prefix}HullPoints"] = hull.Count;
+        }
     }
 
     /// <summary>Plan 1841: how long the launch may take to start a flight after the press, seconds (the flight's load is 40 to 90 s on the full mod set).</summary>

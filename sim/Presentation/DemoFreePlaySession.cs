@@ -3107,7 +3107,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             laddersByPartName = models.Ladders;
             airlocksByPartName = models.Airlocks;
             roboticGeometryByPartName = models.Robotics;
-            hullPointsByPartName = models.HullPoints;
+            hullPointsByPartName = models.HullPoints is { } modelHulls
+                ? new Data.Parts.ScaledPartTable<Data.Geometry.Vec3d[]>(modelHulls, Data.Parts.ScaledPartTable<Data.Geometry.Vec3d[]>.ScaleHull) // plan 2168: a rescaled part's hull at its size
+                : null;
             rcsByPartName = models.Rcs;
             rcsResolutionFailure = models.RcsFailure;
             CreateLap("RCS directions");
@@ -3158,7 +3160,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 Data.Parts.PartMeshBounds.MergeInto(extentByPartName, meshBoxes);
 
             dragCubesByPartName = dragCubeByPartName;
-            partExtentsByPartName = extentByPartName;
+            // Plan 2168: a part a DLL module rescaled (TweakScale) has its stock box at its size (the part's extent key carries the ratio, PartExtentKey.WithSize).
+            partExtentsByPartName = new Data.Parts.ScaledPartTable<Data.Parts.DragCube>(extentByPartName, Data.Parts.ScaledPartTable<Data.Parts.DragCube>.ScaleBox);
             CreateLap("drag cube and extent joins");
 
             // Electrical joins: solar panels, batteries, and EC consumers, keyed by part name.

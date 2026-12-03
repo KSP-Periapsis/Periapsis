@@ -104,8 +104,10 @@ public readonly struct RenderPartSnapshot
         double moduleState = 0.0,
         string? jettisonedObjects = null,
         string? jettisonOnly = null,
-        string? hiddenModelObjects = null)
+        string? hiddenModelObjects = null,
+        double modelScale = 1.0)
     {
+        ModelScale = modelScale;
         HiddenModelObjects = hiddenModelObjects;
         JettisonedObjects = jettisonedObjects;
         JettisonOnly = jettisonOnly;
@@ -167,6 +169,12 @@ public readonly struct RenderPartSnapshot
     /// draw it), a name with a leading <c>+</c> one it turned on (the head draws it). Null: none.
     /// </summary>
     public string? HiddenModelObjects { get; }
+
+    /// <summary>
+    /// Plan 2168: the factor the part's model is drawn at against the stock size (<see cref="Periapsis.Sim.Craft.CraftAssemblyPart.ModelScale"/>: a DLL module's rescale, TweakScale);
+    /// 1 for a part no module resized. The head scales the part's model by it, as the editor does.
+    /// </summary>
+    public double ModelScale { get; }
 
     /// <summary>Plan 1534: this part is the released objects (the debris vessel's one part): the head draws only the objects named here (comma separated). Null: a whole part.</summary>
     public string? JettisonOnly { get; }
