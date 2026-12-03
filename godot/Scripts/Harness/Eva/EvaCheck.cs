@@ -319,6 +319,9 @@ public sealed partial class EvaCheck
     /// </summary>
     private void FigureShot(string file, double radius = 2.2)
     {
+        // Diagnostic: PERIAPSIS_EVA_RADIUS=<metres> moves the camera nearer (or farther) than the default for the figure pictures (plan 2166: a close picture of the pack).
+        if (radius < 2.5 && double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_EVA_RADIUS"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var closer) && closer > 0.2)
+            radius = closer;
         var centre = _vessel.Root.GlobalPosition + DrawnUp() * 0.15f;
         var occluders = new List<MeshInstance3D>();
         for (var i = 0; i < _session.World.Vessels.Count; i++)
@@ -1231,6 +1234,7 @@ public sealed partial class EvaCheck
     /// <summary>The scenario's JSON object.</summary>
     public object Report()
     {
+        PackFlagReport();
         var done = _stage == "done";
         if (!done)
             Failed = true;

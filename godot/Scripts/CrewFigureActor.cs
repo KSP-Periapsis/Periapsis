@@ -220,6 +220,8 @@ public sealed partial class CrewFigureActor : Node3D
         var pending = new List<SkinNodes.Pending>();
         var rigid = new List<(MeshInstance3D Instance, string Bone, Transform3D Bind, bool Visible)>();
         var showAll = System.Environment.GetEnvironmentVariable(ShowAllVariable) == "1";
+        var packFollowers = new List<(MeshInstance3D Instance, Node3D Holder, bool Visible)>();
+        string? packBone = null;
 
         void Walk(ObjectNode node, Node3D parent, string path, bool isRoot, bool visible)
         {
@@ -261,6 +263,11 @@ public sealed partial class CrewFigureActor : Node3D
                     {
                         // One bone, weight 1: a rigid part. It hangs from its bone with the bind pose as its own transform.
                         rigid.Add((instance, skin.BoneNames[0], SkinNodes.BindPose(skin.BindPoses, 0), shown));
+                        if (path == PackBasePath)
+                        {
+                            packBone = skin.BoneNames[0];
+                            PackBase = instance;
+                        }
                         if (isHelmetPiece)
                             _helmetPieces.Add(instance);
                         if (isHeadPiece)
@@ -276,7 +283,15 @@ public sealed partial class CrewFigureActor : Node3D
                 else
                 {
                     var instance = new MeshInstance3D { Name = "mesh", Mesh = local };
-                    holder.AddChild(instance);
+                    if (path.StartsWith(JetpackPrefix, StringComparison.Ordinal))
+                    {
+                        // Plan 2166: an unskinned piece of the pack (the flag patch) hangs from a node that no clip moves; it is moved to the pack's bone below.
+                        packFollowers.Add((instance, holder, shown));
+                    }
+                    else
+                    {
+                        holder.AddChild(instance);
+                    }
                 }
             }
             foreach (var child in node.Children)
@@ -298,8 +313,45 @@ public sealed partial class CrewFigureActor : Node3D
             instance.Visible = visible;
             bone.AddChild(instance);
         }
+        HangPackFollowers(packFollowers, packBone, byName);
         _skin = SkinNodes.Attach(this, pending);
         _skin?.SetProcess(false);
+    }
+
+    /// <summary>Env <c>PERIAPSIS_CREW_PACK_FLAG=rest</c>: the flag patch stays on its prefab node, as before plan 2166 (diagnostic: the before picture and measurement).</summary>
+    public const string PackFlagVariable = "PERIAPSIS_CREW_PACK_FLAG";
+
+    /// <summary>The flag patch's mesh on the pack, or null (harness).</summary>
+    public MeshInstance3D? PackFlagDecal { get; private set; }
+
+    /// <summary>The pack's base mesh, the one the flag patch is measured against (harness).</summary>
+    public MeshInstance3D? PackBase { get; private set; }
+
+    /// <summary>The prefab node the pack hangs under: a plain node, not a bone, so no clip moves it.</summary>
+    private const string JetpackPrefix = "model01/jetpack01/";
+
+    /// <summary>The pack's base mesh, a rigid mesh on the pack's bone: its bone is the one the pack's unskinned pieces are hung from.</summary>
+    private const string PackBasePath = "model01/jetpack01/jetpack_base01";
+
+    /// <summary>
+    /// Plan 2166: an unskinned mesh under the pack's node (<c>kbEVA_flagDecals</c>, the agency flag patch) hung from that node, which no clip moves, so it stayed where the prefab's rest
+    /// pose put it while the pack followed the body. It now hangs from the pack's own bone at the pose it has in the prefab's rest pose (the bone's rest transform undone, then the
+    /// patch's own chain), so it moves with the bone in every clip. The mesh moves, not its holder, because the clip player writes every holder's transform each frame.
+    /// </summary>
+    private void HangPackFollowers(List<(MeshInstance3D Instance, Node3D Holder, bool Visible)> followers, string? boneName, Dictionary<string, Node3D> byName)
+    {
+        foreach (var (instance, holder, visible) in followers)
+        {
+            PackFlagDecal = instance;
+            if (boneName is null || !byName.TryGetValue(boneName, out var bone) || System.Environment.GetEnvironmentVariable(PackFlagVariable) == "rest")
+            {
+                holder.AddChild(instance);
+                continue;
+            }
+            instance.Transform = SkinNodes.RelativeTo(bone, this).AffineInverse() * SkinNodes.RelativeTo(holder, this);
+            instance.Visible = visible;
+            bone.AddChild(instance);
+        }
     }
 
     private static Material MaterialFor(Func<SceneMaterialEntry, Material>? materials, SceneMaterialEntry[]? entries, int index)

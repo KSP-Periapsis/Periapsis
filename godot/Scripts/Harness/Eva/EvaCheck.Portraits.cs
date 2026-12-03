@@ -57,6 +57,7 @@ public sealed partial class EvaCheck
     /// <summary>Called once per harness frame.</summary>
     private void ProbeFrame()
     {
+        PackFlagSample();
         var now = Time.GetTicksUsec();
         if (_probeOn && _probeLast != 0)
         {
