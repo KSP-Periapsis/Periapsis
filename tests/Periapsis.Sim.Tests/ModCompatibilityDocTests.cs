@@ -62,10 +62,10 @@ public class ModCompatibilityDocTests
             new ModCensusRow("Firespitter", "Firespitter", "7.17.0", 83, 59, new[] { new KeyValuePair<string, int>("FSwing", 4) }),
         };
         var block = ModCompatibilityDoc.Block(rows);
-        // Plan 1728: the notes' status words are the table's; SCANsat is "Works with gaps" (its notes row, plan 1795), Firespitter has no row status yet.
+        // Plan 1728: the notes' status words are the table's; SCANsat is "Works with gaps" (its notes row, plan 1795), Firespitter is "Works with gaps" too (plan 1810).
         Assert.Contains("| `SCANsat` | 21.1.0.0 | Works with gaps | 20 | 0 | none |", block);
-        Assert.Contains("| `Firespitter` | 7.17.0 | Not loaded | 83 | 59 | `FSwing` (4) |", block);
-        Assert.Contains("2 mod folders: Works 0, Works with gaps 1, Broken 0, Not loaded 1. Parts 103, of which 59 declare a module with no behaviour.", block);
+        Assert.Contains("| `Firespitter` | 7.17.0 | Works with gaps | 83 | 59 | `FSwing` (4) |", block);
+        Assert.Contains("2 mod folders: Works 0, Works with gaps 2, Broken 0, Not loaded 0. Parts 103, of which 59 declare a module with no behaviour.", block);
     }
 
     [Fact]
