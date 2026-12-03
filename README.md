@@ -10,6 +10,8 @@ The model is the one OpenMW and OpenTTD use: original engine code, player-suppli
 - A simulation core with no engine dependency, and a Godot 4 (double-precision) presentation layer on top of it.
 - Moddable by design rather than by accident.
 
+**Community:** join the [Periapsis Discord](https://discord.gg/kw84DAQuT) for questions, bug reports and builds.
+
 **You need your own legally obtained copy of the original game.** Periapsis will not run a flight
 scene without one; there is a small set of synthetic demo files for the headless tools, but the real
 content comes from your install, read in place and never copied or modified.
