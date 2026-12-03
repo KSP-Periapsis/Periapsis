@@ -780,6 +780,9 @@ public sealed partial class DemoFreePlaySession
 
     private IExternalModuleProvider? _externalLinksGivenTo; // plan 1760
 
+    /// <summary>Plan 2169: false for the ticks of a rendered frame before its last (<see cref="StepFrame"/> sets it), so the mods' GUI pass runs once a frame under physics warp; true for any other step.</summary>
+    private bool _externalGuiPassDue = true;
+
     /// <summary>
     /// Plan 1932: PERIAPSIS_MOD_LAPS=1 (with the frame profiler) gives the external-module step its own laps (<c>ext.*</c>), so the time the profile did not
     /// name is named. A lap is a no-op while the profiler is off (its mark is 0).
@@ -868,6 +871,7 @@ public sealed partial class DemoFreePlaySession
         ExternalModules.AeroPartBuffer = StressAeroBufferForStep();
         try
         {
+            provider.SetGuiPassDue(_externalGuiPassDue); // plan 2169: one GUI pass a rendered frame, not one a tick
             provider.Step(seconds, views.Select(v => v.View).ToList());
         }
         finally

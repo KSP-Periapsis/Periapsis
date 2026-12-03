@@ -17,6 +17,17 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### The collector pauses 6 to 14 ms every 1 to 3 s in a flight, which is most of what a loaded frame at 5x physics warp has to spare (plan 2169) - [verified, not fixable from inside the process]
+
+Under an open chute at 5x (`-harness physics-rate -rate-script chute-descent -site orbit`, stock and the standard modded list) the steady frame is under 20 ms, and what takes a frame
+past the 20 ms the clock allows at 5x and 30 Hz (yellow marker) is a blocking collection: gen 0 6 to 10 ms for about 3 MiB promoted, gen 1 11 to 14 ms for 3 to 10 MiB, one every 2.7 to
+3 s stock and every second with the mods (heap 1.4 GiB stock, 1.3 GiB of it large objects; 4.1 GiB modded). With `DOTNET_GCgen0MaxBudget=600000` set in the environment the pause was 6 ms
+at five times the collections, but the runtime reads that knob only from the environment (`runtimeconfig` keys `System.GC.Gen0MaxBudget` and `System.GC.Gen0Size` changed nothing), so the
+shipped game cannot set it before the runtime starts. What is left to do is allocate less: per frame, stock 120 KiB (terrain scheduler 24, the facility probe's hull rays 22 for a
+two-part craft, `sim.stepcore` 21, the HUD readouts 13), modded 300 KiB (the mod step `ext.whole-step` 80 to 120, Kerbal Engineer's OnGUI 25, `ext.bodies` 15 a tick,
+`ext.host.save-state` 10 with spikes of 1 MiB). Whether the owner's orange is these pauses was not confirmed (the harness frame never reaches 20 ms without a synthetic load); a bounded
+carry in `PhysicsClock` past the 3-tick cap would absorb a single pause but changes the owner's stretch-then-drop design of 2026-11-04.
+
 ### Aeris 4A spawned on the runway: its wheels fall through the runway (owner, 2026-11-29) - [owner report]
 
 On the mod branch build with plans 2096, 2098 and 2099 (built 2026-11-29, native host on, all mods), launching the stock `Aeris 4A` on the runway left its wheels

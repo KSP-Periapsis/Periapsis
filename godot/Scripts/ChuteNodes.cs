@@ -29,6 +29,10 @@ public sealed class ChuteNodes
     private bool? _capShown;
     private bool? _canopyShown;
     private bool _atRest;
+    // Plan 2169: the last skinned-canopy pose written (the clip, its fraction and the canopy object's own local transform), so an unchanged one is not sampled and written again.
+    private ModelClip? _sampledClip;
+    private double _sampledFraction;
+    private Transform3D _sampledLocal;
 
     private ChuteNodes(Node3D canopy, Node3D? cap, string canopyName, ModelClip? semi, ModelClip? full)
     {
@@ -148,6 +152,7 @@ public sealed class ChuteNodes
         {
             if (!_atRest)
             {
+                _sampledClip = null; // the bones go back to rest: the next open canopy samples again
                 _canopy.Transform = _canopyRest;
                 foreach (var bone in _bones)
                     bone.Node.Transform = bone.RestTransform;
@@ -164,17 +169,28 @@ public sealed class ChuteNodes
         if (clip is not null && _bones.Count > 0)
         {
             // Plan 1472: the skinned canopy's bones, all from the clip (the canopy's own object keeps the trail turn on top, below).
-            var sampled = ClipPose.SampleAll(clip, clip.Duration * System.Math.Clamp(pose.ClipFraction, 0.0, 1.0), _boneRests, out _);
-            foreach (var bone in _bones)
+            // Plan 2169: the clip's pose is a function of the clip and its fraction alone, and an open canopy holds its fraction (a deployed one for minutes): the sampling (a dictionary of every bone,
+            // 59 KiB a frame on the ReStock chute) and the writes of the bones run when the clip or the fraction changed, not every frame.
+            var fraction = System.Math.Clamp(pose.ClipFraction, 0.0, 1.0);
+            if (ReferenceEquals(clip, _sampledClip) && System.Math.Abs(fraction - _sampledFraction) < 1e-12)
+                local = _sampledLocal;
+            else
             {
-                if (!sampled.TryGetValue(bone.Path, out var p))
-                    continue;
-                var transform = GodotFrames.ModelNodeTransform(new Vector3(p.Position.X, p.Position.Y, p.Position.Z),
-                    new Quaternion(p.Rotation.X, p.Rotation.Y, p.Rotation.Z, p.Rotation.W), new Vector3(p.Scale.X, p.Scale.Y, p.Scale.Z));
-                if (bone.Node == _canopy)
-                    local = transform;
-                else
-                    bone.Node.Transform = transform;
+                var sampled = ClipPose.SampleAll(clip, clip.Duration * fraction, _boneRests, out _);
+                foreach (var bone in _bones)
+                {
+                    if (!sampled.TryGetValue(bone.Path, out var p))
+                        continue;
+                    var transform = GodotFrames.ModelNodeTransform(new Vector3(p.Position.X, p.Position.Y, p.Position.Z),
+                        new Quaternion(p.Rotation.X, p.Rotation.Y, p.Rotation.Z, p.Rotation.W), new Vector3(p.Scale.X, p.Scale.Y, p.Scale.Z));
+                    if (bone.Node == _canopy)
+                        local = transform;
+                    else
+                        bone.Node.Transform = transform;
+                }
+                _sampledClip = clip;
+                _sampledFraction = fraction;
+                _sampledLocal = local;
             }
         }
         else if (clip is not null)

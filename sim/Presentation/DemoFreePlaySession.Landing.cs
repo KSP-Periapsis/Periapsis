@@ -221,12 +221,17 @@ public sealed partial class DemoFreePlaySession
 
         LandingSpot? current = null;
         var lapLanding = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
-        try
+        // Plan 2169: a craft falling through the air of a body with an atmosphere on a path that meets the ground comes down on that body, and a body with air shows no landing aids
+        // (AirlessOnly below drops the spot): the 256-sample walk of the path (570 KiB and 2 to 17 ms a look, every third of a second under a chute) found a spot that was dropped.
+        if (!FallingThroughAirOntoItsBody(body, state, elements))
         {
-            current = LandingPrediction.Predict(live, bodies, World.BodyPositions, World.BodyVelocities, ElevationSampler, ut);
-        }
-        catch (ArgumentException)
-        {
+            try
+            {
+                current = LandingPrediction.Predict(live, bodies, World.BodyPositions, World.BodyVelocities, ElevationSampler, ut);
+            }
+            catch (ArgumentException)
+            {
+            }
         }
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("landing.predict", ref lapLanding);
         current = AirlessOnly(current);
@@ -299,6 +304,21 @@ public sealed partial class DemoFreePlaySession
             segments.Add(new LandingPrediction.BurnSegment(row.BurnTimeSeconds, mass, thrust, row.MassFlowKgPerSec));
         }
         return segments;
+    }
+
+    /// <summary>
+    /// Plan 2169: true when the craft is inside the air of <paramref name="body"/> (under its atmosphere's top), moving down, on a conic whose periapsis is under the body's radius: the
+    /// first thing the path meets is the ground of this body (the other bodies' spheres are far outside the air), a spot <see cref="AirlessOnly"/> drops.
+    /// </summary>
+    public static bool FallingThroughAirOntoItsBody(BodyRecord body, StateVector state, OrbitalElements elements)
+    {
+        if (!LandingPrediction.HasAtmosphere(body) || body.EquatorialRadius is not double radius || body.AtmosphereTopAltitude is not double top)
+            return false;
+        var r = state.Position.Magnitude;
+        if (r >= radius + top || Vec3.Dot(state.Position, state.Velocity) >= 0.0)
+            return false;
+        var periapsis = TwoBody.PeriapsisRadius(elements.SemiMajorAxis, elements.Eccentricity);
+        return double.IsFinite(periapsis) && periapsis < radius * (1.0 - 1e-6);
     }
 
     /// <summary>The spot when its body has no atmosphere (a body with air shows no landing aids), else null.</summary>

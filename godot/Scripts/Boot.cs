@@ -1272,6 +1272,19 @@ public partial class Boot : Node3D
                     _map.Toggle();
             };
         }
+        if (_rateCheck is not null && ReadArg(args, "-rate-script") == "chute-descent")
+        {
+            // Plan 2169: a pod falls from -rate-alt metres (default 2500) at -rate-down m/s (default 80) under its chute, with physics warp -rate-warp (default 5), over the pad (-rate-over here: over the orbit's own point): the cost of a warped descent.
+            var descentAlt = double.TryParse(ReadArg(args, "-rate-alt"), NumberStyles.Float, CultureInfo.InvariantCulture, out var da) ? da : 2500.0;
+            var descentDown = double.TryParse(ReadArg(args, "-rate-down"), NumberStyles.Float, CultureInfo.InvariantCulture, out var dd) ? dd : 80.0;
+            var descentWarp = double.TryParse(ReadArg(args, "-rate-warp"), NumberStyles.Float, CultureInfo.InvariantCulture, out var dw) ? dw : 5.0;
+            _rateCheck.Setup = () =>
+            {
+                Log("[Periapsis.Godot] chute-descent: " + PhysicsRateCheck.PlaceInDescent(_session, descentAlt, descentDown, ReadArg(args, "-rate-over") != "here"));
+                _input.RequestWarp(descentWarp);
+                Log("[Periapsis.Godot] chute-descent: warp in force " + _input.Warp.ToString(CultureInfo.InvariantCulture));
+            };
+        }
         if (_rateCheck is not null && ReadArg(args, "-rate-script") == "star-warp")
         {
             // Plan 1578: the craft on the star's orbit, relay craft around the home body, rails warp at -rate-warp (default 10000), the map open when -rate-map is 1.

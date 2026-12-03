@@ -825,6 +825,12 @@ public interface IExternalModuleProvider
     bool WantsFlightSteps => false;
 
     /// <summary>
+    /// Plan 2169: whether the next <see cref="Step"/> runs the mods' immediate-mode GUI pass (their OnGUI calls). The original draws once per rendered frame, however many physics ticks the frame
+    /// ran under physics warp; the session says false for every tick of a frame but its last. Default: nothing to say (a provider without a GUI pass ignores it); a provider that never was told runs the pass in every step.
+    /// </summary>
+    void SetGuiPassDue(bool due) { }
+
+    /// <summary>
     /// Plan 1642: true when a loaded mod turned the stock alarm clock off (the original's stock alarm-clock disabler); the head then hides its own
     /// alarm clock and stops it firing. Default: false.
     /// </summary>

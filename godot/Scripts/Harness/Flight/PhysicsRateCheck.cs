@@ -53,6 +53,32 @@ public sealed class PhysicsRateCheck
     private double _elapsed;
     private long _startTicks;
     private int _frames;
+    private int _gcStart0;
+    private int _gcStart1;
+    private int _gcStart2;
+    private TimeSpan _gcPauseStart;
+    private long _allocatedStart;
+    private long _allocatedSeen;
+    private int _gc0Seen;
+    private int _gc2Seen;
+    private double _gcPauseSeen;
+    private double _jitSeenMs;
+    private readonly List<string> _stretchEvents = new();
+    private readonly List<string> _chuteLog = new();
+    private readonly List<string> _gcEvents = new();
+    private string _lastChutePhases = "";
+    // Plan 2169: the first seconds of a run are the load's hitches and the JIT; the "steady" counts leave them out.
+    private const double SteadyAfterSeconds = 5.0;
+    private double _deltaMax;
+    private int _deltaOver20;
+    private int _deltaOver27;
+    private int _deltaOver40;
+    private int _deltaCount;
+    private int _framesStretchedSteady;
+    private int _framesSlowedSteady;
+    private int _framesStretched;
+    private int _framesSlowed;
+    private int _ticksPerFrameMax;
     private int _shotFrames;
     private bool _done;
 
@@ -75,6 +101,10 @@ public sealed class PhysicsRateCheck
     private static readonly double StageEverySeconds = double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_LAUNCH_STAGE_EVERY"),
         System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var every) ? every : 0.0;
     private int _extraStages;
+
+    /// <summary>Plan 2169: <c>PERIAPSIS_RATE_BUSY_MS</c> spins this many milliseconds in every frame after the first tick (0: none), a synthetic frame cost for the 5x warp stress.</summary>
+    private static readonly double BusyMilliseconds = double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_RATE_BUSY_MS"),
+        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var busy) ? busy : 0.0;
 
     /// <summary>Plan 1574: run once at the first tick (the <c>star-node</c> script puts the craft on the star's orbit with a transfer node and opens the map).</summary>
     public Action? Setup { get; set; }
@@ -148,12 +178,42 @@ public sealed class PhysicsRateCheck
         return $"star orbit with {relays} relays around {home.Name} at {radius:F0} m, network on, {world.Vessels.Count} vessels";
     }
 
+    /// <summary>
+    /// Plan 2169: the craft falling straight down at <paramref name="downSpeed"/> m/s (relative to the ground) from <paramref name="altitudeMetres"/> above the home body's equatorial radius, over the
+    /// point it was above (a session started with <c>-site orbit</c> is on rails; its record is replaced). Returns a line saying what was set up.
+    /// </summary>
+    public static string PlaceInDescent(DemoFreePlaySession session, double altitudeMetres, double downSpeed, bool overPad = true)
+    {
+        var world = session.World;
+        var home = world.Bodies.First(b => b.Id == session.PadBodyId);
+        var ut = session.UniversalTime;
+        var current = world.Vessels[DemoFreePlaySession.PrimaryVesselIndex].Vessel;
+        var from = overPad && session.PadBodyFixedPosition.SqrMagnitude > 0.0
+            ? Periapsis.Sim.Frames.BodyFixedFrame.ToInertial(session.PadBodyFixedPosition, home.RotationAngleAt(ut))
+            : Periapsis.Sim.Orbit.TwoBody.StateFromElements(home.Mu, current.Elements, ut).Position;
+        var up = from.Normalized;
+        var position = up * ((home.EquatorialRadius ?? 600000.0) + altitudeMetres);
+        var velocity = Periapsis.Sim.Frames.BodyFixedFrame.SurfaceVelocity(position, home.RotationPeriod) - up * downSpeed;
+        var state = new Periapsis.Sim.Orbit.StateVector(position, velocity);
+        var elements = Periapsis.Sim.Orbit.TwoBody.ElementsFromState(home.Mu, state, ut, home.Id);
+        world.ReplaceVessel(DemoFreePlaySession.PrimaryVesselIndex, new Periapsis.Sim.Vessel.RailsVessel(home.Id, elements, ut, current.Name));
+        return $"descent from {altitudeMetres:F0} m at {downSpeed:F0} m/s over {home.Name}";
+    }
+
     /// <summary>The keys of this frame, from the script.</summary>
     public FlightKeyState Keys()
     {
         var keys = new FlightKeyState();
         switch (_script)
         {
+            case "chute-descent":
+                // Plan 2169: one stage press (the chute) once the descent is set up, nothing after.
+                if (_started && !_stageSent)
+                {
+                    keys.Stage = true;
+                    _stageSent = true;
+                }
+                break;
             case "orbit":
                 if (_started && _elapsed >= OrbitIdleSeconds && _elapsed < OrbitIdleSeconds + OrbitKeySeconds)
                     keys.PitchNoseUp = true;
@@ -246,6 +306,41 @@ public sealed class PhysicsRateCheck
     /// <summary>The end of one rendered frame of the player's loop: <paramref name="realDelta"/> is the frame's time, <paramref name="processMs"/> what the loop spent in it.</summary>
     public void EndFrame(double realDelta, double processMs)
     {
+        if (BusyMilliseconds > 0.0 && _started && !_done)
+        {
+            // Plan 2169 (a stand-in, labelled in the report): the work a player's frame has that this scripted one has not (a bigger view, a richer scene), spun in the frame, so a pause of the
+            // collector or a first call lands on a frame that is already part of the way to the 20 ms the clock allows at 5x and 30 Hz.
+            var spin = System.Diagnostics.Stopwatch.StartNew();
+            while (spin.Elapsed.TotalMilliseconds < BusyMilliseconds)
+            {
+            }
+        }
+        if (PerfLog.Profiling)
+        {
+            // Plan 2169: allocation (KiB since the last frame's end), collections and their pause, and the time the main thread compiled, so a hitch can be told from a GC pause or a first-call compile.
+            var allocated = GC.GetAllocatedBytesForCurrentThread();
+            Periapsis.Sim.Diagnostics.FrameProfiler.Add("alloc.KiB-per-frame", (allocated - _allocatedSeen) / 1024.0);
+            _allocatedSeen = allocated;
+            var gc0 = GC.CollectionCount(0);
+            var gc2 = GC.CollectionCount(2);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Add("gc.gen0-this-frame", gc0 - _gc0Seen);
+            Periapsis.Sim.Diagnostics.FrameProfiler.Add("gc.gen2-this-frame", gc2 - _gc2Seen);
+            if (gc0 != _gc0Seen && _gcEvents.Count < 40)
+            {
+                // What the last collection did: its generation, pause, what survived it and how many objects were pinned (a gen 0 pause is mostly survivors and pins).
+                var info = GC.GetGCMemoryInfo(GCKind.Any);
+                _gcEvents.Add($"frame {_frames}: gen {info.Generation}, pause {(info.PauseDurations.Length > 0 ? info.PauseDurations[0].TotalMilliseconds : 0):F1} ms, promoted {info.PromotedBytes / 1024.0:F0} KiB, pinned {info.PinnedObjectsCount}, " +
+                    $"heap {info.HeapSizeBytes / 1048576.0:F0} MiB, gen sizes after {string.Join("/", info.GenerationInfo.ToArray().Select(g => (g.SizeAfterBytes / 1048576.0).ToString("F0")))} MiB, compacted {info.Compacted}, concurrent {info.Concurrent}");
+            }
+            _gc0Seen = gc0;
+            _gc2Seen = gc2;
+            var pause = GC.GetTotalPauseDuration().TotalMilliseconds;
+            Periapsis.Sim.Diagnostics.FrameProfiler.Add("gc.pause-ms-this-frame", pause - _gcPauseSeen);
+            _gcPauseSeen = pause;
+            var jit = System.Runtime.JitInfo.GetCompilationTime(currentThread: true).TotalMilliseconds;
+            Periapsis.Sim.Diagnostics.FrameProfiler.Add("jit.compile-ms-this-frame", jit - _jitSeenMs);
+            _jitSeenMs = jit;
+        }
         PerfLog.ProfileFrame();
         if (_done)
             return;
@@ -257,11 +352,40 @@ public sealed class PhysicsRateCheck
             _started = true;
             _startUt = _session.UniversalTime;
             _startTicks = _session.PhysicsTicksTotal;
+            _gcStart0 = GC.CollectionCount(0);
+            _gcStart1 = GC.CollectionCount(1);
+            _gcStart2 = GC.CollectionCount(2);
+            _gcPauseStart = GC.GetTotalPauseDuration();
+            _allocatedStart = GC.GetAllocatedBytesForCurrentThread();
             Setup?.Invoke();
             return;
         }
         _elapsed += realDelta;
         _frames++;
+        if (_script == "chute-descent" && _session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].ParachuteStates is { Count: > 0 } chutes)
+        {
+            var phases = string.Join(",", chutes.Values.Select(c => c.Phase.ToString()));
+            if (phases != _lastChutePhases)
+            {
+                _lastChutePhases = phases;
+                _chuteLog.Add($"frame {_frames}, sim {_session.UniversalTime - _startUt:F1} s: {phases}");
+            }
+        }
+        if (_session.PhysicsTicksStretched)
+        {
+            _framesStretched++;
+            if (_elapsed > SteadyAfterSeconds)
+                _framesStretchedSteady++;
+        }
+        if (_session.PhysicsTimeSlowed)
+        {
+            _framesSlowed++;
+            if (_elapsed > SteadyAfterSeconds)
+                _framesSlowedSteady++;
+        }
+        if ((_session.PhysicsTicksStretched || _session.PhysicsTimeSlowed) && _stretchEvents.Count < 60)
+            _stretchEvents.Add($"frame {_frames}: real {realDelta * 1000.0:F1} ms, process {processMs:F1} ms, ticks {_session.PhysicsTicksLastFrame}, stretched {_session.PhysicsTicksStretched}, slowed {_session.PhysicsTimeSlowed}, warp {_session.PhysicsTargetRate:F0}");
+        _ticksPerFrameMax = Math.Max(_ticksPerFrameMax, _session.PhysicsTicksLastFrame);
         if (_script is "runway" or "runway-brake" or "runway-coast" && SampleRunway())
         {
             Finish();
@@ -271,6 +395,16 @@ public sealed class PhysicsRateCheck
         {
             Finish();
             return;
+        }
+        if (_elapsed > SteadyAfterSeconds)
+        {
+            // Plan 2169: the frame times the physics clock was fed after the first seconds: at 5x and 30 Hz a frame over about 20 ms owes more than three ticks (yellow), over about 40 ms drops time (red).
+            var ms = realDelta * 1000.0;
+            _deltaMax = Math.Max(_deltaMax, ms);
+            _deltaOver20 += ms > 20.0 ? 1 : 0;
+            _deltaOver27 += ms > 27.0 ? 1 : 0;
+            _deltaOver40 += ms > 40.0 ? 1 : 0;
+            _deltaCount++;
         }
         _wallMs.Add(realDelta * 1000.0);
         _frameMs.Add(processMs);
@@ -455,6 +589,27 @@ public sealed class PhysicsRateCheck
             highHz = _session.PhysicsHighHz,
             lowHz = _session.PhysicsLowHz,
             finalRateHz = _session.PhysicsRateHz,
+            finalRateReasons = _session.PhysicsRateReasons.ToString(),
+            ticksStretchedAtEnd = _session.PhysicsTicksStretched,
+            timeSlowedAtEnd = _session.PhysicsTimeSlowed,
+            actualRateAtEnd = Math.Round(_session.PhysicsActualRate, 3),
+            gcCollectionsGen0 = GC.CollectionCount(0) - _gcStart0,
+            gcCollectionsGen1 = GC.CollectionCount(1) - _gcStart1,
+            gcCollectionsGen2 = GC.CollectionCount(2) - _gcStart2,
+            gcPauseMsTotal = Math.Round((GC.GetTotalPauseDuration() - _gcPauseStart).TotalMilliseconds, 1),
+            managedHeapMiBAtEnd = Math.Round(GC.GetTotalMemory(false) / 1048576.0, 1),
+            allocatedMiBInRun = Math.Round((GC.GetAllocatedBytesForCurrentThread() - _allocatedStart) / 1048576.0, 1),
+            framesTicksStretched = _framesStretched,
+            framesTimeSlowed = _framesSlowed,
+            syntheticBusyMsPerFrame = BusyMilliseconds,
+            frameTimesAfter5s = new { frames = _deltaCount, maxMs = Math.Round(_deltaMax, 1), over20Ms = _deltaOver20, over27Ms = _deltaOver27, over40Ms = _deltaOver40 },
+            framesTicksStretchedAfter5s = _framesStretchedSteady,
+            framesTimeSlowedAfter5s = _framesSlowedSteady,
+            stretchEvents = _stretchEvents,
+            chuteLog = _chuteLog,
+            gcEvents = _gcEvents,
+            ticksPerFrameMax = _ticksPerFrameMax,
+            droppedSeconds = Math.Round(_session.PhysicsClock.DroppedSeconds, 3),
             passed = !Failed,
             failures = _failures,
             realSeconds = Math.Round(_elapsed, 3),

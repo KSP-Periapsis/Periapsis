@@ -170,6 +170,34 @@ public sealed class LandingAids386Tests
     }
 
     [Fact]
+    public void A_fall_through_the_air_onto_the_body_needs_no_look_for_a_spot_the_atmosphere_rule_would_drop()
+    {
+        // Plan 2169: the look is skipped only where its answer is certainly a spot on this body (air shows none).
+        var air = new BodyRecord(1, 3.5316e12, 8.4e7, 0, 600_000.0) { AtmosphereTopAltitude = 70_000.0 };
+        var airless = air with { AtmosphereTopAltitude = null };
+        OrbitalElements ElementsOf(StateVector state) => TwoBody.ElementsFromState(air.Mu, state, 0.0, air.Id);
+        var radius = 600_000.0;
+
+        // A pod 2.5 km up falling at 80 m/s: inside the air, moving down, a path into the ground.
+        var falling = new StateVector(new Vec3(radius + 2500.0, 0, 0), new Vec3(-80.0, 10.0, 0.0)); // a little sideways: the ground turns under it (a straight radial fall has no orbit)
+        Assert.True(DemoFreePlaySession.FallingThroughAirOntoItsBody(air, falling, ElementsOf(falling)));
+        Assert.False(DemoFreePlaySession.FallingThroughAirOntoItsBody(airless, falling, ElementsOf(falling)));
+
+        // Moving up: the path may leave the air for another body, so it is looked at.
+        var rising = new StateVector(falling.Position, new Vec3(80.0, 10.0, 0.0));
+        Assert.False(DemoFreePlaySession.FallingThroughAirOntoItsBody(air, rising, ElementsOf(rising)));
+
+        // Over the air (a descent from orbit before the air begins): looked at.
+        var high = new StateVector(new Vec3(radius + 90_000.0, 0, 0), new Vec3(-80.0, 10.0, 0.0));
+        Assert.False(DemoFreePlaySession.FallingThroughAirOntoItsBody(air, high, ElementsOf(high)));
+
+        // In the air and going down on an orbit whose periapsis is over the ground (a skimming pass): the path goes on round, so it is looked at.
+        var speed = System.Math.Sqrt(air.Mu / (radius + 60_000.0));
+        var skimming = new StateVector(new Vec3(radius + 60_000.0, 0, 0), new Vec3(-5.0, speed, 0.0));
+        Assert.False(DemoFreePlaySession.FallingThroughAirOntoItsBody(air, skimming, ElementsOf(skimming)));
+    }
+
+    [Fact]
     public void The_readout_texts()
     {
         var snapshot = new FlightHudSnapshot

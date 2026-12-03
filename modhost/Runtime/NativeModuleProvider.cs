@@ -2569,10 +2569,16 @@ public sealed partial class NativeModuleProvider : IExternalModuleProvider, IExt
             p.CollectHeat();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("np.heat", ref lap);
         DiagnosticPhase = "step: gui";
-        GuiPass();
+        if (_guiPassDue)
+            GuiPass();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("np.gui", ref lap);
         DiagnosticPhase = "step: done";
     }
+
+    private bool _guiPassDue = true;
+
+    /// <inheritdoc />
+    public void SetGuiPassDue(bool due) => _guiPassDue = due;
 
     /// <summary>
     /// Plan 1622: starts a DLL engine that is off, or shuts one that is on (guarded). Plan 2092: its own method, so the closure of the guarded call is

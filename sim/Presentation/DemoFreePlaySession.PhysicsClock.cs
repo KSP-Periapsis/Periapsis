@@ -243,12 +243,14 @@ public sealed partial class DemoFreePlaySession
                     _hudBefore = BuildFlightHudSnapshot();
                     _hudBeforeUt = World.UniversalTime;
                 }
+                _externalGuiPassDue = i == frame.Ticks - 1; // plan 2169: the mods draw once for the frame, after its last tick
                 Step(frame.TickSeconds, warpRate);
             }
         }
         finally
         {
             _stepInsideFrame = false;
+            _externalGuiPassDue = true;
         }
         _renderBlendAlpha = InterpolateRender ? frame.Alpha : null;
         PhysicsTicksLastFrame = frame.Ticks;
