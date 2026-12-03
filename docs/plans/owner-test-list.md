@@ -4,22 +4,37 @@ Things the owner checks in the game by hand, because a test or a harness run can
 what to do and what to expect. Tick an item when it is checked; delete it once it is confirmed (or move a failure to
 `known-bugs.md` with what you saw). Newest batch first.
 
+## Batch of 2026-12-03 evening: log clean-up and your reports (plans 2162 to 2168)
+
+Full mod set unless an item says otherwise.
+
+- [ ] **Quieter log.** After a session with all mods, the log should have only these warnings left: ReStock's 11 "No files found"
+  lines and B9's three "tank type already exists" lines (both printed by the original too), KSPTextureLoader's "Failed to initialize
+  DebugUIManager", Kopernicus's "No main menu object!" (your decision pending), and the "not loaded: it needs ..." lines now at info
+  level. Plans 2162 to 2164.
+- [ ] **Kerbal Changelog remembers its settings** after a quit and restart. Plan 2163.
+- [ ] **FuelTanksPlus tanks** offer their fuel-switch setups in the editor (a patch that was skipped now applies). Plan 2164.
+- [ ] **NFLV and SCANsat category icons** are visible in the editor (they were dark on the dark button). The kit's own Containers,
+  Life Support, Rovers and Lights icons are brighter too. Plan 2165. Category membership: still yours to check once parts are unlocked.
+- [ ] **Backpack flag patch** stays on the pack while the person walks, runs, climbs and flies the jetpack. It still shows the
+  model's own picture, not your agency flag (known bug). Plan 2166.
+- [ ] **Person's menu on EVA.** Board and Grab ladder are gone (B and F keys only; there is no on-screen ladder prompt yet), Take data
+  is only on a craft's parts with a person in reach, and a held sample or report is kept, taken or discarded from its Review window.
+  Board is also gone from a pod's own menu: say if you want it back there. Your open calls (keys-only for Plant flag, Jetpack, Lamp,
+  Open parachute; the greyed rows; the "board the craft to use this" rows on parts) are listed in `docs/plans/2167-eva-context-menu.md`.
+  Plan 2167.
+- [ ] **TweakScale size in flight.** A scaled-up small solid booster is drawn at its size on the pad and after a quickload, and the part
+  above sits on it. Known: its flame keeps the stock size. Plan 2168.
+
 ## Batch of 2026-12-03: mod support gaps (plans 2151 to 2161) and the updater
 
-Play with the full mod set (the modded install, native host on) unless an item says otherwise.
-
-### Startup and windows
-- [ ] **No error windows at startup or on the pad.** TweakScale's "Houston, we have a Problem!" window and the Kopernicus warning window
-  should not appear anywhere (space centre, editor, pad). Plans 2151, 2154.
-- [ ] **No KSPBurst error at startup.** The log should have no "Burst compiler terminated with an exception". KSPBurst's addon no longer
-  starts (Burst is not compiled here by design); mods that use Burst jobs should behave as before. Plan 2159.
-- [ ] **Planets with Kopernicus and Outer Planets Mod** look as before; the log has no "ShadowMan instance already existed?" line. Plan 2154.
+Play with the full mod set (the modded install, native host on) unless an item says otherwise. Confirmed 2026-12-03: no TweakScale or
+Kopernicus windows, no KSPBurst error, no ShadowMan line, EVA Items lists the KIS items.
 
 ### Editor
 - [ ] **Community Category Kit filters.** In the part list, new icon buttons sit between the categories and Subassemblies (Containers,
   Kerbal Attachment System, EVA Items, NFLV, SCANsat with this mod set). Hover shows the name; a click lists that filter's parts
   (NFLV: 76 parts). In the original these sit inside "Filter by function"; here they are flat buttons. Plan 2158.
-- [ ] **TweakScale** rescales a part in the editor and the scale holds after launch. Plan 2151 (regression test only; nothing changed).
 
 ### Flight
 - [ ] **Near Future blanket arm** (`nfs-panel-deploying-blanket-arm-1`, stowed) on a craft on the pad: the craft is not destroyed and
