@@ -176,3 +176,9 @@ FAR's `FARAeroData.LoadGlobals` throws `InvalidOperationException: Collection wa
 ### The flag patch on a person's backpack shows the prefab's own texture, not the agency flag (plan 2166) - [diagnosed]
 
 Plan 2166 made the patch (`model01/jetpack01/kbEVA_flagDecals`) follow the pack's bone; nothing paints it with the game's flag, so it keeps the prefab's own texture.
+
+### A resized part in flight: plume, drag and a resumed engine's thrust stay at stock size (plan 2168) - [diagnosed]
+
+- The plume and lights hang under the part holder, not the scaled model, so a resized engine's flame keeps its stock size.
+- Drag cubes and `AftExtentBelowOrigin` are the stock part's; only the extent box and hull points follow the size.
+- A resumed flight builds `EngineThrustFactor` as 1 (the save is read without a catalogue), so a resized engine may lose its scaled thrust after a load; not measured.
