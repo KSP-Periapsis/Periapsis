@@ -43,17 +43,11 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 1380: make this command part or docking port the vessel's control reference ("Control from here").</summary>
     public const string ActionControlFromHere = "ControlFromHere";
 
-    /// <summary>Plan 323: the controlled person boards this part of another craft (the part window of a craft seen from outside).</summary>
-    public const string ActionBoard = "Board";
-
     /// <summary>Plan 358: the person plants a flag where they stand (the person's own menu).</summary>
     public const string ActionEvaPlantFlag = "EvaPlantFlag";
 
     /// <summary>Plan 358: switch the person's jetpack on or off (the RCS switch, R).</summary>
     public const string ActionEvaToggleJetpack = "EvaToggleJetpack";
-
-    /// <summary>Plan 358: the person grabs a ladder within reach, or lets go of the one they hold (F).</summary>
-    public const string ActionEvaLadder = "EvaLadder";
 
     /// <summary>Plan 358: the person opens a stowed parachute or cuts an open one (P).</summary>
     public const string ActionEvaChute = "EvaChute";
@@ -268,16 +262,7 @@ public sealed partial class DemoFreePlaySession
         // Plan 758: resources held in tanks that can be moved.
         AddTransferResourcesAction(actions, vesselIndex, partInstanceId, isControlled);
 
-        // Board (plan 323): a person outside offered a free seat of a part of another craft; disabled, with the reason, when it is out of reach or too fast.
-        if (!isControlled && PrimaryKind == VesselKind.Eva && entry.Kind == VesselKind.Craft && CrewCapacityOf(partName) > 0)
-        {
-            var aboard = entry.Crew is { } seated && seated.TryGetValue(partInstanceId, out var inside) ? inside.Count : 0;
-            if (CrewCapacityOf(partName) > aboard)
-            {
-                var why = WhyCannotBoardPart(vesselIndex, partInstanceId);
-                actions.Add(new PartAction(ActionBoard, Txt.Get("#PERI_act_board"), why is null, why));
-            }
-        }
+        // Plan 2167 (owner): boarding is the board key and the on-screen prompt, not a menu entry (plan 323's Board row of a seat part is gone; BoardPart is still the prompt's path).
 
         // ThrustLimit: only on engine parts
         if (isEngine)
@@ -579,15 +564,13 @@ public sealed partial class DemoFreePlaySession
         // Plan 1390: a part switch subtype chosen on the vessel.
         if (actionId.StartsWith(ActionB9Prefix, StringComparison.Ordinal) && !string.IsNullOrEmpty(partInstanceId))
             return ExecuteB9Action(vesselIndex, partInstanceId, actionId);
-        // Plan 358: the person's own menu (the person is the controlled vessel; Board there is the board key's rule, not a named part).
+        // Plan 358: the person's own menu (Board and the ladder are keys and prompts only, plan 2167).
         if (vesselIndex == PrimaryVesselIndex && PrimaryKind == VesselKind.Eva)
         {
             switch (actionId)
             {
-                case ActionBoard: return Board();
                 case ActionEvaPlantFlag: return RequestPlantFlag();
                 case ActionEvaToggleJetpack: return ToggleEvaJetpack();
-                case ActionEvaLadder: return EvaHeld ? ReleaseLadder() : GrabLadder();
                 case ActionEvaChute: return ToggleEvaChute();
                 case ActionEvaLamp: return ToggleEvaLamp();
                 case ActionEvaHelmet: return ToggleEvaHelmet();
@@ -602,8 +585,6 @@ public sealed partial class DemoFreePlaySession
         // Plan 1460: EVA construction on a part of another craft.
         if (actionId.StartsWith(ActionConstructPrefix, StringComparison.Ordinal) && !string.IsNullOrEmpty(partInstanceId))
             return ExecuteConstructionAction(vesselIndex, partInstanceId, actionId);
-        if (string.Equals(actionId, ActionBoard, StringComparison.Ordinal))
-            return BoardPart(vesselIndex, partInstanceId);
         // Plan 758: the transfer windows are the head's; the session only says whether this vessel may open one.
         if (IsTransferActionId(actionId))
             return TransferWindowRefusal(vesselIndex);

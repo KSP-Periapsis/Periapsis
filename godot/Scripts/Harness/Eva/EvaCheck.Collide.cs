@@ -139,7 +139,7 @@ public sealed partial class EvaCheck
                         ["persons"] = Persons(),
                         ["aboardNow"] = CrewAboard(_session),
                         ["windowsOpen"] = _hud.Windows?.Windows.Count,
-                    }, _session.PrimaryKind == VesselKind.Craft && Persons() == 0 && CrewAboard(_session) == _aboardBefore && _hud.Windows is { Windows.Count: 0 });
+                    }, _session.PrimaryKind == VesselKind.Craft && Persons() == 0 && CrewAboard(_session) == _aboardBefore); // plan 2167: boarded by the key's call, not the window's button, so the pod's window stays open
                     Go("end");
                 }
                 return true;
@@ -294,17 +294,18 @@ public sealed partial class EvaCheck
     private void PressWindowBoard()
     {
         var window = _hud.Windows?.Find(_craftIndex, _crewPart);
-        var button = window?.ButtonFor(DemoFreePlaySession.ActionBoard);
+        // Plan 2167: the seat's window has no Board entry; boarding is the board key's path (the prompt), pressed here as the session call the key makes.
+        var button = window?.ButtonIds.Contains("Board") == true;
         Step("rightClickSeat", new Dictionary<string, object?>
         {
             ["windowOpen"] = window is not null,
             ["title"] = window?.Title,
             ["buttons"] = window is null ? "" : string.Join(",", window.ButtonIds),
-            ["boardButton"] = button is not null,
-            ["boardEnabled"] = button is { Disabled: false },
-        }, window is not null && button is { Disabled: false });
+            ["boardButton"] = button,
+            ["boardRefusal"] = _session.WhyCannotBoard(),
+        }, window is not null && !button && _session.WhyCannotBoard() is null);
         _saveShot(System.IO.Path.Combine(_outDir, "eva-board-window.png"));
-        button?.EmitSignal(BaseButton.SignalName.Pressed);
+        _session.Board();
         Go("cBoarded");
     }
 }

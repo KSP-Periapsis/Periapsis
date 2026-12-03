@@ -85,7 +85,7 @@ public class EvaActionsPerf464Tests
         var after = MicrosPerCall(2000, () => s.WhyCannotBoard());
         var actions = MicrosPerCall(2000, () => s.GetAvailableActions(P, person));
         _out.WriteLine($"Board scan: reference {before:0.0} us, cached {after:0.0} us; person GetAvailableActions {actions:0.0} us");
-        Assert.Contains(s.GetAvailableActions(P, person), a => a.ActionId == DemoFreePlaySession.ActionBoard);
+        Assert.DoesNotContain(s.GetAvailableActions(P, person), a => a.ActionId == "Board"); // plan 2167: boarding is a key and a prompt, not a menu entry
     }
 
     [InstallFact]

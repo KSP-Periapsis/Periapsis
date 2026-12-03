@@ -767,7 +767,7 @@ public partial class Boot : Node3D
         if (ScienceCheck.IsScenario(harnessScenario) && ReadArg(args, "-craft") is null && Periapsis.Sim.Presentation.Mods.ModHeads.FindScienceScript(ReadArg(args, "-science-script")) is { WriteCraft: { } writeModCraft })
             craft = writeModCraft(outDir);
         else if (ScienceCheck.IsScenario(harnessScenario) && ReadArg(args, "-craft") is null)
-            craft = ReadArg(args, "-science-script") is "eva" or "kits" or "construction"
+            craft = ReadArg(args, "-science-script") is "eva" or "kits" or "construction" or "evamenu"
                 ? System.IO.Path.Combine(roots.InstallRoot, "Ships", "SPH", "Aeris 4A.craft")
                 : System.IO.Path.Combine(roots.InstallRoot, "Ships", "VAB", "Science Jr.craft");
         // Plan 459: the KAL scenario flies the Rotodyne, whose three KALs program rotor rpm and blade deploy angles.

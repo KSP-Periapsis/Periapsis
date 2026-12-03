@@ -963,14 +963,17 @@ public sealed partial class DemoFreePlaySession
             if (ms.Data is not null)
             {
                 actions.Add(new PartAction(ActionScienceReviewPrefix + k.ToString(inv), ScienceText(m.ReviewActionName, Txt.Get("#PERI_act_sci_review")), actor != ScienceActor.None, actor == ScienceActor.None ? ActionText.NotControlled : null));
-                if (actor is ScienceActor.Outside or ScienceActor.Self && m.DataIsCollectable)
+                // Plan 2167 (owner): Take data is the craft's part entry for a person in reach; the person's own menu has none (its result is taken from the Review window).
+                if (actor == ScienceActor.Outside && m.DataIsCollectable)
                 {
                     var takeWhy = (actor == ScienceActor.Outside ? ReachRefusal(vesselIndex, partInstanceId, m.InteractionRange ?? DefaultScienceReachMetres) : null)
                         ?? (OwnPersonPartId(out var sv) is { } sp && ms.Data is { } dd ? ContainerCannotTake(sv, sp, dd, null, sv == vesselIndex) : Txt.Get("#PERI_act_sci_no_container"));
                     actions.Add(new PartAction(ActionScienceTakePrefix + k.ToString(inv), ScienceText(m.CollectActionName, Txt.Get("#PERI_act_sci_take")), takeWhy is null, takeWhy));
                 }
             }
-            if (ms.Deployed || ms.Data is not null)
+            // Plan 2167 (owner): a held result is discarded (reset) from the Review window, not by an entry of its own ("Discard Report", "Discard Sample"); an experiment
+            // that is deployed with no result held still offers its reset here.
+            if (ms.Deployed && ms.Data is null)
             {
                 var resetWhy = ExperimentResetRefusal(vesselIndex, partInstanceId, k);
                 if (resetWhy is null || actor != ScienceActor.None)

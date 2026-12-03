@@ -229,17 +229,18 @@ public class EvaControls358Tests
     }
 
     [Fact]
-    public void The_person_menu_offers_flag_board_jetpack_helmet_lamp_ladder_and_parachute()
+    public void The_person_menu_offers_flag_jetpack_helmet_lamp_and_parachute_but_not_board_or_ladder()
     {
         var session = Outside();
         var actions = session.GetAvailableActions(DemoFreePlaySession.PrimaryVesselIndex, PersonPart(session));
+        // Plan 2167 (owner): Board and Grab ladder are keys and prompts, not menu entries.
         Assert.Equal(
-            new[] { DemoFreePlaySession.ActionEvaPlantFlag, DemoFreePlaySession.ActionBoard, DemoFreePlaySession.ActionEvaToggleJetpack, DemoFreePlaySession.ActionEvaHelmet, DemoFreePlaySession.ActionEvaLamp, DemoFreePlaySession.ActionEvaLadder, DemoFreePlaySession.ActionEvaChute },
+            new[] { DemoFreePlaySession.ActionEvaPlantFlag, DemoFreePlaySession.ActionEvaToggleJetpack, DemoFreePlaySession.ActionEvaHelmet, DemoFreePlaySession.ActionEvaLamp, DemoFreePlaySession.ActionEvaChute },
             actions.Select(a => a.ActionId).ToArray());
         Assert.True(actions.Single(a => a.ActionId == DemoFreePlaySession.ActionEvaPlantFlag).Enabled);
         Assert.Equal("Jetpack on", actions.Single(a => a.ActionId == DemoFreePlaySession.ActionEvaToggleJetpack).Label);
         Assert.Equal("Open parachute", actions.Single(a => a.ActionId == DemoFreePlaySession.ActionEvaChute).Label);
-        Assert.Equal("Grab ladder", actions.Single(a => a.ActionId == DemoFreePlaySession.ActionEvaLadder).Label);
+        Assert.DoesNotContain(actions, a => a.ActionId is "Board" or "EvaLadder");
     }
 
     [Fact]
@@ -259,7 +260,7 @@ public class EvaControls358Tests
     }
 
     [Fact]
-    public void The_menu_jetpack_entry_flips_the_switch_and_board_is_refused_far_from_the_hatch()
+    public void The_menu_jetpack_entry_flips_the_switch_and_the_board_key_is_refused_far_from_the_hatch()
     {
         var session = Outside();
         var part = PersonPart(session);
@@ -269,10 +270,8 @@ public class EvaControls358Tests
         session.RcsEnabled = false;
 
         Run(session, 3.0, new EvaInput(Forward: -1)); // 6 m further from the pod
-        var board = session.GetAvailableActions(DemoFreePlaySession.PrimaryVesselIndex, part).Single(a => a.ActionId == DemoFreePlaySession.ActionBoard);
-        Assert.False(board.Enabled);
-        Assert.NotNull(board.DisabledReason);
-        Assert.NotNull(session.ExecuteAction(DemoFreePlaySession.PrimaryVesselIndex, part, DemoFreePlaySession.ActionBoard));
+        Assert.NotNull(session.WhyCannotBoard());
+        Assert.NotNull(session.Board());
     }
 
     [Fact]

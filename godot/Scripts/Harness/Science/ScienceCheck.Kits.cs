@@ -324,13 +324,16 @@ public sealed partial class ScienceCheck
             var craft = CraftIndex();
             var shown = string.Join(",", _session.GetAvailableActions(craft, _pod).Select(a => a.ActionId + (a.Enabled ? "" : "(off:" + a.DisabledReason + ")")));
             var data = _session.ScienceStateOf(craft, _pod).Experiments.Any(m => m.Data is not null);
-            // The crew report is not collectable from outside (no Take data on the cockpit); Review and Reset are the person's actions on it, both enabled in reach.
+            // The crew report is not collectable from outside (no Take data on the cockpit). Plan 2167: the window offers Review data and no Discard/Reset entry; Reset is the review dialog's button.
             var window = OpenWindow(craft, _pod);
             var review = window?.ButtonIds.FirstOrDefault(id => id.StartsWith(DemoFreePlaySession.ActionScienceReviewPrefix, StringComparison.Ordinal));
             var reset = window?.ButtonIds.FirstOrDefault(id => id.StartsWith(DemoFreePlaySession.ActionScienceResetPrefix, StringComparison.Ordinal));
-            Check("a result is held and the window offers Review data and Reset, both enabled", data && review is not null && reset is not null && window!.ButtonFor(review) is { Disabled: false } && window.ButtonFor(reset) is { Disabled: false },
+            Check("a result is held and the window offers Review data (enabled) and no Reset entry of its own", data && review is not null && reset is null && window!.ButtonFor(review) is { Disabled: false },
                 $"data {data}, review '{review}', reset '{reset}', actions [{shown}]");
-            Press(reset is null ? null : window!.ButtonFor(reset));
+            // The review dialog's Reset button is what discards (the evamenu script and the sim tests drive it); here the session call behind that button runs.
+            var module = review is null ? -1 : int.Parse(review.Substring(DemoFreePlaySession.ActionScienceReviewPrefix.Length), System.Globalization.CultureInfo.InvariantCulture);
+            if (module >= 0)
+                _session.ResetExperiment(craft, _pod, module);
             return 3;
         }));
         _script.Add(("windows: reset", () =>
@@ -359,6 +362,9 @@ public sealed partial class ScienceCheck
             var added = holder.Items.TryAdd(_session.ItemCatalogue!.Get(DemoFreePlaySession.EvaRepairKitItem)!.Value);
             var states = new Dictionary<string, string>(_session.World.Vessels[craft].InventoryStates ?? new Dictionary<string, string>(), StringComparer.Ordinal) { [container] = holder.ToText() };
             _session.World.SetInventoryStates(craft, states);
+            // The kit went in behind the window's back (a launch with cargo would have had it from the start): a window opened before is shown again so it draws the new cell.
+            if (_hud.Windows!.Find(craft, container) is { } shown)
+                _hud.Windows.Close(shown);
             Check("a repair kit is in the container", added.Ok, added.Refusal.ToString());
             groundBefore = _session.WorldItemCount;
             return 2;
@@ -371,7 +377,7 @@ public sealed partial class ScienceCheck
             var window = OpenWindow(craft, container);
             var cell = window?.InventoryCells().FirstOrDefault(c => c.Cell?.PartName == DemoFreePlaySession.EvaRepairKitItem);
             var world = _hud.Windows!.WorldDrop;
-            Check("the container's window has the filled cell; the world takes no drop while nothing is dragged", cell is not null && !world.Active, $"cell {cell is not null}, active {world.Active}");
+            Check("the container's window has the filled cell; the world takes no drop while nothing is dragged", cell is not null && !world.Active, $"cell {cell is not null}, active {world.Active}, part {container}, cells {window?.InventoryCells().Count}, filled [{string.Join(",", window?.InventoryCells().Select(c => c.Cell?.PartName ?? "-") ?? Array.Empty<string>())}], buttons [{string.Join(",", window?.ButtonIds ?? Array.Empty<string>())}]");
             if (cell is null)
                 return 0;
             Shot("container-ground-before");

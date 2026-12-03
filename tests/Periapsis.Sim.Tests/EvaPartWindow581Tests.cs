@@ -86,4 +86,59 @@ public class EvaPartWindow581Tests
                 Assert.NotEqual("not controlled", a.DisabledReason);
         }
     }
+
+    /// <summary>
+    /// Plan 2167 (owner): the person's own menu has no Take data, Discard Sample or Discard Report entries (two held results gave "Take data" twice); each result's Review window
+    /// offers Reset (the discard) and Take data instead.
+    /// </summary>
+    [InstallFact]
+    public void Install_PersonHoldingTwoResults_HasNoTakeOrDiscardEntries_TheReviewWindowOffersThem()
+    {
+        if (Fixture() is not { } f)
+            return;
+        var s = f.S;
+        var person = s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts![0].PartInstanceId;
+        for (var i = 0; i < 50; i++) s.Step(0.02);
+        foreach (var k in new[] { 0, 1 }) // the surface sample and the EVA report
+        {
+            var run = s.GetAvailableActions(DemoFreePlaySession.PrimaryVesselIndex, person).First(a => a.ActionId == DemoFreePlaySession.ActionScienceRunPrefix + k);
+            Assert.Null(s.ExecuteAction(DemoFreePlaySession.PrimaryVesselIndex, person, run.ActionId));
+            s.DismissScienceDialog();
+        }
+        var menu = s.GetAvailableActions(DemoFreePlaySession.PrimaryVesselIndex, person);
+        Assert.Equal(2, menu.Count(a => a.ActionId.StartsWith(DemoFreePlaySession.ActionScienceReviewPrefix, StringComparison.Ordinal)));
+        Assert.DoesNotContain(menu, a => a.ActionId.StartsWith(DemoFreePlaySession.ActionScienceTakePrefix, StringComparison.Ordinal));
+        Assert.DoesNotContain(menu, a => a.ActionId.StartsWith(DemoFreePlaySession.ActionScienceResetPrefix, StringComparison.Ordinal));
+        Assert.DoesNotContain(menu, a => a.Label.Contains("Take data", StringComparison.OrdinalIgnoreCase) || a.Label.Contains("Discard", StringComparison.OrdinalIgnoreCase));
+
+        Assert.Null(s.ExecuteAction(DemoFreePlaySession.PrimaryVesselIndex, person, DemoFreePlaySession.ActionScienceReviewPrefix + "1"));
+        var dialog = s.BuildScienceDialog(s.PendingScienceDialog!)!;
+        var buttons = dialog.Entries.Single().Buttons;
+        Assert.Contains(buttons, b => b.Id == ScienceDialogButton.Reset && b.Enabled);
+        Assert.Contains(buttons, b => b.Id == ScienceDialogButton.Take && b.Enabled);
+    }
+
+    /// <summary>
+    /// Plan 2167 (owner): a pod or experiment of the craft shows Take data once to a person in reach, and no Discard entry for the result it holds (the Review window has Reset).
+    /// </summary>
+    [InstallFact]
+    public void Install_CraftPartShowsTakeDataOnce_AndNoDiscardEntry_ToAPersonInReach()
+    {
+        if (Fixture() is not { } f)
+            return;
+        var (s, craft, _, thermo) = f;
+        Assert.Null(s.PlaceEvaNearPart(craft, thermo, 0.4));
+        var run = s.GetAvailableActions(craft, thermo).First(a => a.ActionId.StartsWith(DemoFreePlaySession.ActionScienceRunPrefix, StringComparison.Ordinal));
+        Assert.Null(s.ExecuteAction(craft, thermo, run.ActionId));
+        s.DismissScienceDialog();
+        var menu = s.GetAvailableActions(craft, thermo);
+        Assert.Single(menu, a => a.ActionId.StartsWith(DemoFreePlaySession.ActionScienceTakePrefix, StringComparison.Ordinal));
+        Assert.DoesNotContain(menu, a => a.ActionId.StartsWith(DemoFreePlaySession.ActionScienceResetPrefix, StringComparison.Ordinal));
+        Assert.Single(menu, a => a.ActionId.StartsWith(DemoFreePlaySession.ActionScienceReviewPrefix, StringComparison.Ordinal));
+
+        // The cockpit (a container) offers the container's Take data once as well.
+        var pod = s.World.Vessels[craft].AssemblyParts!.First(p => p.PartName.StartsWith("mk1pod", StringComparison.Ordinal)).PartInstanceId;
+        Assert.Null(s.PlaceEvaNearPart(craft, pod, 0.4));
+        Assert.Single(s.GetAvailableActions(craft, pod), a => a.ActionId == DemoFreePlaySession.ActionScienceContainerCollect);
+    }
 }

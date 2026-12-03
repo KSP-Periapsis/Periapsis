@@ -64,7 +64,8 @@ public sealed partial class ScienceCheck
             : string.Equals(script, "archive", StringComparison.OrdinalIgnoreCase) ? "archive" : string.Equals(script, "transmit", StringComparison.OrdinalIgnoreCase) ? "transmit"
             : string.Equals(script, "transmitall", StringComparison.OrdinalIgnoreCase) ? "transmitall" : string.Equals(script, "lab", StringComparison.OrdinalIgnoreCase) ? "lab"
             : string.Equals(script, "construction", StringComparison.OrdinalIgnoreCase) ? "construction"
-            : string.Equals(script, "modroundtrip", StringComparison.OrdinalIgnoreCase) ? "modroundtrip" : "pad";
+            : string.Equals(script, "modroundtrip", StringComparison.OrdinalIgnoreCase) ? "modroundtrip"
+            : string.Equals(script, "evamenu", StringComparison.OrdinalIgnoreCase) ? "evamenu" : "pad";
         // Plan 1532: a script a mod head adds (mods/<ModName>/Head) takes its name; the built-in names above win.
         var modScript = _scriptName == "pad" && !string.Equals(script, "pad", StringComparison.OrdinalIgnoreCase) ? ModHeads.FindScienceScript(script) : null;
         if (modScript is not null)
@@ -75,6 +76,8 @@ public sealed partial class ScienceCheck
         }
         else if (_scriptName == "construction")
             BuildConstructionScript();
+        else if (_scriptName == "evamenu")
+            BuildEvaMenuScript(); // plan 2167 (ScienceCheck.EvaMenu.cs)
         else if (_scriptName == "modroundtrip")
             BuildModRoundTripScript(); // plan 1647 (ScienceCheck.ModRoundTrip.cs)
         else if (_scriptName == "eva")

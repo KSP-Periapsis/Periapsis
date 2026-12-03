@@ -136,7 +136,7 @@ public class EvaVesselCollision323Tests
 
     /// <summary>Plan 323: the board key's rule is readable without acting (the flight screen's prompt), and the part window of the landed pod offers Board to a person standing beside it, disabled with the reason when out of reach.</summary>
     [Fact]
-    public void A_person_beside_the_pod_can_board_it_from_the_part_window_and_the_prompt_rule_agrees()
+    public void A_person_beside_the_pod_can_board_it_without_a_window_entry_and_the_prompt_rule_agrees()
     {
         var session = EvaSessionTests.CreatePodOnTheGround();
         Assert.Null(session.GoEva(session.PrimaryCrew.Values.Single().Single()));
@@ -144,22 +144,20 @@ public class EvaVesselCollision323Tests
         var partId = session.World.Vessels[1].AssemblyParts![0].PartInstanceId;
 
         Assert.Null(session.WhyCannotBoard());
-        var board = session.GetAvailableActions(1, partId).Single(a => a.ActionId == DemoFreePlaySession.ActionBoard);
-        Assert.True(board.Enabled);
+        Assert.DoesNotContain(session.GetAvailableActions(1, partId), a => a.ActionId == "Board"); // plan 2167: no Board entry in the part window
+        Assert.Null(session.WhyCannotBoardPart(1, partId));
 
-        // Walk away: out of reach, the prompt rule and the window both say why.
+        // Walk away: out of reach, the prompt rule and the part rule both say why.
         session.SetEvaInputOverride(new EvaInput(Forward: -1), 600);
         for (var i = 0; i < 600; i++) session.Step(0.02);
         Assert.NotNull(session.WhyCannotBoard());
-        var far = session.GetAvailableActions(1, partId).Single(a => a.ActionId == DemoFreePlaySession.ActionBoard);
-        Assert.False(far.Enabled);
-        Assert.NotNull(far.DisabledReason);
-        Assert.NotNull(session.ExecuteAction(1, partId, DemoFreePlaySession.ActionBoard));
+        Assert.NotNull(session.WhyCannotBoardPart(1, partId));
+        Assert.NotNull(session.BoardPart(1, partId));
 
-        // Back beside it: the window's button boards.
+        // Back beside it: boarding the part works.
         session.SetEvaInputOverride(new EvaInput(Forward: 1), 600);
         for (var i = 0; i < 600; i++) session.Step(0.02);
-        Assert.Null(session.ExecuteAction(1, partId, DemoFreePlaySession.ActionBoard));
+        Assert.Null(session.BoardPart(1, partId));
         Assert.Equal(Periapsis.Sim.World.VesselKind.Craft, session.PrimaryKind);
     }
 
