@@ -182,3 +182,7 @@ Plan 2166 made the patch (`model01/jetpack01/kbEVA_flagDecals`) follow the pack'
 - The plume and lights hang under the part holder, not the scaled model, so a resized engine's flame keeps its stock size.
 - Drag cubes and `AftExtentBelowOrigin` are the stock part's; only the extent box and hull points follow the size.
 - A resumed flight builds `EngineThrustFactor` as 1 (the save is read without a catalogue), so a resized engine may lose its scaled thrust after a load; not measured.
+
+### `-harness eva -eva-script controls`: `jetpackStartsOff` and `jump` fail on main (found by plan 2167) - [not diagnosed]
+
+Both steps fail the same way on `origin/main` at 76995357 and with plan 2167; not looked into.
