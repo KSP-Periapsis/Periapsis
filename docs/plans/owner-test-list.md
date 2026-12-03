@@ -25,6 +25,10 @@ Full mod set unless an item says otherwise.
   Plan 2167.
 - [ ] **TweakScale size in flight.** A scaled-up small solid booster is drawn at its size on the pad and after a quickload, and the part
   above sits on it. Known: its flame keeps the stock size. Plan 2168.
+- [ ] **Chute descent at 5x physics warp.** Fall in a pod under a parachute at 5x physics warp, full mod set: fewer yellow or orange
+  warp-marker flashes than before. Orange means a frame took over about 20 to 27 ms; the agent could not reproduce your orange here
+  (frames were about 10 ms), cut the allocation by a quarter and two hitch sources, and names the collector's pauses (6 to 14 ms) as
+  what is left (known bug). Say whether you still see orange, and how often. Plan 2169.
 
 ## Batch of 2026-12-03: mod support gaps (plans 2151 to 2161) and the updater
 
