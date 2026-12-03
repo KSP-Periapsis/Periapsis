@@ -51,7 +51,8 @@ numeric compares (3, one file) and are deferred. A clause with no prefix is malf
 
 ## 6. `:NEEDS` and passes
 
-`:NEEDS[A,B&!C|D]`: `&` and `,` and, `|` or, `!` not `[P]`; matched against a loaded assembly name, a `GameData` folder name (spaces removed), or a
+`:NEEDS[A,B&!C|D]`: `&` and `,` and, `|` or, `!` not `[P]`; `|` binds tighter (the list splits at `,`/`&` first, each group holds when any
+of its `|` terms does: `A|B&!C` is (A or B) and not C; plan 2164, from FuelTanksPlus's `FuelSwitch_FS.cfg` gate); matched against a loaded assembly name, a `GameData` folder name (spaces removed), or a
 `:FOR` name `[P]` (plan 623: a DLL counts by file name only, never loaded). 288 uses, 35 with a negation, 7 with `|`, 37 on a value key. Pass
 directives `:FIRST`, `:BEFORE[m]`, `:FOR[m]`, `:AFTER[m]`, `:LAST[m]`, `:FINAL`, and no directive for the default pass (order from the ordering page;
 `:LAST` has no corpus use `[C]`). Corpus top-level statements by pass: default 145, `:FOR` 23, `:AFTER` 14, `:FINAL` 77.
