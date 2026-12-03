@@ -193,7 +193,8 @@ public class AssistTrim355Tests
         var plain = Loop(2_000, integrate: false, seconds: 30);
         var trimmed = Loop(2_000, integrate: true, seconds: 30);
         _output.WriteLine($"proportional only: {plain.ErrorDegrees:F2} deg; with the integral: {trimmed.ErrorDegrees:F4} deg, trim {trimmed.Trim:F1} N.m");
-        var wn = FlightControls.AttitudeHoldNaturalFrequencyRadPerSec;
+        // Plan 2103: an axis of pure surfaces holds at the surface frequency (3 rad/s, 9 I per radian: 12.7 degrees here).
+        var wn = FlightControls.AttitudeHoldSurfaceNaturalFrequencyRadPerSec;
         var expectedDegrees = 2_000.0 / (1_000.0 * wn * wn) / Deg;
         Assert.InRange(plain.ErrorDegrees, 0.9 * expectedDegrees, 1.1 * expectedDegrees);
         Assert.True(trimmed.ErrorDegrees < 0.1, $"error with the integral {trimmed.ErrorDegrees:F4} deg");

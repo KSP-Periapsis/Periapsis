@@ -107,6 +107,24 @@ public readonly record struct AttachmentNode(
         return list;
     }
 
+    /// <summary>
+    /// Plan 2114: the part's own config stack and surface nodes before any part switcher acted (the bound variant's edits and the node scale apply, the B9
+    /// subtypes' node edits and hidden nodes do not): what the original's prefab holds, since a switcher module itself enables and disables nodes on the
+    /// instance. A native-host prefab built from <see cref="ParseAll(PartDefinition)"/> held only the bound subtype's node, and the switcher's own
+    /// initialisation then failed to find the other subtypes' nodes.
+    /// </summary>
+    public static IReadOnlyList<AttachmentNode> ParseUnswitched(PartDefinition part)
+    {
+        Guard.ThrowIfNull(part);
+        var raw = ParseAll(part.SourceNode);
+        if (part.Variants is { } variants)
+            raw = PartVariantsData.ApplyNodes(raw, variants.Active(part.VariantName));
+        var k = part.NodeScale;
+        if (Math.Abs(k - 1.0) < 1e-12)
+            return raw;
+        return raw.Select(n => n with { PosX = n.PosX * k, PosY = n.PosY * k, PosZ = n.PosZ * k }).ToList();
+    }
+
     /// <summary>All attachment nodes from a config node pairs (document order), positions raw as written in the config (not metres; see <see cref="ParseAll(PartDefinition)"/>).</summary>
     public static IReadOnlyList<AttachmentNode> ParseAll(ConfigNode partNode)
     {

@@ -21,6 +21,28 @@ public class ConfigParserTests
         Assert.Equal("0.075", Assert.IsType<ConfigPair>(part.Children[1]).Value);
     }
 
+    /// <summary>Plan 1757: a '=' inside a trailing comment does not make the header line a pair (TweakScale's <c>@PART[x]:NEEDS[A,B] // KSP &gt;= 1.5</c>).</summary>
+    [Fact]
+    public void A_header_with_a_trailing_comment_holding_an_equals_sign_is_a_node()
+    {
+        var text = "@PART[fuelTank]:NEEDS[Squad,TweakScale] // FL-T400 Fuel Tank KSP >= 1.5\n{\n\t%MODULE[TweakScale]\n\t{\n\t\ttype = stack\n\t}\n}\n";
+        var result = ConfigParser.Parse(text);
+        Assert.True(result.Success, string.Join("; ", result.Diagnostics));
+        var node = Assert.IsType<ConfigNode>(Assert.Single(result.File!.Elements));
+        Assert.Equal("@PART[fuelTank]:NEEDS[Squad,TweakScale]", node.Name.Trim());
+        Assert.Single(node.Nodes);
+    }
+
+    /// <summary>Plan 1757: a key with '//' inside a word (a URL) before the '=' is still a pair.</summary>
+    [Fact]
+    public void A_url_key_is_still_a_pair()
+    {
+        var result = ConfigParser.Parse("https://example.com/key = value\n");
+        Assert.True(result.Success);
+        var pair = Assert.IsType<ConfigPair>(Assert.Single(result.File!.Elements));
+        Assert.Equal("https://example.com/key", pair.Key);
+    }
+
     [Fact]
     public void Strips_bom()
     {
@@ -109,6 +131,92 @@ public class ConfigParserTests
         var b = Assert.IsType<ConfigNode>(a.Children[0]);
         Assert.Equal("B", b.Name);
         Assert.Equal("1", Assert.IsType<ConfigPair>(b.Children[0]).Value);
+    }
+
+    /// <summary>Plan 1779: a file that ends inside its last top-level block keeps every earlier node and drops that block with one warning naming it and its line.</summary>
+    [Fact]
+    public void Block_left_open_at_end_of_file_is_dropped_and_earlier_nodes_kept()
+    {
+        var text = "GOOD_ONE\n{\n\tx = 1\n}\nGOOD_TWO\n{\n\ty = 2\n}\nLAST\n{\n\tname = never\n\tMODULE\n\t{\n\t\tname = inner\n\t}\n";
+        var result = ConfigParser.Parse(text);
+        Assert.True(result.Success, string.Join("; ", result.Diagnostics));
+        Assert.Equal(new[] { "GOOD_ONE", "GOOD_TWO" }, result.File!.Elements.OfType<ConfigNode>().Select(n => n.Name));
+        var dropped = Assert.Single(result.DroppedBlocks);
+        Assert.Equal("LAST", dropped.Header);
+        Assert.Equal(9, dropped.Line);
+        var warning = Assert.Single(result.Diagnostics, d => d.Severity == ConfigDiagnosticSeverity.Warning);
+        Assert.Equal(9, warning.Line);
+        Assert.Contains("'LAST'", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(result.Diagnostics, d => d.Severity == ConfigDiagnosticSeverity.Error);
+    }
+
+    /// <summary>Plan 1779: a block open at end of file inside another open block drops only the outermost one; its nested blocks go with it, one warning.</summary>
+    [Fact]
+    public void Only_the_outermost_open_block_is_dropped_when_blocks_nest_at_end_of_file()
+    {
+        var text = "KEEP\n{\n\tk = v\n}\nOUTER\n{\n\tINNER\n\t{\n\t\tz = 1\n\t}\n\tDEEP\n\t{\n\t\tq = 2\n";
+        var result = ConfigParser.Parse(text);
+        Assert.True(result.Success, string.Join("; ", result.Diagnostics));
+        Assert.Equal(new[] { "KEEP" }, result.File!.Elements.OfType<ConfigNode>().Select(n => n.Name));
+        var dropped = Assert.Single(result.DroppedBlocks);
+        Assert.Equal("OUTER", dropped.Header);
+        Assert.Equal(5, dropped.Line);
+        Assert.Single(result.Diagnostics, d => d.Severity == ConfigDiagnosticSeverity.Warning);
+    }
+
+    /// <summary>Plan 1779 (the TweakScale shape): a closing brace hidden by a comment at the last block's end drops that block only.</summary>
+    [Fact]
+    public void Commented_out_closing_brace_at_end_of_file_drops_the_last_block()
+    {
+        var text = "@A:NEEDS[X]\n{\n\t@B = 1\n}\n@TWEAK:NEEDS[Y]\n{\n\t@C = 2\n//}\n";
+        var result = ConfigParser.Parse(text);
+        Assert.True(result.Success, string.Join("; ", result.Diagnostics));
+        Assert.Equal(new[] { "@A:NEEDS[X]" }, result.File!.Elements.OfType<ConfigNode>().Select(n => n.Name));
+        Assert.Equal("@TWEAK:NEEDS[Y]", Assert.Single(result.DroppedBlocks).Header);
+    }
+
+    /// <summary>Plan 2108 (owner decision, 2026-11-30; replaces plan 1779's refusal): a nameless block mid-file is skipped, the nodes before and after it are kept, one warning names its line.</summary>
+    [Fact]
+    public void Orphan_opening_brace_mid_file_skips_only_that_block()
+    {
+        var result = ConfigParser.Parse("GOOD\n{\n\tx = 1\n}\n{\n\ty = 2\n}\nAFTER\n{\n\tz = 3\n}\n");
+        Assert.True(result.Success, string.Join("; ", result.Diagnostics));
+        Assert.Equal(new[] { "GOOD", "AFTER" }, result.File!.Elements.OfType<ConfigNode>().Select(n => n.Name));
+        Assert.Empty(result.DroppedBlocks);
+        var skipped = Assert.Single(result.SkippedNamelessBlocks);
+        Assert.Equal(5, skipped.Line);
+        Assert.Single(result.Diagnostics, d => d.Severity == ConfigDiagnosticSeverity.Warning && d.Line == 5);
+    }
+
+    /// <summary>Plan 2108: braces nested inside the nameless block go with it; what follows is read normally.</summary>
+    [Fact]
+    public void Orphan_block_skips_its_nested_braces_with_it()
+    {
+        var result = ConfigParser.Parse("A\n{\n\ta = 1\n}\n{\n\tk = 1\n\tINNER\n\t{\n\t\tq = 2\n\t}\n\t{\n\t\tdeep\n\t}\n}\nB\n{\n\tb = 2\n}\n");
+        Assert.True(result.Success, string.Join("; ", result.Diagnostics));
+        Assert.Equal(new[] { "A", "B" }, result.File!.Elements.OfType<ConfigNode>().Select(n => n.Name));
+        Assert.Single(result.SkippedNamelessBlocks);
+        Assert.Equal("2", result.File.Elements.OfType<ConfigNode>().Last().Pairs.Single().Value);
+    }
+
+    /// <summary>Plan 2108: a nameless block that never closes cannot be skipped (its end is unknown), so the file is still refused.</summary>
+    [Fact]
+    public void Unclosed_orphan_block_still_refuses_the_file()
+    {
+        var result = ConfigParser.Parse("GOOD\n{\n\tx = 1\n}\n{\n\ty = 2\n");
+        Assert.False(result.Success);
+        Assert.Null(result.File);
+    }
+
+    /// <summary>Plan 1779: a stray closing brace mid-file stays a surplus-brace warning; the file loads as before, nothing is dropped.</summary>
+    [Fact]
+    public void Stray_closing_brace_mid_file_is_still_only_a_warning()
+    {
+        var result = ConfigParser.Parse("GOOD\n{\n\tx = 1\n}\n}\nAFTER\n{\n\tz = 3\n}\n");
+        Assert.True(result.Success, string.Join("; ", result.Diagnostics));
+        Assert.Equal(new[] { "GOOD", "AFTER" }, result.File!.Elements.OfType<ConfigNode>().Select(n => n.Name));
+        Assert.Empty(result.DroppedBlocks);
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("Surplus", StringComparison.Ordinal));
     }
 
     [Fact]

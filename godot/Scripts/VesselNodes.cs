@@ -151,6 +151,12 @@ public sealed class VesselNodes
     /// <summary>The snapshot list the built parts were last settled for (plan 468), so a later layout change can see which parts' draw-time state differs.</summary>
     private IReadOnlyList<RenderPartSnapshot>? _layoutParts;
 
+    /// <summary>
+    /// Plan 1782: the snapshot whose visibility rules (<see cref="PartVisibility"/>) the built nodes show, or null when they are not known for any (an adopted craft). A layout is the part
+    /// names in order, so a change of a part's hidden objects, shrouds or variant switch does not change it: <see cref="SettleVisibility"/> applies it to the nodes.
+    /// </summary>
+    private IReadOnlyList<RenderPartSnapshot>? _visibilityOf;
+
     private static Vector3? ModelBlockScale(PartDefinition def)
     {
         var (x, y, z) = PartModelBlockScale.Read(def);
@@ -272,16 +278,14 @@ public sealed class VesselNodes
         {
             var part = parts[j];
             var was = oldParts[map[j]];
-            var visibilityChanged = part.HasStackChildBelow != was.HasStackChildBelow || part.ShroudHidden != was.ShroudHidden || part.CradleReleased != was.CradleReleased || part.CradleOnly != was.CradleOnly
-                || part.JettisonedObjects != was.JettisonedObjects || part.JettisonOnly != was.JettisonOnly
-                || !Periapsis.Data.Parts.B9PartSwitch.SameChoices(part.B9Choices, was.B9Choices);
+            var visibilityChanged = VisibilityChanged(part, was);
             var linkChanged = !Equals(part.LinkedMesh, was.LinkedMesh);
             if (!visibilityChanged && !linkChanged)
                 continue;
             if (_definitions[map[j]] is { } def && holders[j].GetChildCount() > 0 && holders[j].GetChild(0) is Node3D clone)
             {
                 if (visibilityChanged)
-                    PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices, part.ShroudHidden, part.CradleReleased, part.CradleOnly, part.JettisonedObjects, part.JettisonOnly);
+                    PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices, part.ShroudHidden, part.CradleReleased, part.CradleOnly, part.JettisonedObjects, part.JettisonOnly, part.HiddenModelObjects);
                 if (linkChanged)
                     linked[j]?.Apply(part.LinkedMesh);
             }
@@ -445,7 +449,7 @@ public sealed class VesselNodes
         // What can change while the part stays: the shrouds that hide under a stack child, and the linked mesh.
         if (stash.Definitions[i] is { } def && holder.GetChildCount() > 0 && holder.GetChild(0) is Node3D clone)
         {
-            PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices, part.ShroudHidden, part.CradleReleased, part.CradleOnly, part.JettisonedObjects, part.JettisonOnly);
+            PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices, part.ShroudHidden, part.CradleReleased, part.CradleOnly, part.JettisonedObjects, part.JettisonOnly, part.HiddenModelObjects);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.take.visibility", ref lapTake);
             stash.Linked[i]?.Apply(part.LinkedMesh);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.take.linked", ref lapTake);
@@ -714,6 +718,12 @@ public sealed class VesselNodes
 
     /// <summary>Plan 348: the figures drawn for people (one per person vessel: harness reads their clips and poses).</summary>
     public IEnumerable<CrewFigureActor> CrewFigures => Root.FindChildren("*", "Node3D", true, false).OfType<CrewFigureActor>();
+
+    /// <summary>
+    /// Plan 2119 (slice 7): the install's figure of the primary vessel when that is a person outside (the first part's holder's first child), or null: no person, or the
+    /// project's stand-in figure while the install's is still being built. The head reads its bones' poses for a mod (<see cref="ExternalInputForwarder.SendBones"/>).
+    /// </summary>
+    public CrewFigureActor? PrimaryCrewFigure => _partNodes.Count > 0 && _partNodes[0].GetChildCount() > 0 ? _partNodes[0].GetChild(0) as CrewFigureActor : null;
 
     /// <summary>The throttle the engines burn at (the session's current controls). Set by <see cref="Boot"/>.</summary>
     public Func<double>? ThrottleProvider { get; set; }
@@ -1007,6 +1017,7 @@ public sealed class VesselNodes
         _inPlace = null;
         // Plan 468: the snapshot the nodes were settled for (what a later shrink compares against); an adopted craft's nodes were settled for another vessel's snapshot, so none.
         _layoutParts = adopted ? null : parts;
+        _visibilityOf = adopted ? null : parts; // plan 1782: a rebuilt part was given its visibility from this snapshot; an adopted one is checked against the stash
         _layout = layout;
         // A layout that holds a person or a flag also depends on who it is (the role and sex callbacks), so it is checked by its string every time.
         _layoutKey = partsKey;
@@ -1016,6 +1027,39 @@ public sealed class VesselNodes
         _layoutKeyUsable = partsKey is not null && !parts.Any(p => CrewFigureRules.IsCrewOrFlagPart(p.PartName));
         // An adopted craft brings its measured lowest point; walking the faces of every mesh again is tens of milliseconds.
         _rebuiltPending = !adopted;
+    }
+
+    /// <summary>
+    /// Plan 1782: whether a part's visibility rules differ from the snapshot the nodes were settled for. Shared by the in-place shrink and <see cref="SettleVisibility"/>.
+    /// </summary>
+    private static bool VisibilityChanged(RenderPartSnapshot part, RenderPartSnapshot was) =>
+        part.HasStackChildBelow != was.HasStackChildBelow || part.ShroudHidden != was.ShroudHidden || part.CradleReleased != was.CradleReleased || part.CradleOnly != was.CradleOnly
+        || part.JettisonedObjects != was.JettisonedObjects || part.JettisonOnly != was.JettisonOnly || part.HiddenModelObjects != was.HiddenModelObjects // plan 1763
+        || !Periapsis.Data.Parts.B9PartSwitch.SameChoices(part.B9Choices, was.B9Choices);
+
+    /// <summary>
+    /// Plan 1782: applies the visibility rules of the parts whose snapshot changed while the layout stayed the same. The names that a module hides (a mod's
+    /// replaced mesh, a corridor's open end) are often known a step after the part was built, and the layout key ignores them, so without this pass a hidden object
+    /// was never hidden. Each part is compared with the snapshot its nodes were settled for; <see cref="PartVisibility.ApplyIfChanged"/> writes only a change.
+    /// </summary>
+    private void SettleVisibility(IReadOnlyList<RenderPartSnapshot> parts)
+    {
+        var settled = _visibilityOf;
+        if (ReferenceEquals(settled, parts))
+            return;
+        _visibilityOf = parts;
+        if (_layout is null || _layout == ProbeLayout || _layout == DestroyedLayout || _partNodes.Count != parts.Count)
+            return;
+        var sameLength = settled is not null && settled.Count == parts.Count;
+        for (var j = 0; j < parts.Count; j++)
+        {
+            var part = parts[j];
+            if (sameLength && !VisibilityChanged(part, settled![j]))
+                continue;
+            if (_catalogue is not null && _catalogue.TryGet(part.PartName, out var def) && def is not null && _partNodes[j].GetChildCount() > 0
+                && _partNodes[j].GetChild(0) is Node3D clone)
+                PartVisibility.ApplyIfChanged(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices, part.ShroudHidden, part.CradleReleased, part.CradleOnly, part.JettisonedObjects, part.JettisonOnly, part.HiddenModelObjects);
+        }
     }
 
     /// <summary>Poses the root and every part for this frame, rebuilding the parts when the layout changes.</summary>
@@ -1062,6 +1106,7 @@ public sealed class VesselNodes
         _clampRedoPendingNow = false;
         var lap =Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
         EnsureLayout(parts, vessel.PartNames);
+        SettleVisibility(parts); // plan 1782: a kept layout's parts that changed visibility
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("vn.ensure-layout", ref lap);
         var rebuilt = _rebuiltPending;
         _rebuiltPending = false;
@@ -1347,8 +1392,6 @@ public sealed class VesselNodes
             wheelPoses.ApplySurface(part.ControlSurfaceDeflectionRadians, part.ControlSurfaceForwardPart);
             // Plan 432: a servo's own moving node (its children are other parts, posed by the sim's list).
             wheelPoses.ApplyServo(part.ServoJoint);
-            // Plan 732: last of the part's poses, so the constrained node (a turbofan's nozzle) follows the gimballed point it is tied to.
-            wheelPoses.ApplyConstraints();
         }
 
         PartLaps.Lap(2, ref ppLap);
@@ -1388,6 +1431,11 @@ public sealed class VesselNodes
             glow.Apply(deltaSeconds, new GlowInputs(running, thrust, glowRatio, SecondaryMode: part.EngineSecondaryMode, ModuleState: part.ModuleState,
                 Scalars: _moduleScalars is not null && part.PartInstanceId is { } scalarId && _moduleScalars.TryGetValue(scalarId, out var scalars) ? scalars : null));
         }
+
+        // Plan 732, plan 2112: last of the part's poses, after the glow's clips too: a turbofan's nozzle is moved by its throttle clips (the glow's motion channels write its transform)
+        // and then follows the gimballed point it is tied to, as the original runs its constraint after the animations. Before this the clip's write undid the follow on most frames.
+        if (index < _partPoses.Count && _partPoses[index] is { } constrained && constrained.Constraints.Count > 0)
+            constrained.ApplyConstraints();
 
         PartLaps.Lap(5, ref ppLap);
         if (index < _fairings.Count && _fairings[index] is { } fairingShell)
@@ -1536,7 +1584,7 @@ public sealed class VesselNodes
 
                 // Plan 265: the rest of a part's state. The shroud and variant objects and the linked mesh are fixed for the layout;
                 // the deploy pose, chute, light and heat are posed each frame.
-                PartVisibility.Apply(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices, part.ShroudHidden, part.CradleReleased, part.CradleOnly, part.JettisonedObjects, part.JettisonOnly);
+                PartVisibility.Apply(clone, def, part.VariantName, part.HasStackChildBelow, part.B9Choices, part.ShroudHidden, part.CradleReleased, part.CradleOnly, part.JettisonedObjects, part.JettisonOnly, part.HiddenModelObjects);
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.visibility", ref lapR);
                 SkinVariant(clone, def, part.VariantName, part.B9Choices); // plan 380: the variant's texture; plan 679: the B9 subtypes'
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("rb.skin", ref lapR);
@@ -1834,6 +1882,9 @@ public sealed class VesselNodes
         actor.QueueFree();
     }
 
+    /// <summary>Plan 2119 (slice 5): a copy of the part's model for something that is not a part of a vessel (a mod's placement preview); the caller owns it.</summary>
+    public Node3D CreatePreviewModel(string partName) => InstancePart(partName);
+
     /// <summary>A fresh copy of the part's model (shares meshes and materials with the template).</summary>
     private Node3D InstancePart(string partName)
     {
@@ -1925,6 +1976,10 @@ public sealed class VesselNodes
             return template;
         if (PartVisibility.ShroudNames(def).Count > 0 || Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.LookConstraintsOf(def).Count > 0
             || Periapsis.Data.Parts.Modules.ModuleBehaviourRegistry.PropSpinsOf(def).Count > 0)
+            return template;
+        // Plan 2121: a part whose B9 switcher shows or hides model objects by name (Near Future's truss: three profiles in one model), or whose mount layout does, is
+        // looked up by those names when each part is posed (PartVisibility); a collapsed template has no names, so every profile was drawn at once.
+        if (def.ShowsObjectsByName)
             return template;
         if (def.Variants is { } variants)
         {

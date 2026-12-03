@@ -121,6 +121,20 @@ public sealed class AtmosphereNodes
         return string.Join("; ", parts);
     }
 
+    /// <summary>Plan 2094 harness: one character per shell (1 visible, 0 hidden) in body id order, for the sky trace.</summary>
+    public string VisibleShellBits()
+    {
+        var ids = new List<int>(_shells.Keys);
+        ids.Sort();
+        var bits = new System.Text.StringBuilder();
+        foreach (var id in ids)
+            bits.Append(_shells[id].Node.Visible ? '1' : '0');
+        return bits.ToString();
+    }
+
+    /// <summary>Plan 2094 harness: the flat ambient energy and the background's star multiplier as last written.</summary>
+    public (float Ambient, float StarMultiplier) EnvironmentNumbers => (_environment.AmbientLightEnergy, _environment.BackgroundEnergyMultiplier);
+
     /// <summary>Number of shells built.</summary>
     public int ShellCount => _shells.Count;
 
@@ -409,6 +423,7 @@ public sealed class AtmosphereNodes
         material.SetShaderParameter("view_extinction_low", (float)AtmosphereRules.ViewExtinctionLow);
         material.SetShaderParameter("halo_intensity", (float)AtmosphereRules.SunHaloIntensity);
         material.SetShaderParameter("halo_sharpness", (float)AtmosphereRules.SunHaloSharpness);
+        material.RenderPriority = BodyOverlayNodes.SkyShellPriority;
         var node = new MeshInstance3D
         {
             Name = "AtmosphereShell",

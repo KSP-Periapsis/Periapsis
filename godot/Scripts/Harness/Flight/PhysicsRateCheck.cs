@@ -46,6 +46,8 @@ public sealed class PhysicsRateCheck
     private readonly List<string> _failures = new();
     private bool _throttleSent;
     private bool _stageSent;
+    // Plan 1799: the runway-brake script holds the brake once the craft is at 30 m/s; the speed is reported as the run's last speed.
+    private bool _braking;
     private bool _started;
     private double _startUt;
     private double _elapsed;
@@ -160,6 +162,51 @@ public sealed class PhysicsRateCheck
             case "star-node":
             case "star-warp":
                 break;
+            case "runway-brake":
+            case "runway-coast":
+                // Plan 1799: the launch keys, then at 30 m/s the throttle off and the brake held: the wheels must stop the craft (report: lastSpeed).
+                // runway-coast is the control: the same throttle cut with no brake.
+                if (!_throttleSent)
+                {
+                    keys.ThrottleMax = true;
+                    _throttleSent = true;
+                }
+                else if (!_stageSent)
+                {
+                    keys.Stage = true;
+                    _stageSent = true;
+                }
+                else if (_braking || _lastSpeed >= 30.0)
+                {
+                    _braking = true;
+                    keys.ThrottleCut = true;
+                    keys.Brake = _script == "runway-brake";
+                }
+                break;
+            case "wheel-hold":
+            case "wheel-roll":
+            case "wheel-steer":
+                // Plan 1854: the wheel plane on the runway. Full throttle and one stage press; wheel-hold holds the brake the whole run (the plane must not move),
+                // wheel-roll holds none (it must roll), wheel-steer cuts the throttle at 10 m/s and holds the steer input for 10 s (the heading must turn).
+                if (!_throttleSent)
+                {
+                    keys.ThrottleMax = true;
+                    _throttleSent = true;
+                }
+                else if (!_stageSent)
+                {
+                    keys.Stage = true;
+                    _stageSent = true;
+                }
+                else if (_script == "wheel-hold")
+                    keys.Brake = true;
+                else if (_script == "wheel-steer" && (_braking || _lastSpeed >= 10.0))
+                {
+                    _braking = true;
+                    keys.ThrottleCut = true;
+                    keys.SteerPositive = true;
+                }
+                break;
             case "runway":
                 // The launch keys, and the nose up from 150 m/s so that the plane leaves the runway.
                 if (!_throttleSent)
@@ -215,7 +262,12 @@ public sealed class PhysicsRateCheck
         }
         _elapsed += realDelta;
         _frames++;
-        if (_script == "runway" && SampleRunway())
+        if (_script is "runway" or "runway-brake" or "runway-coast" && SampleRunway())
+        {
+            Finish();
+            return;
+        }
+        if (_script is "wheel-hold" or "wheel-roll" or "wheel-steer" && SampleWheels(realDelta))
         {
             Finish();
             return;
@@ -235,6 +287,9 @@ public sealed class PhysicsRateCheck
     private double _liftOffSpeed = double.NaN;
     private double _liftOffTime = double.NaN;
     private double _timeTo100 = double.NaN;
+    // Plan 1799: the runway-brake script's times: when the brake was first held and when the craft is below 0.5 m/s after it.
+    private double _brakeAt = double.NaN;
+    private double _stoppedAt = double.NaN;
     private double _maxSpeed;
     private int _bounces;
     private bool _wasLifted;
@@ -249,6 +304,10 @@ public sealed class PhysicsRateCheck
         _maxSpeed = Math.Max(_maxSpeed, speed);
         if (double.IsNaN(_timeTo100) && speed >= 100.0)
             _timeTo100 = _elapsed;
+        if (_braking && double.IsNaN(_brakeAt))
+            _brakeAt = _elapsed;
+        if (_braking && double.IsNaN(_stoppedAt) && speed < 0.5)
+            _stoppedAt = _elapsed;
         if (double.IsNaN(_ground) && speed < 3.0)
             _ground = hud.RadarAltitudeMetres; // the radar reads the centre of mass: its height on the wheels is the ground level of this run
         if (double.IsNaN(_ground))
@@ -285,6 +344,60 @@ public sealed class PhysicsRateCheck
 
     private double _lastSpeed;
 
+    // ---- wheel scripts (plan 1854): the wheel plane's run on the runway, 10 s from the start of the phase that is measured ----
+    private const double WheelSeconds = 10.0;
+    private double _wheelSpeedAtStart = double.NaN;
+    private double _wheelHeadingAtStart = double.NaN;
+    private double _wheelHeadingNow = double.NaN;
+    private double _wheelDistance;
+    private double _wheelEndSpeed = double.NaN;
+    private double _wheelMaxSpeed;
+    private double _wheelStartedAt = double.NaN;
+
+    /// <summary>
+    /// Samples the HUD each frame of a wheel run; the measured phase starts at the first sample after the keys allow it (wheel-steer: the 10 m/s throttle cut).
+    /// The distance is the speed integrated over the phase; the heading change is the signed difference from the phase's first heading (-180..180).
+    /// True when the phase has run <see cref="WheelSeconds"/> or the craft crashed.
+    /// </summary>
+    private bool SampleWheels(double realDelta)
+    {
+        if (_session.BuildFlightHudSnapshot() is not { } hud)
+            return false;
+        var speed = hud.SurfaceSpeedMetresPerSecond;
+        _lastSpeed = speed;
+        if (_session.IsCrashed)
+        {
+            _failures.Add("crashed");
+            return true;
+        }
+        if (_script == "wheel-steer" && !_braking)
+            return false;
+        if (double.IsNaN(_wheelStartedAt))
+        {
+            _wheelStartedAt = _elapsed;
+            _wheelSpeedAtStart = speed;
+            _wheelHeadingAtStart = hud.HeadingDegrees;
+        }
+        var phase = _elapsed - _wheelStartedAt;
+        _wheelDistance += speed * realDelta;
+        _wheelMaxSpeed = Math.Max(_wheelMaxSpeed, speed);
+        _wheelEndSpeed = speed;
+        _wheelHeadingNow = Math.IEEERemainder(hud.HeadingDegrees - _wheelHeadingAtStart, 360.0);
+        return phase >= WheelSeconds;
+    }
+
+    private object? WheelReport() => _script is not ("wheel-hold" or "wheel-roll" or "wheel-steer") ? null : new
+    {
+        seconds = WheelSeconds,
+        speedAtStart = Rounded(_wheelSpeedAtStart, 2),
+        endSpeed = Rounded(_wheelEndSpeed, 2),
+        maxSpeed = Rounded(_wheelMaxSpeed, 2),
+        distanceMetres = Rounded(_wheelDistance, 2),
+        headingChangeDeg = Rounded(_wheelHeadingNow, 2),
+        steerHeldAtStart = _script == "wheel-steer" && _braking,
+        brakeHeld = _script == "wheel-hold",
+    };
+
     /// <summary>Plan 1577: the part-window sun readout of each solar panel of the primary vessel.</summary>
     private IEnumerable<SolarPanelExposure> PanelExposures()
     {
@@ -297,12 +410,15 @@ public sealed class PhysicsRateCheck
 
     private static double? Rounded(double value, int digits) => double.IsNaN(value) || double.IsInfinity(value) ? null : Math.Round(value, digits);
 
-    private object? RunwayReport() => _script != "runway" ? null : new
+    private object? RunwayReport() => _script is not ("runway" or "runway-brake" or "runway-coast") ? null : new
     {
         liftOffSpeed = Rounded(_liftOffSpeed, 1),
         liftOffTime = Rounded(_liftOffTime, 2),
         timeTo100 = Rounded(_timeTo100, 2),
         maxSpeed = Math.Round(_maxSpeed, 1),
+        lastSpeed = Math.Round(_lastSpeed, 2),
+        brakeAt = Rounded(_brakeAt, 2),
+        stoppedAt = Rounded(_stoppedAt, 2),
         maxHeadingDeviationDeg = Math.Round(_maxHeadingDeviation, 2),
         maxHeightAboveWheels = Math.Round(_maxHeightBeforeLiftOff, 2),
         bounces = _bounces,
@@ -353,6 +469,7 @@ public sealed class PhysicsRateCheck
             transitions = transitions.Select(t => new { ut = Math.Round(t.UniversalTime - _startUt, 3), hz = t.Hz, reasons = t.Reasons.ToString() }).ToArray(),
             transitionCount = _session.PhysicsRateTransitionCount,
             runway = RunwayReport(),
+            wheels = WheelReport(),
             starNode = _script != "star-node" ? null : new
             {
                 chainHits = _session.ChainCache.Hits,

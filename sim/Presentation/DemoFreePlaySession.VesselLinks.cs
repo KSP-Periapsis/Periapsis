@@ -1,0 +1,453 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using Periapsis.Sim.Craft;
+using Periapsis.Sim.Frames;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Physics;
+using Periapsis.Sim.World;
+
+namespace Periapsis.Sim.Presentation;
+
+/// <summary>
+/// Plan 1755: a link the flight holds between two vessels, or between one vessel and a fixed point of its body (an anchor). The link is a
+/// <see cref="VesselTether"/> on the vessels' physics states; it is identified by the vessels' ids (<c>Pid</c>), so it follows a vessel whose index moves.
+/// </summary>
+public sealed class VesselLink
+{
+    internal VesselLink(string pidA, string? pidB, Vec3 anchor, VesselTether tether)
+    {
+        PidA = pidA;
+        PidB = pidB;
+        Anchor = anchor;
+        Tether = tether;
+    }
+
+    /// <summary>The id of the first vessel.</summary>
+    public string PidA { get; }
+
+    /// <summary>The id of the second vessel, or null when the link is anchored to <see cref="Anchor"/>.</summary>
+    public string? PidB { get; }
+
+    /// <summary>The fixed point the link holds one end to, in the physics frame (m); used only when <see cref="PidB"/> is null.</summary>
+    public Vec3 Anchor { get; }
+
+    /// <summary>The link's solver: its kind and rest length.</summary>
+    public VesselTether Tether { get; }
+
+    /// <summary>Plan 2120: the instance id of the part of vessel A the link is tied to (null: the vessel's centre of mass).</summary>
+    public string? PartA { get; internal set; }
+
+    /// <summary>Plan 2120: the instance id of the part of vessel B the link is tied to (null: the vessel's centre of mass).</summary>
+    public string? PartB { get; internal set; }
+
+    /// <summary>Plan 2122: the link's end on part <see cref="PartA"/>, from the part's origin in the assembly frame (m): a cable's end at the winch's node.</summary>
+    public Vec3 OffsetA { get; internal set; }
+
+    /// <summary>Plan 2122: the link's end on part <see cref="PartB"/>, from the part's origin in the assembly frame (m): at the hook's node.</summary>
+    public Vec3 OffsetB { get; internal set; }
+
+    /// <summary>Plan 2126: the force (N) the link breaks at: when the force it holds in a physics tick exceeds this the flight removes it. Infinity: never.</summary>
+    public double BreakForceNewtons { get; internal set; } = double.PositiveInfinity;
+
+    /// <summary>Plan 2126: the force (N) the link broke at; zero while it has not broken.</summary>
+    public double BrokenAtNewtons { get; internal set; }
+
+    /// <summary>Plan 2126: the largest force (N) the link has held in one physics tick (what a test reads against the break force).</summary>
+    public double PeakForceNewtons { get; internal set; }
+}
+
+public sealed partial class DemoFreePlaySession : IExternalVesselLinks
+{
+    private readonly List<VesselLink> _vesselLinks = new();
+
+    /// <summary>Plan 1755: the links the flight holds (cables, struts between craft). Each acts on the physics ticks in which both of its ends are in physics.</summary>
+    public IReadOnlyList<VesselLink> VesselLinks => _vesselLinks;
+
+    /// <summary>
+    /// Plan 1755: links vessel <paramref name="indexA"/> to vessel <paramref name="indexB"/>. Returns null when either index is not a vessel or they are
+    /// the same vessel.
+    /// </summary>
+    public VesselLink? LinkVessels(int indexA, int indexB, TetherKind kind, double restLength)
+    {
+        if (indexA == indexB || !IsLinkableVessel(indexA) || !IsLinkableVessel(indexB))
+            return null;
+        var link = new VesselLink(PidOf(indexA), PidOf(indexB), Vec3.Zero, new VesselTether(kind, restLength));
+        _vesselLinks.Add(link);
+        return link;
+    }
+
+    /// <summary>Plan 1755: links vessel <paramref name="index"/> to a fixed point of the physics frame (a winch anchored to the ground). Null when the index is not a vessel.</summary>
+    public VesselLink? LinkVesselToAnchor(int index, Vec3 anchor, TetherKind kind, double restLength)
+    {
+        if (!IsLinkableVessel(index))
+            return null;
+        var link = new VesselLink(PidOf(index), null, anchor, new VesselTether(kind, restLength));
+        _vesselLinks.Add(link);
+        return link;
+    }
+
+    /// <summary>Plan 1755: removes a link. False when it was not held.</summary>
+    public bool RemoveVesselLink(VesselLink link) => _vesselLinks.Remove(link);
+
+    /// <summary>
+    /// Plan 1760: links the vessels with pids <paramref name="pidA"/> and <paramref name="pidB"/> (the keys a provider names them by). A rest length of zero
+    /// or less is the distance the two have now. Null when a pid names no vessel of the flight or they are the same vessel.
+    /// </summary>
+    public VesselLink? LinkVessels(string pidA, string pidB, TetherKind kind, double restLength)
+    {
+        var a = IndexOfPid(pidA);
+        var b = IndexOfPid(pidB);
+        if (a < 0 || b < 0)
+            return null;
+        if (restLength <= 0)
+            restLength = TryVesselInertialPosition(a, out var pa) && TryVesselInertialPosition(b, out var pb) ? (pa - pb).Magnitude : 0.0;
+        return LinkVessels(a, b, kind, restLength);
+    }
+
+    /// <summary>Plan 1760: removes the link between the vessels with pids <paramref name="pidA"/> and <paramref name="pidB"/> (either order). False when none is held.</summary>
+    public bool RemoveVesselLink(string pidA, string pidB)
+    {
+        var link = _vesselLinks.Find(l => l.PidB is { } b && (l.PidA == pidA && b == pidB || l.PidA == pidB && b == pidA));
+        return link is not null && _vesselLinks.Remove(link);
+    }
+
+    private int IndexOfPid(string? pid)
+    {
+        if (string.IsNullOrEmpty(pid))
+            return -1;
+        for (var i = 0; i < World.Vessels.Count; i++)
+            if (string.Equals(World.Vessels[i].Pid, pid, StringComparison.Ordinal))
+                return i;
+        return -1;
+    }
+
+    /// <summary>Plan 2120: whether a rope tied to parts (a cable between a winch and a hook) joins vessels <paramref name="a"/> and <paramref name="b"/>.</summary>
+    private bool IsRopedTo(int a, int b)
+    {
+        if (_vesselLinks.Count == 0 || a < 0 || b < 0 || a >= World.Vessels.Count || b >= World.Vessels.Count)
+            return false;
+        var pidA = World.Vessels[a].Pid;
+        var pidB = World.Vessels[b].Pid;
+        foreach (var link in _vesselLinks)
+            if (link.PartA is not null && link.Tether.Kind == TetherKind.Rope
+                && (link.PidA == pidA && link.PidB == pidB || link.PidA == pidB && link.PidB == pidA))
+                return true;
+        return false;
+    }
+
+    /// <summary>Plan 1760: the links a provider holds, by the handle the session gave it.</summary>
+    private readonly Dictionary<int, VesselLink> _linkHandles = new();
+    private int _nextLinkHandle = 1;
+
+    int? IExternalVesselLinks.Link(string vesselKeyA, string vesselKeyB, TetherKind kind, double restLength)
+    {
+        if (LinkVessels(vesselKeyA, vesselKeyB, kind, restLength) is not { } link)
+            return null;
+        var handle = _nextLinkHandle++;
+        _linkHandles[handle] = link;
+        return handle;
+    }
+
+    int? IExternalVesselLinks.Link(string vesselKeyA, string vesselKeyB, TetherKind kind, double restLength, string? partIdA, string? partIdB)
+    {
+        if (LinkVessels(vesselKeyA, vesselKeyB, kind, restLength) is not { } link)
+            return null;
+        link.PartA = partIdA;
+        link.PartB = partIdB;
+        var handle = _nextLinkHandle++;
+        _linkHandles[handle] = link;
+        return handle;
+    }
+
+    int? IExternalVesselLinks.Link(string vesselKeyA, string vesselKeyB, TetherKind kind, double restLength, string? partIdA, string? partIdB,
+        (double X, double Y, double Z) offsetA, (double X, double Y, double Z) offsetB)
+    {
+        var handle = ((IExternalVesselLinks)this).Link(vesselKeyA, vesselKeyB, kind, restLength, partIdA, partIdB);
+        if (handle is { } h && _linkHandles.TryGetValue(h, out var link))
+        {
+            link.OffsetA = new Vec3(offsetA.X, offsetA.Y, offsetA.Z);
+            link.OffsetB = new Vec3(offsetB.X, offsetB.Y, offsetB.Z);
+        }
+        return handle;
+    }
+
+    bool IExternalVesselLinks.Unlink(int handle) => _linkHandles.Remove(handle, out var link) && RemoveVesselLink(link);
+
+    private bool IsLinkableVessel(int index) =>
+        index >= 0 && index < World.Vessels.Count && !string.IsNullOrEmpty(World.Vessels[index].Pid);
+
+    private string PidOf(int index) => World.Vessels[index].Pid ?? string.Empty;
+
+    /// <summary>
+    /// Plan 1755: the physics state of a vessel by id, when it is in physics this tick (the primary, or a neighbour in the unpacked bubble). Null for a
+    /// vessel on rails, which a link does not act on.
+    /// </summary>
+    private bool TryLinkedPhysics(string pid, out int index, out PhysicsState state)
+    {
+        index = -1;
+        state = default;
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            if (!string.Equals(World.Vessels[i].Pid, pid, StringComparison.Ordinal))
+                continue;
+            index = i;
+            if (i == PrimaryVesselIndex)
+            {
+                if (_flight?.ActivePhysics is not { } primary)
+                    return false;
+                state = primary;
+                return true;
+            }
+            return _unpacked.TryGetValue(i, out state);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Plan 1755: writes a vessel's physics state back where it was read (the primary's flight, a neighbour's unpacked state).
+    /// </summary>
+    private void StoreLinkedPhysics(int index, PhysicsState state)
+    {
+        if (index == PrimaryVesselIndex)
+        {
+            if (_flight is not { } flight)
+                return;
+            _flight = FlightSession.FromPhysics(state, flight.Policy, flight.Name).WithAttitude(flight.Attitude ?? _attitude);
+        }
+        else
+            _unpacked[index] = state;
+    }
+
+    /// <summary>
+    /// Plan 1812: one end of a link as the solver sees it. A vessel in physics is a free end (the rope moves it, <paramref name="free"/> true, its physics
+    /// state in <paramref name="state"/>). A vessel held on the ground (<c>LandedBodyFixed</c>, not in physics) is a fixed end: its body-fixed point,
+    /// carried round by the body, with the surface's velocity and inverse mass zero, so the rope pulls the other end only. A vessel on rails with no
+    /// hold is no end at all (false): the link does nothing to it.
+    /// </summary>
+    private bool TryLinkEnd(string pid, out int index, out TetherBody body, out bool free, out PhysicsState state)
+    {
+        if (TryLinkedPhysics(pid, out index, out state))
+        {
+            body = TetherBodyOf(state);
+            // A craft on the pad deck is pinned there by the surface hold (PinToPad) after every step, so the rope cannot move it: it is a fixed end.
+            if (index == PrimaryVesselIndex && IsOnPadDeck(state))
+                body.InverseMass = 0;
+            free = true;
+            return true;
+        }
+        body = default;
+        free = false;
+        if (index < 0 || World.Vessels[index].LandedBodyFixed is null)
+            return false;
+        var bodyRecord = FindBody(World, World.Vessels[index].Vessel.DominantBodyId);
+        var (position, _) = HeldPieceAt(index, bodyRecord, LinkTime());
+        // A craft held on the ground is moved along it by the rope (StoreLinkEnd), by its own mass.
+        var massKg = World.Vessels[index].Inventory?.TotalMassKg ?? 0;
+        body = new TetherBody
+        {
+            Position = position,
+            Velocity = BodyFixedFrame.SurfaceVelocity(position, bodyRecord.RotationPeriod),
+            InverseMass = massKg > 0 ? 1.0 / massKg : 1.0,
+        };
+        return true;
+    }
+
+    /// <summary>
+    /// Plan 1812: writes one end back after the solve. A free end (in physics) gets its physics state; a held end keeps its radius on the ground and its
+    /// new place along it (its body-fixed point). An end with inverse mass zero is fixed and is not written.
+    /// </summary>
+    private void StoreLinkEnd(int index, bool free, PhysicsState state, TetherBody body)
+    {
+        if (index < 0 || body.InverseMass <= 0)
+            return;
+        if (free)
+        {
+            StoreLinkedPhysics(index, state with { Position = body.Position, Velocity = body.Velocity });
+            return;
+        }
+        var held = World.Vessels[index].LandedBodyFixed;
+        if (held is not { } fixedPoint)
+            return;
+        var bodyRecord = FindBody(World, World.Vessels[index].Vessel.DominantBodyId);
+        var onGround = body.Position.Normalized * fixedPoint.Magnitude;
+        World.SetLandedBodyFixed(index, BodyFixedFrame.FromInertial(onGround, bodyRecord.RotationAngleAt(LinkTime())));
+    }
+
+    /// <summary>
+    /// Plan 1877: the time a link's held end is placed at. The rope solves in the step that has just advanced the primary's physics state, and that state
+    /// is one tick ahead of the world clock until the step commits. A held craft turns with its body (175 m/s at a Kerbin-sized pad), so placing
+    /// it at the world clock put it 5.8 m (one tick of turn) behind the free end: the rope measured 2.2 m where the craft were 8 m apart, and never pulled.
+    /// </summary>
+    private double LinkTime() => _flight?.ActivePhysics?.UniversalTime ?? World.UniversalTime;
+
+    /// <summary>
+    /// Plan 1812: a vessel's body-relative position (the frame the physics states use) whatever its state: in physics, held on the ground, or on rails.
+    /// </summary>
+    private bool TryRelativePosition(string pid, out int index, out Vec3 relative)
+    {
+        relative = Vec3.Zero;
+        index = -1;
+        if (TryLinkedPhysics(pid, out index, out var state))
+        {
+            relative = state.Position;
+            return true;
+        }
+        if (index < 0)
+            return false;
+        var vessel = World.Vessels[index];
+        if (vessel.LandedBodyFixed is not null)
+        {
+            relative = HeldPieceAt(index, FindBody(World, vessel.Vessel.DominantBodyId), LinkTime()).Position;
+            return true;
+        }
+        relative = vessel.Vessel.RelativeState(FindBody(World, vessel.Vessel.DominantBodyId).Mu).Position;
+        return true;
+    }
+
+    /// <summary>
+    /// Plan 1812: whether a link that names vessel <paramref name="index"/> is stretched past its rest length now. The primary at rest on rails is not
+    /// in physics, so a link cannot act on it; a stretched link wakes it (the flight's rule for a craft that needs physics, as a firing RCS does).
+    /// </summary>
+    private bool VesselLinkStretchedFor(int index)
+    {
+        if (index < 0 || index >= World.Vessels.Count || string.IsNullOrEmpty(World.Vessels[index].Pid))
+            return false;
+        var pid = World.Vessels[index].Pid!;
+        foreach (var link in _vesselLinks)
+        {
+            if (link.PidA != pid && link.PidB != pid)
+                continue;
+            if (!TryRelativePosition(link.PidA, out _, out var a))
+                continue;
+            if (link.PidB is null)
+            {
+                if ((a - link.Anchor).Magnitude > link.Tether.RestLength + 1e-6)
+                    return true;
+                continue;
+            }
+            if (!TryRelativePosition(link.PidB, out _, out var b))
+                continue;
+            if ((a - b).Magnitude > link.Tether.RestLength + 1e-6)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Plan 1755: steps every link once, after the vessels have moved this tick. A link acts when at least one of its ends is free (in physics); a
+    /// vessel held on the ground is a fixed end (plan 1812, <see cref="TryLinkEnd"/>), and a vessel on rails with no hold is not an end. An anchored end
+    /// has inverse mass zero, so the free vessel takes the whole correction.
+    /// </summary>
+    private void ApplyVesselLinks(double deltaTime)
+    {
+        List<VesselLink>? broken = null;
+        foreach (var link in _vesselLinks)
+        {
+            if (!TryLinkEnd(link.PidA, out var indexA, out var bodyA, out var freeA, out var stateA))
+                continue;
+            var bodyB = default(TetherBody);
+            var indexB = -1;
+            var freeB = false;
+            PhysicsState stateB = default;
+            if (link.PidB is null)
+            {
+                bodyB = new TetherBody { Position = link.Anchor, Velocity = Vec3.Zero, InverseMass = 0 };
+            }
+            else
+            {
+                if (!TryLinkEnd(link.PidB, out indexB, out bodyB, out freeB, out stateB))
+                    continue;
+            }
+            // Plan 2120: a rope tied to a part is measured between the two parts (a hook hangs the cable's length below its winch), so each end's
+            // position moves to its part's for the solve and back after it (the correction moves the vessel's centre, the offset is kept).
+            var offsetA = LinkAnchorOffset(indexA, link.PartA, link.OffsetA);
+            var offsetB = link.PidB is null ? Vec3.Zero : LinkAnchorOffset(indexB, link.PartB, link.OffsetB);
+            // Plan 2120: a piece that came to rest on the ground with a rope pulling it up and away is lifted by it, as a hook is when the winch reels in:
+            // it leaves its hold and is a free body again (a part lying on the ground stays held; only a taut rope with the other end above it wakes one).
+            if (link.PidB is not null && link.Tether.Kind == TetherKind.Rope)
+            {
+                if (!freeA && TryWakeHeldForRope(indexA, bodyA.Position + offsetA, bodyB.Position + offsetB, link.Tether.RestLength)
+                    && TryLinkEnd(link.PidA, out indexA, out bodyA, out freeA, out stateA))
+                    offsetA = LinkAnchorOffset(indexA, link.PartA, link.OffsetA);
+                if (!freeB && TryWakeHeldForRope(indexB, bodyB.Position + offsetB, bodyA.Position + offsetA, link.Tether.RestLength)
+                    && TryLinkEnd(link.PidB, out indexB, out bodyB, out freeB, out stateB))
+                    offsetB = LinkAnchorOffset(indexB, link.PartB, link.OffsetB);
+            }
+            if (bodyA.InverseMass <= 0 && bodyB.InverseMass <= 0)
+                continue; // two fixed ends (a pad-deck craft and an anchor, say): the rope has nothing to move
+
+            bodyA.Position += offsetA;
+            bodyB.Position += offsetB;
+            var impulse = link.Tether.Solve(ref bodyA, ref bodyB);
+            bodyA.Position -= offsetA;
+            bodyB.Position -= offsetB;
+
+            StoreLinkEnd(indexA, freeA, stateA, bodyA);
+            if (link.PidB is not null)
+                StoreLinkEnd(indexB, freeB, stateB, bodyB);
+            if (NoteLinkForce(link, impulse, deltaTime))
+                (broken ??= new List<VesselLink>()).Add(link); // plan 2126
+        }
+        if (broken is not null)
+            foreach (var link in broken)
+                _vesselLinks.Remove(link);
+    }
+
+    /// <summary>
+    /// Plan 2120: where the part <paramref name="partId"/> of vessel <paramref name="index"/> is from the vessel's centre of mass now, in the physics frame
+    /// (m): the part's pose in the assembly, from the centre of mass, turned by the vessel's attitude. Zero for a link tied to no part.
+    /// </summary>
+    private Vec3 LinkAnchorOffset(int index, string? partId, Vec3 onPart)
+    {
+        if (partId is null || index < 0 || index >= World.Vessels.Count || World.Vessels[index].AssemblyParts is not { Count: > 0 } parts)
+            return Vec3.Zero;
+        foreach (var part in parts)
+        {
+            if (!string.Equals(part.PartInstanceId, partId, StringComparison.Ordinal))
+                continue;
+            var entry = World.Vessels[index];
+            var attitude = index == PrimaryVesselIndex
+                ? EffectiveAttitude
+                : entry.LandedBodyFixed is not null
+                    ? HeldPieceAt(index, FindBody(World, entry.Vessel.DominantBodyId), LinkTime()).Attitude
+                    : entry.Attitude ?? Quat.Identity;
+            return attitude.Rotate(CraftAssembly.AssemblyToBodyPosition(part.LocalPose.Position + onPart - CraftAssembly.ComputeCom(parts)));
+        }
+        return Vec3.Zero;
+    }
+
+    /// <summary>
+    /// Plan 2120: wakes a held piece (not the controlled vessel) whose rope is taut and pulls it up: the piece's anchor is farther from the other end than the
+    /// rope allows and the other end is well above it. The piece leaves its hold at its place on the surface's velocity and is stepped as debris from the
+    /// next tick. True when it woke.
+    /// </summary>
+    private bool TryWakeHeldForRope(int index, Vec3 mine, Vec3 other, double rest)
+    {
+        if (index <= PrimaryVesselIndex || index >= World.Vessels.Count || World.Vessels[index].LandedBodyFixed is null)
+            return false;
+        var along = other - mine;
+        var distance = along.Magnitude;
+        if (distance <= rest + 0.02 || mine.SqrMagnitude <= 0)
+            return false;
+        if (Vec3.Dot(along, mine.Normalized) < 0.25 * distance)
+            return false;
+        var entry = World.Vessels[index];
+        var body = FindBody(World, entry.Vessel.DominantBodyId);
+        var (position, attitude) = HeldPieceAt(index, body, LinkTime());
+        World.SetLandedBodyFixed(index, null);
+        _heldAttitudeBodyFixed.Remove(index);
+        World.SetAttitude(index, attitude);
+        var mass = entry.Inventory?.TotalMassKg ?? 1.0;
+        _unpacked[index] = new PhysicsState(body.Id, position, BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod), LinkTime(), mass > 0 ? mass : 1.0);
+        return true;
+    }
+
+    private static TetherBody TetherBodyOf(PhysicsState state) => new()
+    {
+        Position = state.Position,
+        Velocity = state.Velocity,
+        InverseMass = state.Mass > 0 ? 1.0 / state.Mass : 0,
+    };
+}

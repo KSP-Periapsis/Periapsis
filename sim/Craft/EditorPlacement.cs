@@ -304,7 +304,12 @@ public static class EditorPlacement
     /// <c>ModuleDynamicNodes</c> choice beside the B9 subtypes). The one rule every reader of a placed part's attach nodes shares.
     /// </summary>
     public static PartDefinition BoundTo(PartDefinition definition, EditorAssemblyDraftEntry entry) =>
-        definition.WithVariant(entry.LaunchSettings?.SelectedVariant).WithSavedB9(entry.KeptModules);
+        Periapsis.Sim.World.ExternalModules.WithProviderNodes( // plan 2110: a part with no saved nodes yet has the nodes its modules give it at their default size
+            definition.WithVariant(entry.LaunchSettings?.SelectedVariant).WithSavedB9(entry.KeptModules).WithSavedAttachNodes(entry.KeptModules), entry.KeptModules);
+
+    /// <summary>Plan 2110: the part in hand as its nodes stand: a picked-up subtree's root as its entry binds it, a catalogue part with the nodes its modules give it.</summary>
+    public static PartDefinition BoundForHand(PartDefinition definition, IReadOnlyList<EditorAssemblyDraftEntry>? subtree) =>
+        subtree is { Count: > 0 } ? BoundTo(definition, subtree[0]) : Periapsis.Sim.World.ExternalModules.WithProviderNodes(definition, null);
 
     /// <summary>The text for a rule verdict that said no: the node-kind gate (plan 490: the only gate left; node sizes do not decide).</summary>
     public static string IllegalReason(AttachmentCompatibility verdict, PartDefinition held, AttachmentNode heldNode, PartDefinition parent, AttachmentNode parentNode) =>
@@ -574,12 +579,14 @@ public static class EditorPlacement
         Vec3 hangarUp,
         Func<string, Pose?>? drawnPoseOf)
     {
+        hand = hand with { Part = BoundForHand(hand.Part, hand.Subtree) }; // plan 2110
         var warnings = new List<string>();
         // Plan 335: a candidate whose parent is not connected to the root is dropped (the part is placed free), whatever head asked for it.
         if (candidate is not null && !hand.WasRoot && !draft.IsConnectedToRoot(candidate.ParentEntryId))
             candidate = null;
         var subtree = hand.Subtree is { Count: > 0 } ? hand.Subtree : null;
-        var mass = subtree?[0].MassTonnes;
+        // Plan 1776: a new part a DLL module sizes (Procedural Parts' tank) weighs what its modules give it at their default size, not the config's mass.
+        var mass = subtree?[0].MassTonnes ?? Periapsis.Sim.World.ExternalModules.PartScale(hand.Part, null)?.MassTonnes;
 
         string newRootId;
         if (hand.WasRoot)
@@ -612,6 +619,9 @@ public static class EditorPlacement
             newRootId = draft.PlaceFree(hand.Part.Name, ghostPose, mass);
         }
 
+        // Plan 1806: the held part keeps its module size (TweakScale's scale, its kept nodes) on the new entry: its nodes, mass and drawn size follow from it.
+        if (subtree is not null)
+            draft.SetKeptModules(newRootId, subtree[0].KeptModules);
         Dictionary<string, string>? primaryMap = null;
         if (subtree is not null)
             primaryMap = CommitSubtreeOnto(draft, lookup, subtree, newRootId, warnings);
@@ -680,6 +690,7 @@ public static class EditorPlacement
                 else
                     pose = e.AssemblyPose;
                 idMap[e.EntryId] = draft.AttachAt(newParentId, parentNode, e.PartName, childNode, pose, e.MassTonnes);
+                draft.SetKeptModules(idMap[e.EntryId], e.KeptModules); // Plan 1806: a rescaled descendant keeps its module size (and so its nodes and mass)
                 pending.RemoveAt(i);
                 progressed = true;
             }
@@ -824,6 +835,7 @@ public static class EditorPlacement
                 : EditorSymmetryCopies.CommitPoseWithFlip(draft, primaryId, candidate.ParentEntryId, destParentId, i, hangarUp, copies[i].Pose, KeepsForwardWhenMirrored(hand.Part), SurfaceNodeDirection(hand.Part), candidate.Surface, MirrorNegatedAxis(hand.Part));
             // A fuel line or strut is drawn from a mount to the part it reaches, in the holder's own axes: it is never drawn flipped.
             var id = draft.AttachAt(destParentId, destNode, hand.Part.Name, destChild, pose, subtree?[0].MassTonnes, EditorCompoundLink.IsCompound(hand.Part) ? -1 : flipAxis);
+            draft.SetKeptModules(id, subtree?[0].KeptModules); // Plan 1806: the copy is the held part's size, as its mass already is
             landed.Add(id);
             if (subtree is { Count: > 1 })
                 copyMaps.Add(CommitSubtreeOnto(draft, lookup, subtree, id, warnings));

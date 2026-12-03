@@ -40,24 +40,65 @@ public partial class BootFlow
     /// <summary>
     /// Reads <c>-mods</c> (a restart's mod set) before anything reads <c>GameData</c>. Without it (a normal start) the set is the one the player left enabled
     /// (plan 1746, <see cref="EnabledModsSettings"/>); no saved set, or a mod not in it, means disabled.
+    /// Plan 1941: <c>PERIAPSIS_MODHOST_NATIVE_MODS</c> is the set when <c>-mods</c> is absent (logged in <see cref="RecordLoadedMods"/>); when both
+    /// name different mods the start is refused. Returns false when refused.
     /// </summary>
-    private void ApplyModsArgument()
+    private bool ApplyModsArgument()
     {
         // Plan 2029: the settings file of this run (a harness run's own, in its output folder) names the mods the player left on or off; both are read before any mod.
         var harness = ReadArg("-harness");
-        var path = SettingsService.PathFor(ReadArg("-game-settings"), harness is null ? null : ReadArg("-out") ?? OS.GetUserDataDir());
-        var settings = GameSettingsStore.Load(path);
-        // Step 1: the bundled mods switched off: a harness's -bundled-disable list (a comma-joined set of ids), else the saved set (none saved: all bundled mods on).
+        var settingsPath = SettingsService.PathFor(ReadArg("-game-settings"), harness is null ? null : ReadArg("-out") ?? OS.GetUserDataDir());
+        var settings = GameSettingsStore.Load(settingsPath);
+        // Plan 2029, step 1: the bundled mods switched off: a harness's -bundled-disable list (a comma-joined set of ids), else the saved set (none saved: all bundled mods on).
+        // Read before the first use of ModPlugins.Installed (plan 1808's enable gate, now BundledModsSettings).
         ModPlugins.SetDisabledBundled(ReadArg("-bundled-disable") is { } harnessOff
             ? BundledModsSettings.Parse(harnessOff)
             : BundledModsSettings.Read(settings));
-        // Step 2: the install-folder mods, as before.
-        if (ReadArg(ModRelaunch.ModsArgument) is { } text)
-            ModSelection.Loaded = ModSet.ParseArgument(text);
-        else
-            ModSelection.Loaded = EnabledModsSettings.StartSet(settings);
+        // Step 2: the install-folder mods and their order (plans 1941, 2008).
+        var choice = ModSelectionSource.Choose(ReadArg(ModRelaunch.ModsArgument), Periapsis.ModHost.Native.NativeModuleProvider.FoldersOverride, () => EnabledModsSettings.StartSet(settings));
+        if (choice.Error is not null)
+        {
+            GD.PushError("[Periapsis.Godot] " + choice.Error);
+            return false;
+        }
+        ModSelection.Loaded = choice.Set;
+        ModSelection.LoadOrder = LoadOrderOf(choice.Set, settings);
+        ModSelectionSourceUsed = choice.Source;
         _openedByRestart = RestartOpenedSlug = ReadArg(ModRelaunch.OpenGameArgument);
+        return true;
     }
+
+    /// <summary>
+    /// Plan 2008: the loaded set in load order. The installed folders come from the install the content-root settings name (this runs before the boot reads
+    /// the install); the player's saved order and the default rules decide the rest (<see cref="ModLoadOrder"/>). Dependencies are read by the native host
+    /// (slice 4); until then none are known.
+    /// </summary>
+    private IReadOnlyList<string> LoadOrderOf(ModSet loaded, Periapsis.Data.Settings.GameSettingsFile settings)
+    {
+        var installRoot = InstallValidator.Validate(ContentRootSettingsStore.Load(ReadArg("-content-settings")).InstallPath).InstallRoot;
+        // No install known yet (a first run of a harness that writes its own content settings after this): the loaded set is the folders to order.
+        var installed = installRoot is null ? loaded.Folders.ToList() : ModSet.InstalledFolders(Path.Combine(installRoot, "GameData"));
+        var saved = ModLoadOrderSettings.Read(settings);
+        ModSelection.SavedOrder = saved;
+        var (dependsOn, names) = DependenciesOf(installRoot is null ? "" : Path.Combine(installRoot, "GameData"), installed);
+        return ModLoadOrder.Resolve(installed, saved, ModLoadOrderDefaults.Default, dependsOn, names)
+            .Where(loaded.Includes).ToList();
+    }
+
+    /// <summary>
+    /// Plan 2008: the folders' dependencies and assembly names, read from their DLLs when the native host is on (the host is the only one that loads DLLs;
+    /// without it there is nothing to read and the order uses the defaults and the saved order alone).
+    /// </summary>
+    private static (IReadOnlyDictionary<string, IReadOnlyList<string>> DependsOn, IReadOnlyDictionary<string, IReadOnlyList<string>> AssemblyNames) DependenciesOf(
+        string gameData, IReadOnlyList<string> installed)
+    {
+        if (!Periapsis.ModHost.Native.NativeModules.Enabled || installed.Count == 0 || gameData.Length == 0)
+            return (new Dictionary<string, IReadOnlyList<string>>(), new Dictionary<string, IReadOnlyList<string>>());
+        return Periapsis.ModHost.Native.ModDependencies.Read(gameData, installed);
+    }
+
+    /// <summary>Plan 1941: where the loaded mod set came from (logged by <see cref="RecordLoadedMods"/>).</summary>
+    private string ModSelectionSourceUsed = "the enabled set in the settings";
 
     /// <summary>The mod folders installed (part counts), the bundled mods, and the loaded set, read once per install.</summary>
     public ModMenuInfo ModInfo()
@@ -67,8 +108,23 @@ public partial class BootFlow
         var gameData = Path.Combine(_installRoot, "GameData");
         var installed = ModFolderReport.ScanMods(gameData);
         // Plan 2029: the bundled mods on or off, as this process started with them (the page's ticks are the saved set, see StartMenu.SavedDisabledBundled).
-        return _modInfo = new ModMenuInfo(installed, ModSelection.LoadedOf(installed.Select(i => i.Folder)), Path.GetFullPath(gameData),
+        return _modInfo = new ModMenuInfo(installed, ModSelection.LoadedOf(installed.Select(i => i.Folder)), Path.GetFullPath(gameData), ModSelection.LoadOrder,
             ModPlugins.Bundled, ModPlugins.DisabledBundled.ToHashSet(StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Plan 2008 (harness): the settings file this process holds (what the mods page saves into).</summary>
+    public Periapsis.Data.Settings.GameSettingsFile SettingsNow => _settings.Current;
+
+    /// <summary>
+    /// Plan 2008: the mods page's order as the resolver makes it now (the saved order read from the settings this process holds, the default rules, and the
+    /// dependencies it knows; none on the main branch).
+    /// </summary>
+    private ModOrderPlan ModOrderPlanOf(ModMenuInfo info)
+    {
+        var installed = info.Installed.Select(i => i.Folder).ToList();
+        var (dependsOn, names) = DependenciesOf(info.GameDataPath, installed);
+        var result = ModLoadOrder.Resolution(installed, ModLoadOrderSettings.Read(_settings.Current), ModLoadOrderDefaults.Default, dependsOn, names);
+        return new ModOrderPlan(result.Order, result.Held);
     }
 
     /// <summary>The mod set this process has loaded.</summary>
@@ -87,7 +143,7 @@ public partial class BootFlow
     private void RecordLoadedMods()
     {
         var loaded = ModSelection.Loaded ?? ModSet.NoneOf;
-        GD.Print("[Periapsis.Godot] Mods loaded: " + loaded);
+        GD.Print("[Periapsis.Godot] Mods loaded: " + loaded + " in order " + string.Join(", ", ModSelection.LoadOrder) + " (from " + ModSelectionSourceUsed + ")");
         if (ReferenceEquals(EnabledModsSettings.RecordLoaded(_settings.Current, loaded), _settings.Current))
             return; // the file already holds this set: nothing is rewritten
         _settings.Update(file => EnabledModsSettings.RecordLoaded(file, loaded));

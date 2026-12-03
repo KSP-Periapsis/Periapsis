@@ -149,6 +149,7 @@ public sealed partial class EditorPartWindows : Control
             return "part not in the draft";
         var window = new PartWindow(-1, entryId);
         window.Execute = (actionId, value) => Run(window, part, actionId, value);
+        window.HandDrop = slot => HandIntoSlot(window, part, slot);
         window.CloseRequested += Close;
         window.SetModel(ModelFor(draft, entryId, part));
         AddChild(window);
@@ -191,6 +192,25 @@ public sealed partial class EditorPartWindows : Control
             Close(window);
     }
 
+    /// <summary>
+    /// Plan 2115: closes the window (pinned or not) of every part the draft no longer holds, and the KAL window of one that is gone. Cheap (an id lookup
+    /// per open window), so the editor calls it after every draft change: a part deleted, picked up into the hand, taken along with its parent's branch or
+    /// with its symmetry partner.
+    /// </summary>
+    public void CloseRemoved()
+    {
+        if (_windows.Count == 0 && Kal is null)
+            return;
+        var draft = _draft();
+        foreach (var window in _windows.ToArray())
+        {
+            if (!draft.TryGetEntry(window.PartId, out _))
+                Close(window);
+        }
+        if (Kal is not null && _kalHost is { } host && !draft.TryGetEntry(host.EntryId, out _))
+            Kal.Toggle(false);
+    }
+
     /// <summary>Rebuilds every window's rows from the draft (a part that is gone closes its window).</summary>
     public void RefreshNow()
     {
@@ -231,6 +251,41 @@ public sealed partial class EditorPartWindows : Control
         return Kal;
     }
 
+    /// <summary>The part held on the cursor (its name), or null with nothing held; set by the editor.</summary>
+    public Func<string?>? HeldPart { get; set; }
+
+    /// <summary>How many parts the hand carries; more than one is a branch, which no slot takes. Set by the editor.</summary>
+    public Func<int>? HeldPartCount { get; set; }
+
+    /// <summary>Called when a held part was stored: the editor empties the hand.</summary>
+    public event Action? HeldPartStored;
+
+    /// <summary>
+    /// A click on slot <paramref name="slot"/> of a container's window with a part on the cursor: the part is stored there (the same action a drag from the list runs, so the same refusals) and
+    /// the hand empties; a refusal is posted to the status line and the part stays in hand. Returns true when it was stored.
+    /// </summary>
+    public bool HandIntoSlot(PartWindow window, PartDefinition part, int slot)
+    {
+        if (HeldPart?.Invoke() is not { } name)
+            return false;
+        if ((HeldPartCount?.Invoke() ?? 1) > 1)
+        {
+            InventoryRefused?.Invoke(Periapsis.Data.Localization.OwnText.Get("#PERI_inv_r_branch"));
+            return false;
+        }
+        var action = PartWindowModel.EditorActionInvAddToPrefix + slot.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + name;
+        var error = PartWindowModel.ApplyEditor(_draft(), window.PartId, part, action, 0.0, Servos?.Invoke(), Inventory?.Invoke());
+        if (error is not null)
+        {
+            InventoryRefused?.Invoke(error);
+            return false;
+        }
+        SettingChanged?.Invoke(window.PartId);
+        HeldPartStored?.Invoke();
+        RefreshNow();
+        return true;
+    }
+
     private void Run(PartWindow window, PartDefinition part, string actionId, double value)
     {
         // plan 459: a KAL's "edit program" opens its window; the program is edited there.
@@ -269,8 +324,7 @@ public sealed partial class EditorPartWindows : Control
             SweepRequested?.Invoke(window.PartId);
             return;
         }
-        var error = PartWindowModel.ApplyEditor(_draft(), window.PartId, part, actionId, value, Servos?.Invoke(), Inventory?.Invoke());
-        if (error is not null && PartWindowModel.IsEditorInventoryAction(actionId))
+        var error = PartWindowModel.ApplyEditor(_draft(), window.PartId, part, actionId, value, Servos?.Invoke(), Inventory?.Invoke());        if (error is not null && PartWindowModel.IsEditorInventoryAction(actionId))
             InventoryRefused?.Invoke(error);
         if (error is null && PartWindowModel.IsEditorServoAction(actionId))
             ServoChanged?.Invoke(window.PartId);
@@ -280,6 +334,10 @@ public sealed partial class EditorPartWindows : Control
         {
             if (actionId.StartsWith(PartWindowModel.EditorActionVariantPrefix, StringComparison.Ordinal) || actionId.StartsWith(PartWindowModel.EditorActionB9Prefix, StringComparison.Ordinal)
                 || actionId == PartWindowModel.EditorActionShroud || actionId == PartWindowModel.EditorActionFairingRemove) // plan 930: the shroud is drawn again (the model is built with the switch)
+                VariantChanged?.Invoke(window.PartId);
+            // Plan 1789: a mod's field (a TweakScale size) changes the part's modules, which its drawn size follows: the draft is drawn again at once
+            // (until now only a reload drew the new size).
+            else if (actionId.StartsWith(DemoFreePlaySession.ActionExternalFieldPrefix, StringComparison.Ordinal))
                 VariantChanged?.Invoke(window.PartId);
             SettingChanged?.Invoke(window.PartId);
         }

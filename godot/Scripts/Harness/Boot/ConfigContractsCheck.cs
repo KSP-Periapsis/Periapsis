@@ -177,6 +177,12 @@ public sealed partial class ConfigContractsCheck : Node, IBootFlowCheck
             var set = Session.Contracts!.ConfigContracts?.Value;
             _report["configContracts"] = set?.Types.Count ?? 0;
             Check(set is { Types.Count: > 0 }, "the install must hold Contract Configurator contracts");
+            // Plan 1892: the scenario plays one named contract of its pack; without that pack the run ends here with the reason, not in a null reference.
+            if (set?.Find(ContractName) is null)
+            {
+                Fail($"{ContractName} is not in the install: its contract pack is absent ({set?.Types.Count ?? 0} configured contract types loaded)");
+                return;
+            }
             // reaching space is what the contract's requirement reads
             Session.Contracts.Book.Milestones.Add(ContractEngine.Milestone.Launch);
             Session.Contracts.Book.Milestones.Add(ContractEngine.Milestone.Space);

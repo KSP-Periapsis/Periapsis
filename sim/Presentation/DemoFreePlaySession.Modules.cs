@@ -310,6 +310,8 @@ public sealed partial class DemoFreePlaySession
             {
                 if (IsWaitingForDeploy(entry, carrier, behaviour.ModuleName))
                     continue; // plan 1559: a boom's instrument draws nothing while the boom is stowed
+                if (Periapsis.Sim.World.ExternalModules.Provider is not null && SuppliedExternally(vesselIndex, carrier.PartInstanceId, behaviour.ModuleName))
+                    continue; // plan 1612: the module's own DLL runs it on this part (nothing without a provider)
                 var context = HeatContext(new ModuleContext(current, entry.ConverterStates, carrier.PartInstanceId, behaviour.ModuleName, deltaTime, pool, carrier.Kept) { IsCatchUp = catchUp }, carrier.PartInstanceId, carrier.MaxTemperature, poolCapacity);
                 var output = behaviour.Step(context);
                 if (output.InternalHeatKw > 0)
@@ -541,7 +543,9 @@ public sealed partial class DemoFreePlaySession
             if (!string.Equals(carrier.PartInstanceId, partInstanceId, StringComparison.Ordinal))
                 continue;
             foreach (var b in carrier.Behaviours)
-                if (!IsWaitingForDeploy(World.Vessels[vesselIndex], carrier, b.ModuleName) && ContextFor(vesselIndex, partInstanceId, b.ModuleName) is { } context)
+                if (!IsWaitingForDeploy(World.Vessels[vesselIndex], carrier, b.ModuleName)
+                    && !(Periapsis.Sim.World.ExternalModules.Provider is not null && SuppliedExternally(vesselIndex, partInstanceId, b.ModuleName)) // plan 1614: the DLL's own readouts replace the idle port's
+                    && ContextFor(vesselIndex, partInstanceId, b.ModuleName) is { } context)
                     result.Add((b.ModuleName, b.Fields(context), b.Actions));
         }
         return result;

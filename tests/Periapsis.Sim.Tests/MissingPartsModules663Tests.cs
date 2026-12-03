@@ -403,23 +403,22 @@ public class MissingPartsModules663Tests
         && !file.StartsWith("Squad/", StringComparison.OrdinalIgnoreCase) && !file.StartsWith("SquadExpansion/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The corpus acceptance (plan 623 phase 6): the craft files the modded copy came with (<c>PERIAPSIS_MOD_CORPUS</c>, <c>preexisting-ships/</c>, built with the Mk2 expansion pack) load with the pack installed, keeping every
-    /// module the engine leaves inert byte for byte through the editor and back; and with the pack removed they load without its parts, with the notice, instead of being refused. Returns early without the corpus.
+    /// The corpus acceptance (plan 623 phase 6): the craft files of the modded copy (<c>PERIAPSIS_MOD_CORPUS</c>, every <c>.craft</c> under <c>Ships/</c>; plan 2091 moved it from the laptop-only <c>preexisting-ships/</c>) load with the pack installed, keeping every
+    /// module the engine leaves inert byte for byte through the editor and back; and with the pack removed they load without its parts, with the notice, instead of being refused. Skipped without the corpus.
     /// </summary>
-    [Fact]
+    [ModFact]
+    [Trait("Tier", "Install")]
     public void The_corpus_crafts_load_with_the_pack_keep_unsupported_modules_and_load_without_it_with_the_notice()
     {
-        var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS");
-        var ships = root is null ? null : Path.Combine(root, "preexisting-ships");
-        if (ships is null || !Directory.Exists(ships) || !Directory.Exists(Path.Combine(root!, "GameData")))
-            return;
-        var modded = PartCatalogue.FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(root!)).Catalogue;
+        var root = ModTier.RootRequired();
+        var ships = Path.Combine(root, "Ships");
+        var modded = PartCatalogue.FromDatabase(Periapsis.Data.Content.ConfigDatabase.ForInstall(root)).Catalogue;
         var stockOnly = new PartCatalogue(modded.Parts.Where(p => !IsModPart(p)).ToList());
-        var files = Directory.EnumerateFiles(ships, "*.craft").OrderBy(f => f, StringComparer.Ordinal).ToList();
+        var files = Directory.EnumerateFiles(ships, "*.craft", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal).ToList();
         Assert.NotEmpty(files);
         _output.WriteLine("unsupported modules in the modded catalogue: " + string.Join(", ", modded.Modules.Unsupported.Select(u => u.Name + " (" + u.Parts.Count + " parts)")));
 
-        int loaded = 0, withKept = 0, keptNodes = 0, notWhole = 0, withoutPack = 0, withoutPackRefused = 0;
+        int loaded = 0, leftOver = 0, withKept = 0, keptNodes = 0, notWhole = 0, withoutPack = 0, withoutPackRefused = 0;
         var failures = new List<string>();
         foreach (var file in files)
         {
@@ -432,6 +431,16 @@ public class MissingPartsModules663Tests
                 continue;
             }
             loaded++;
+            // A craft left over from a pack that is no longer installed (the owner's install has seven Mk3 expansion crafts from 2025): it cannot load
+            // whole; it must load without those parts and say so.
+            var absent = doc.Parts.Count(p => !modded.TryGet(p.GetPartName(), out _));
+            if (absent > 0)
+            {
+                leftOver++;
+                if (!ok.Missing!.Any || ok.Missing.MissingInstances != absent || ok.Draft.Entries.Count != doc.Parts.Count - absent)
+                    failures.Add($"{Path.GetFileName(file)}: names {absent} parts no pack installs; loaded {ok.Draft.Entries.Count} of {doc.Parts.Count} ({ok.Missing.Notice})");
+                continue;
+            }
             if (ok.Missing!.Any || ok.Draft.Entries.Count != doc.Parts.Count)
             {
                 notWhole++;
@@ -446,7 +455,11 @@ public class MissingPartsModules663Tests
                 keptNodes += original.Count;
             }
             if (!original.SequenceEqual(after, StringComparer.Ordinal))
-                failures.Add($"{Path.GetFileName(file)}: {original.Count} unsupported module nodes in the file, {after.Count} written back, or their text differs");
+            {
+                var firstDiff = original.Zip(after).FirstOrDefault(p => !string.Equals(p.First, p.Second, StringComparison.Ordinal));
+                failures.Add($"{Path.GetFileName(file)}: {original.Count} unsupported module nodes in the file, {after.Count} written back, or their text differs"
+                    + (firstDiff.First is null ? "" : $"; first difference:\n{firstDiff.First}\n---- written back as ----\n{firstDiff.Second}"));
+            }
 
             // The same file with the pack removed.
             var modParts = doc.Parts.Count(p => modded.TryGet(p.GetPartName(), out var d) && d is not null && IsModPart(d));
@@ -467,7 +480,7 @@ public class MissingPartsModules663Tests
                     break;
             }
         }
-        _output.WriteLine($"{files.Count} corpus crafts: {loaded} load with the pack ({notWhole} not whole); {withKept} carry unsupported module nodes ({keptNodes} nodes, all written back unchanged unless listed below); {withoutPack} use the pack's parts and load without it ({withoutPackRefused} refused)");
+        _output.WriteLine($"{files.Count} corpus crafts: {loaded} load with the pack ({leftOver} name parts no pack installs and load without them; {notWhole} not whole); {withKept} carry unsupported module nodes ({keptNodes} nodes, all written back unchanged unless listed below); {withoutPack} use the pack's parts and load without it ({withoutPackRefused} refused)");
         foreach (var f in failures)
             _output.WriteLine(f);
         Assert.Empty(failures);

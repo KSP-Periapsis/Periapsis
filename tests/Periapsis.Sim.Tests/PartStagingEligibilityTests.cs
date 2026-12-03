@@ -180,4 +180,25 @@ public class PartStagingEligibilityTests
         var part = Part($"MODULE\n{{\nname = {moduleName}\n}}\n");
         Assert.False(PartStagingEligibility.IsParachute(part));
     }
+
+    [Fact]
+    public void Renamed_launch_clamp_stages_like_the_stock_one()
+    {
+        // Plan 1844: a part-replacement mod renames the clamp module (ModuleRestockLaunchClamp) but keeps the tower transforms; it releases on its stage.
+        var renamed = Part("MODULE\n{\nname = ModuleRestockLaunchClamp\ntrf_towerStretch_name = obj_stretch\ntrf_anchor_name = obj_ground\n}\n");
+        var stock = Part("MODULE\n{\nname = LaunchClamp\n}\n");
+        Assert.True(PartStagingEligibility.IsDecouplerOrClamp(renamed));
+        Assert.True(PartStagingEligibility.IsStagedDecouplerOrClamp(renamed));
+        Assert.True(PartStagingEligibility.HasStageAction(renamed));
+        Assert.Equal(PartStagingEligibility.IsDecouplerOrClamp(stock), PartStagingEligibility.IsDecouplerOrClamp(renamed));
+    }
+
+    [Fact]
+    public void Renamed_launch_clamp_with_staging_off_is_not_staged_by_default()
+    {
+        var part = Part("MODULE\n{\nname = ModuleRestockLaunchClamp\ntrf_towerStretch_name = obj_stretch\ntrf_anchor_name = obj_ground\nstagingEnabled = False\n}\n");
+        Assert.True(PartStagingEligibility.IsDecouplerOrClamp(part));
+        Assert.False(PartStagingEligibility.IsStagedDecouplerOrClamp(part));
+        Assert.False(PartStagingEligibility.HasStageAction(part));
+    }
 }

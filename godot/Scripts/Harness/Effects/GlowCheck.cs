@@ -178,12 +178,23 @@ public sealed class GlowCheck
         _spinBlurredMax = Math.Max(_spinBlurredMax, spins.Sum(s => s.BlurredCount));
     }
 
+    // Plan 1633: the particles a mod's own code recorded (SmokeScreen from its DLL, ModParticleNodes) drawn under the craft's part holders: the most at once.
+    private int _modParticlesMax, _modCloudsMax;
+
+    private void SampleModParticles()
+    {
+        var clouds = _vessel.Root.FindChildren("ModParticles*", "MultiMeshInstance3D", true, false).OfType<MultiMeshInstance3D>().ToList();
+        _modCloudsMax = Math.Max(_modCloudsMax, clouds.Count);
+        _modParticlesMax = Math.Max(_modParticlesMax, clouds.Sum(c => c.Multimesh?.VisibleInstanceCount ?? 0));
+    }
+
     public void Sample(double t, RenderFrameSnapshot frame)
     {
         if (frame.Vessels.Count == 0 || frame.Vessels[0].Parts is not { } parts)
             return;
         SampleLooks(t);
         SampleSpins(t);
+        SampleModParticles();
         var dt = Harness.FixedStepSeconds;
         var throttle = _session.CurrentControls.Throttle;
         var heat = _vessel.HeatRatios?.Invoke();
@@ -484,6 +495,8 @@ public sealed class GlowCheck
             spinMovedAtRest = _spinMovedAtRest,
             spinTurnedDegrees = _spinTurned,
             spinBlurredMax = _spinBlurredMax,
+            modParticleCloudsMax = _modCloudsMax,
+            modParticlesMax = _modParticlesMax,
             brightestAtFull = fullBrightest,
             brightestAtHalf = halfBrightest,
             brightestAfterCutoff = cutoffBrightest,

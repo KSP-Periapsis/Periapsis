@@ -114,4 +114,17 @@ public sealed class BundledModsTests
         Assert.True(ModPlugins.IsEnabledHeadAssembly("Periapsis.Mod.NoSuchMod.Head"));
         Assert.True(ModPlugins.IsEnabledHeadAssembly("Periapsis.Data"));
     }
+
+    [Fact]
+    public void Plan2048_a_switch_differing_from_the_loaded_one_is_a_difference_and_the_same_is_not()
+    {
+        var ids = new[] { "AlarmClock", "ScanMap" };
+        var loaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ScanMap" };
+        Assert.False(BundledModsSettings.Differs(ids, loaded, new HashSet<string>(loaded, StringComparer.OrdinalIgnoreCase)));
+        Assert.True(BundledModsSettings.Differs(ids, loaded, new HashSet<string>(StringComparer.OrdinalIgnoreCase)));
+        Assert.True(BundledModsSettings.Differs(ids, null, new HashSet<string>(new[] { "alarmclock" }, StringComparer.OrdinalIgnoreCase)));
+        Assert.False(BundledModsSettings.Differs(ids, null, new HashSet<string>(StringComparer.OrdinalIgnoreCase)));
+        // A switched-off id that is not in the list shown is not compared.
+        Assert.False(BundledModsSettings.Differs(Array.Empty<string>(), loaded, new HashSet<string>(StringComparer.OrdinalIgnoreCase)));
+    }
 }

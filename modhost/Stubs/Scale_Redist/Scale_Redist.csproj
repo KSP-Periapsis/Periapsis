@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\StandIn.props" />
+  <PropertyGroup>
+    <!-- Plan 1648: the part-rescaling mod's redistributable interface library, as the aerodynamics mod references it (modsigs: Scale_Redist 1.0.0.0). -->
+    <AssemblyName>Scale_Redist</AssemblyName>
+    <RootNamespace>TweakScale</RootNamespace>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+  </PropertyGroup>
+</Project>

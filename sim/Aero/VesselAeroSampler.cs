@@ -461,6 +461,10 @@ public static class VesselAeroSampler
         Vec3 angularVelocityBody = default)
     {
         using var scope = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("aero.sample");
+        // Plan 1673: a hosted aerodynamics mod's load replaces our sample (no per-part forces for the stress pass then).
+        if (dragOcclusion?.ExternalAero is { } external)
+            return ReplacedWithOwnedParts(external, orientation, velocityRelativeToAtmosphere, mach, density, comRelativeParts, dragCubesByPartName, physics,
+                dragCubeLabel, liftingSurfacesByPartName, dragOcclusion, angularVelocityBody);
         // Plan 1618: the per-part forces the structural stress pass reads, when the session asked for them on this thread (written in place, no allocation;
         // the vessel's sums below are unchanged by it).
         var partSink = AeroPartForces.Ambient;
@@ -484,6 +488,80 @@ public static class VesselAeroSampler
         // The blade force is lift and induced drag of lifting surfaces, so it goes in the lift sum as the ordinary surface path does.
         return new VesselAeroResult(
             core.NetForce + blades.Force, core.NetTorque + blades.Torque, core.DragForce, core.DragTorque, core.LiftForce + blades.Force, core.LiftTorque + blades.Torque);
+    }
+
+    /// <summary>
+    /// Plan 2058: a hosted mod's load (<see cref="ExternalAeroLoad"/>) plus our own sample of the parts whose drag cube the sim overrides (a deployed
+    /// canopy, a deployable: <see cref="VesselDragOcclusion.CubeOverrides"/>). The mod sees the parts' drawn meshes and not the sim's deploy state, so a
+    /// canopy opened in the sim would add no drag without ours. The other parts are the mod's alone.
+    /// </summary>
+    private static VesselAeroResult ReplacedWithOwnedParts(
+        ExternalAeroLoad external, Quat orientation, Vec3 velocityRelativeToAtmosphere, double mach, double density,
+        IReadOnlyList<CraftAssemblyPart> comRelativeParts, IReadOnlyDictionary<string, PartDragCubes> dragCubesByPartName, PhysicsConfig physics,
+        string dragCubeLabel, IReadOnlyDictionary<string, LiftingSurfaceEntry>? liftingSurfacesByPartName, VesselDragOcclusion? dragOcclusion,
+        Vec3 angularVelocityBody)
+    {
+        var modded = External(external, orientation, velocityRelativeToAtmosphere, density);
+        if (dragOcclusion?.CubeOverrides is not { Count: > 0 } overrides || density <= 0)
+            return modded;
+        // Plan 2066: a packed or retracted part (its override is the closed cube) keeps the mod's own load and gets none of ours. An open part (a semi-deployed
+        // or deployed canopy) is ours: the mod's share of it is taken out, and our sample put in, so its drag is counted once.
+        var packed = dragOcclusion.PackedOverrideParts;
+        var owned = new List<CraftAssemblyPart>();
+        foreach (var part in comRelativeParts)
+            if (overrides.ContainsKey(part.PartInstanceId) && packed?.Contains(part.PartInstanceId) != true)
+                owned.Add(part);
+        if (owned.Count == 0)
+            return modded;
+        var modShare = VesselAeroResult.Zero;
+        if (external.PartLoads is { Count: > 0 } partLoads)
+        {
+            var scale = ExternalScale(external, velocityRelativeToAtmosphere, density);
+            foreach (var part in owned)
+                if (partLoads.TryGetValue(part.PartInstanceId, out var share))
+                    modShare = Sum(modShare, FromBody(share.ForceBody, share.TorqueBody, scale, orientation, velocityRelativeToAtmosphere));
+        }
+        var ours = SampleCore(orientation, velocityRelativeToAtmosphere, mach, density, owned, dragCubesByPartName, physics, dragCubeLabel,
+            liftingSurfacesByPartName, dragOcclusion with { ExternalAero = null }, null, null, angularVelocityBody, null);
+        return new VesselAeroResult(
+            modded.NetForce - modShare.NetForce + ours.NetForce, modded.NetTorque - modShare.NetTorque + ours.NetTorque,
+            modded.DragForce - modShare.DragForce + ours.DragForce, modded.DragTorque - modShare.DragTorque + ours.DragTorque,
+            modded.LiftForce - modShare.LiftForce + ours.LiftForce, modded.LiftTorque - modShare.LiftTorque + ours.LiftTorque);
+    }
+
+    private static VesselAeroResult Sum(VesselAeroResult a, VesselAeroResult b) => new(
+        a.NetForce + b.NetForce, a.NetTorque + b.NetTorque, a.DragForce + b.DragForce, a.DragTorque + b.DragTorque,
+        a.LiftForce + b.LiftForce, a.LiftTorque + b.LiftTorque);
+
+    /// <summary>
+    /// Plan 1673: a hosted mod's load (<see cref="ExternalAeroLoad"/>) in place of our sample: scaled by this sample's dynamic pressure over the load's,
+    /// turned by <paramref name="orientation"/> as our forces are, split into drag (along the airflow) and lift (the rest).
+    /// </summary>
+    private static VesselAeroResult External(ExternalAeroLoad load, Quat orientation, Vec3 velocityRelativeToAtmosphere, double density)
+    {
+        var speedSq = velocityRelativeToAtmosphere.SqrMagnitude;
+        if (density <= 0 || speedSq <= 0 || load.DynamicPressurePa <= 0)
+            return VesselAeroResult.Zero;
+        return FromBody(load.ForceBody, load.TorqueBody, ExternalScale(load, velocityRelativeToAtmosphere, density), orientation, velocityRelativeToAtmosphere);
+    }
+
+    /// <summary>Plan 2066: the scale of a hosted load computed at its dynamic pressure, to the sampled one (0 when there is no air or no speed).</summary>
+    private static double ExternalScale(ExternalAeroLoad load, Vec3 velocityRelativeToAtmosphere, double density)
+    {
+        var speedSq = velocityRelativeToAtmosphere.SqrMagnitude;
+        return density <= 0 || speedSq <= 0 || load.DynamicPressurePa <= 0 ? 0.0 : 0.5 * density * speedSq / load.DynamicPressurePa;
+    }
+
+    /// <summary>Plan 2066: a load in the CoM-relative body frame turned into the world's frame, scaled, and split into drag (along the airflow) and lift.</summary>
+    private static VesselAeroResult FromBody(Vec3 forceBody, Vec3 torqueBody, double scale, Quat orientation, Vec3 velocityRelativeToAtmosphere)
+    {
+        if (scale <= 0.0)
+            return VesselAeroResult.Zero;
+        var force = orientation.Rotate(forceBody) * scale;
+        var torque = orientation.Rotate(torqueBody) * scale;
+        var flow = orientation.Rotate(velocityRelativeToAtmosphere).Normalized;
+        var drag = flow * Vec3.Dot(force, flow);
+        return new VesselAeroResult(force, torque, drag, Vec3.Zero, force - drag, torque);
     }
 
     /// <summary>Crafts of at least this many parts are sampled in parallel chunks.</summary>

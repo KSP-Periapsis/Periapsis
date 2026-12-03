@@ -14,8 +14,12 @@ public sealed class SunLight
     private int _cascades = 4;
     private int _quality = GraphicsSettings.ShadowQualityOff;
 
+    /// <summary>Plan 1650: the sun made last (the scene's), whose direction the body overlays' night side follows.</summary>
+    public static SunLight? Latest { get; private set; }
+
     public SunLight(Node3D parent)
     {
+        Latest = this;
         // Layer 1 only: the map view (plan 269) draws on layer 2 with its own light.
         _light = new DirectionalLight3D { Name = "Sun", ShadowEnabled = false, LightCullMask = 1 };
         // Plan 280: four splits over the whole draw distance, blended so a cascade edge is not a visible line. The engine's default distance is 100 m

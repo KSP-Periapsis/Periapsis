@@ -70,6 +70,9 @@ public sealed class PatchReport
 
     public List<string> ZeroMatchList { get; } = new();
 
+    /// <summary>Plan 1649: the deletions and key changes a mod's <see cref="Periapsis.Data.Mods.PatchGuard"/> held back, one line each (<c>file:line PART[name] what</c>).</summary>
+    public List<string> Guarded { get; } = new();
+
     /// <summary>Executed statements by pass name (<c>Default</c>, <c>FOR</c>, ...).</summary>
     public Dictionary<string, int> ByPass { get; } = new(StringComparer.Ordinal);
 

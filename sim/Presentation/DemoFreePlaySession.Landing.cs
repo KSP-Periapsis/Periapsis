@@ -58,7 +58,7 @@ public sealed partial class DemoFreePlaySession
                 || !DemoEngineModule.TryParseStockEngine(def, ActiveEngines.IsSecondary(entry.EngineModes, part.PartInstanceId), out var spec) || spec is null)
                 continue;
             var limit = entry.ThrustLimits is { } limits && limits.TryGetValue(part.PartInstanceId, out var l) ? System.Math.Clamp(l, 0.0, 1.0) : 1.0;
-            var weight = spec.MaxThrustNewtons * limit;
+            var weight = spec.Rescaled(part.EngineThrustFactor).MaxThrustNewtons * limit; // plan 2059: the rescaled thrust weighs the engines
             if (weight <= 0)
                 continue;
             weightSum += weight;

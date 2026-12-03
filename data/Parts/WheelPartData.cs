@@ -272,8 +272,23 @@ public static class WheelPartData
             }
         }
 
+        // Plan 1799: a part whose wheel is a mod module's own WheelCollider (no stock ModuleWheelBase) takes the spec its model's collider gives, when
+        // the native mod layer supplies one (ColliderWheelSource; null without the layer).
+        if (ColliderWheelSource?.Invoke(definition) is { } colliderSpec)
+        {
+            spec = colliderSpec;
+            return true;
+        }
+
         return false;
     }
+
+    /// <summary>
+    /// Plan 1799: the wheel spec of a part whose wheel is a WheelCollider in a mod's model (no stock wheel module), or null. Set by the native mod layer
+    /// (<c>modhost/</c>), which knows which modules a loaded DLL supplies and reads the model; the sim's wheel contact then runs on it, and the live
+    /// values (radius, travel, spring, torques) follow the collider each step. Null by default: a build without the layer has no such wheels.
+    /// </summary>
+    public static Func<PartDefinition, WheelSpec?>? ColliderWheelSource { get; set; }
 
     /// <summary>
     /// Parse wheel kind from the wheelType config value.

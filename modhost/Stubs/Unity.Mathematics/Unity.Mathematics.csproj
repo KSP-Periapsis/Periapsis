@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\StandIn.props" />
+  <PropertyGroup>
+    <!-- Plan 1648: the engine vendor's maths package, as the aerodynamics mod references it (modsigs: Unity.Mathematics 1.0.0.0). -->
+    <AssemblyName>Unity.Mathematics</AssemblyName>
+    <RootNamespace>Unity.Mathematics</RootNamespace>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\UnityEngine.CoreModule\UnityEngine.CoreModule.csproj" />
+  </ItemGroup>
+</Project>

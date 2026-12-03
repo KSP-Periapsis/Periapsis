@@ -173,7 +173,7 @@ public sealed partial class PartWindowModel
                 return Txt.Get("#PERI_l4_inv_slot_taken");
             var added = holder.Items.TryAdd(spec);
             if (!added.Ok)
-                return EditorInventory.RefusalText(added.Refusal);
+                return EditorInventory.AddRefusalText(added.Refusal, context.DisplayName(def), spec, holder.Items);
             if (toSlot >= 0 && added.Slot != toSlot && holder.Items[toSlot] is null)
                 holder.Items.TryMove(added.Slot, toSlot);
             return Commit();

@@ -147,8 +147,12 @@ public partial class OrbitCamera : Camera3D
         }
         if (_freeView is { } free)
         {
-            GlobalPosition = free.Position;
-            LookAt(free.Target, free.Up);
+            // Plan 1662: the basis from the direction, not LookAt: LookAt refuses a target "equal" to the position within a tolerance relative to their size, so far from the scene
+            // origin (a pack moon about 10^11 m away) a target 100 m ahead was refused and the camera kept its last turn (Hale's pictures looked into space).
+            var look = free.Target - free.Position;
+            GlobalTransform = look.LengthSquared() > 0
+                ? new Transform3D(Basis.LookingAt(look, free.Up), free.Position)
+                : new Transform3D(GlobalBasis, free.Position);
             return;
         }
         if (_fixedHorizontal is { } horizontal)

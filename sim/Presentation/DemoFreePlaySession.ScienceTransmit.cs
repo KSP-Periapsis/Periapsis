@@ -864,7 +864,9 @@ public sealed partial class DemoFreePlaySession
         if (dt <= 0)
             return;
         if (_scienceJobs.Count > 0)
-            TickTransmissions(dt);
-        TickLabs(dt);
+            using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("science.transmissions"))
+                TickTransmissions(dt);
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("science.labs"))
+            TickLabs(dt);
     }
 }

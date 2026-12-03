@@ -168,10 +168,39 @@ public sealed class SiteCheck
                 _camera.SetFreeView(contact + east * 16.0 + up * 9.0, contact + up * 8.0, up);
                 return;
             }
+            if (System.Environment.GetEnvironmentVariable("PERIAPSIS_SITE_CLOSE") == "cable")
+            {
+                // Plan 1765: beside the pad's craft and a second one 4 m east of it (the KAS cable between them), low and level with the link.
+                var mid = vessel + east * 2.0;
+                var side = up.Cross(east).Normalized();
+                _camera.SetFreeView(mid + side * 9.0 + up * 3.5, mid + up * 1.0, up);
+                return;
+            }
             if (System.Environment.GetEnvironmentVariable("PERIAPSIS_SITE_CLOSE") == "1")
             {
                 // Plan 287: close and high over the deck, the pad's own geometry filling the frame.
                 _camera.SetFreeView(vessel + east * 55.0 + up * 30.0, vessel - up * 8.0, up);
+                return;
+            }
+            if (System.Environment.GetEnvironmentVariable("PERIAPSIS_SITE_CLOSE") == "tank")
+            {
+                // Plan 1778: close beside the craft on the pad, level with its middle, so a tank's diameter reads in the picture.
+                var contact = vessel - up * _session.PadRestClearanceMetres;
+                _camera.SetFreeView(contact + east * 3.2 + up * 1.4, contact + up * 1.0, up);
+                return;
+            }
+            if (System.Environment.GetEnvironmentVariable("PERIAPSIS_SITE_CLOSE") == "tank-high")
+            {
+                // Plan 1780: the same, from slightly above, so the tank's top end is seen.
+                var contact = vessel - up * _session.PadRestClearanceMetres;
+                _camera.SetFreeView(contact + east * 3.0 + up * 3.4, contact + up * 1.2, up);
+                return;
+            }
+            if (System.Environment.GetEnvironmentVariable("PERIAPSIS_SITE_CLOSE") == "tank-top")
+            {
+                // Plan 1780: straight down on the tank's top end.
+                var contact = vessel - up * _session.PadRestClearanceMetres;
+                _camera.SetFreeView(contact + east * 0.6 + up * 4.0, contact + up * 1.2, up);
                 return;
             }
             var position = vessel + east * 140.0 + up * 22.0;

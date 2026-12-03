@@ -22,7 +22,16 @@ public sealed record GimbalSpec(
     string GimbalTransformName,
     double GimbalRangeDegrees,
     double? GimbalResponseSpeed,
-    bool UseGimbalResponseSpeed);
+    bool UseGimbalResponseSpeed,
+    double? PitchRangeDegrees = null,
+    double? YawRangeDegrees = null)
+{
+    /// <summary>Plan 2112: the pitch half-range, degrees: the config's <c>gimbalRangeXP</c>/<c>XN</c> when it names one (the larger), else <c>gimbalRange</c>. A part with a pitch-only nozzle (B9's F119: <c>gimbalRange = 0</c>, <c>gimbalRangeXP = 20</c>) has pitch and no yaw.</summary>
+    public double PitchDegrees => PitchRangeDegrees ?? GimbalRangeDegrees;
+
+    /// <summary>Plan 2112: the yaw half-range, degrees (<c>gimbalRangeYP</c>/<c>YN</c>, else <c>gimbalRange</c>).</summary>
+    public double YawDegrees => YawRangeDegrees ?? GimbalRangeDegrees;
+}
 
 /// <summary>
 /// Parse engine sub-module data (jettison/shroud and gimbal) from PART definitions.
@@ -133,7 +142,15 @@ public static class EnginePartData
             if (useRaw is not null)
                 useResponseSpeed = string.Equals(useRaw.Trim(), "true", StringComparison.OrdinalIgnoreCase);
 
-            list.Add(new GimbalSpec(transformName.Trim(), range, responseSpeed, useResponseSpeed));
+            // Plan 2112: per-direction ranges (gimbalRangeXP/XN for pitch, YP/YN for yaw): the larger of a pair when one is named, else the uniform range, as the part window's
+            // range text reads them (PartInfoLines). GimbalRangeDegrees stays the widest of the two (the cone).
+            var px = System.Math.Max(TryGetDouble(child, "gimbalRangeXP", out var xp) ? xp : 0, TryGetDouble(child, "gimbalRangeXN", out var xn) ? xn : 0);
+            var py = System.Math.Max(TryGetDouble(child, "gimbalRangeYP", out var yp) ? yp : 0, TryGetDouble(child, "gimbalRangeYN", out var yn) ? yn : 0);
+            var pitchRange = px > 0 ? px : range;
+            var yawRange = py > 0 ? py : range;
+            list.Add(new GimbalSpec(transformName.Trim(), System.Math.Max(pitchRange, yawRange), responseSpeed, useResponseSpeed,
+                System.Math.Abs(pitchRange - range) < 1e-12 && System.Math.Abs(yawRange - range) < 1e-12 ? null : pitchRange,
+                System.Math.Abs(pitchRange - range) < 1e-12 && System.Math.Abs(yawRange - range) < 1e-12 ? null : yawRange));
         }
 
         specs = list;

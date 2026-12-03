@@ -377,12 +377,18 @@ public sealed partial class DemoFreePlaySession
         if (!TryFindPart(entry, partId, out var part))
             return Txt.Get("#PERI_l4_no_part");
         var modules = ExperimentModulesOf(part.PartName);
-        if (module < 0 || module >= modules.Count)
+        // Plan 1976: an externally supplied module has no port module behind it (a DLL's experiment, e.g. DMagic's magnetometer, which the port no longer
+        // carries since plan 1728), so it is asked before the port's list is checked; its own rule decides.
+        var external = ExternalExperiment(vesselIndex, partId, module) is not null;
+        if (!external && (module < 0 || module >= modules.Count))
             return Txt.Get("#PERI_l4_no_experiment");
-        var m = modules[module];
         var actor = ActorFor(vesselIndex, part.PartName);
         if (actor == ScienceActor.None)
             return ActionText.NotControlled;
+        // Plan 1611: an externally supplied module decides for itself when it is pressed (its own situation rule, its own messages).
+        if (external)
+            return ScienceStateOf(vesselIndex, partId).Module(module).Data is not null ? ActionText.HoldsResult : null;
+        var m = modules[module];
         if (ScienceExperiments?.Find(m.ExperimentId) is not { } def)
             return Txt.Get("#PERI_l4_unknown_experiment");
         var state = ScienceStateOf(vesselIndex, partId).Module(module);
@@ -463,6 +469,9 @@ public sealed partial class DemoFreePlaySession
     {
         if (ExperimentRunRefusal(vesselIndex, partId, module) is { } refusal)
             return refusal;
+        // Plan 1611: the external module runs it; its result reaches the part's state on the next step (TickExternalModules).
+        if (ExternalExperiment(vesselIndex, partId, module) is { } external)
+            return external.Run(module);
         var entry = World.Vessels[vesselIndex];
         TryFindPart(entry, partId, out var part);
         var m = ExperimentModulesOf(part.PartName)[module];
@@ -503,6 +512,10 @@ public sealed partial class DemoFreePlaySession
         if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || !TryFindPart(World.Vessels[vesselIndex], partId, out var part))
             return Txt.Get("#PERI_l4_no_part");
         var modules = ExperimentModulesOf(part.PartName);
+        // Plan 1981: an externally supplied module (DMagic's magnetometer, which the port's list does not carry) has no port module behind it; its own
+        // Reset decides (ResetExperiment asks it), as RunExperiment's refusal does.
+        if (ExternalExperiment(vesselIndex, partId, module) is not null)
+            return null;
         if (module < 0 || module >= modules.Count)
             return Txt.Get("#PERI_l4_no_experiment");
         var m = modules[module];
@@ -537,6 +550,9 @@ public sealed partial class DemoFreePlaySession
     {
         if (ExperimentResetRefusal(vesselIndex, partId, module) is { } refusal)
             return refusal;
+        // Plan 1611: the external module resets itself; the held result goes from the part's state, which tells the module to drop it.
+        if (ExternalExperiment(vesselIndex, partId, module) is { } external && external.Reset(module) is { } externalWhy)
+            return externalWhy;
         var state = ScienceStateOf(vesselIndex, partId);
         SetScienceState(vesselIndex, partId, state.WithModule(new ExperimentModuleState(module, false, false, null)));
         // Plan 412: resetting the experiment closes what it opened.
@@ -911,12 +927,28 @@ public sealed partial class DemoFreePlaySession
                 actions.Add(new PartAction(ActionScienceTransmitAll, Txt.Get("#PERI_act_sci_transmit_all"), allWhy is null, allWhy));
             }
         }
-        if (!HasScienceModules(partName))
+        var inv = CultureInfo.InvariantCulture;
+        // Plan 1976: a DLL experiment the port does not list (DMagic's magnetometer, since plan 1728) gets the session's run button after the port's; the
+        // DLL's own run event is held back as this button (ScienceRole), and ExperimentRunRefusal and RunExperiment route it to the module.
+        if (HostOf(vesselIndex, partInstanceId) is { } extHost && extHost.Part.OwnsExperiment(ExperimentModulesOf(partName).Count))
+        {
+            var extActor = ActorFor(vesselIndex, partName);
+            var runLabel = extHost.Part.Events(extActor != ScienceActor.None).FirstOrDefault(e => e.ScienceRole && e.Name == "DeployExperiment")?.Label;
+            for (var k = ExperimentModulesOf(partName).Count; extHost.Part.OwnsExperiment(k); k++)
+            {
+                var runWhy = ExperimentRunRefusal(vesselIndex, partInstanceId, k);
+                if (extActor != ScienceActor.None || runWhy is null)
+                    actions.Add(new PartAction(ActionScienceRunPrefix + k.ToString(inv), runLabel ?? Txt.Get("#PERI_act_sci_run", partName), runWhy is null, runWhy));
+                // Plan 1979: a result the mod holds is reviewed from the session's own dialog, as a port module's is (the mod's review event is held back).
+                if (ScienceStateOf(vesselIndex, partInstanceId).Module(k).Data is not null)
+                    actions.Add(new PartAction(ActionScienceReviewPrefix + k.ToString(inv), Txt.Get("#PERI_act_sci_review"), extActor != ScienceActor.None, extActor == ScienceActor.None ? ActionText.NotControlled : null));
+            }
+        }
+        if (!HasScienceModules(partName) && !(HostOf(vesselIndex, partInstanceId) is { } owned && owned.Part.OwnsExperiment(0)))
             return;
         var actor = ActorFor(vesselIndex, partName);
         var state = ScienceStateOf(vesselIndex, partInstanceId);
         var experiments = ExperimentModulesOf(partName);
-        var inv = CultureInfo.InvariantCulture;
         for (var k = 0; k < experiments.Count; k++)
         {
             var m = experiments[k];

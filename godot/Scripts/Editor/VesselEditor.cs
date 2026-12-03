@@ -111,6 +111,9 @@ public sealed partial class VesselEditor : Node
         _staging.CrewVersion = () => _crew.Version;
         _facility = facility;
         _catalogue = catalogue;
+        // Plan 1614 (ADR-020, experimental): with PERIAPSIS_MODHOST_NATIVE=1 the editor's action groups offer mod DLL actions too (off by default: nothing happens).
+        if (Periapsis.Sim.World.ExternalModules.Provider is null && !string.IsNullOrEmpty(gameDataDirectory))
+            Periapsis.ModHost.Native.NativeModuleProvider.InstallIfEnabled(System.IO.Path.GetDirectoryName(System.IO.Path.TrimEndingDirectorySeparator(gameDataDirectory)), Periapsis.Data.Content.ModSelection.Loaded?.Folders);
         _localization = localization;
         _bindings = bindings;
         _shipsDirectory = shipsDirectory;
@@ -225,6 +228,17 @@ public sealed partial class VesselEditor : Node
 
     /// <summary>Plan 415: the session whose funds and resource unit costs the editor shows (set by the host); no funds there, no money is shown.</summary>
     public Func<DemoFreePlaySession?>? FundsSession { get; init; }
+
+    /// <summary>
+    /// Plan 2055: the career the building's mods read (<c>IExternalModuleProvider.SupplyCareer</c>): the researched tech nodes gate what a mod offers (a
+    /// TweakScale scale step), so the editor hands them over once its session is known. Nothing with no mod layer or no session.
+    /// </summary>
+    public void SupplyCareerToMods()
+    {
+        if (Periapsis.Sim.World.ExternalModules.Provider is not { } provider || FundsSession?.Invoke() is not { } session)
+            return;
+        provider.SupplyCareer(session.ExternalCareerForMods());
+    }
 
     // ---- plan 417: facility limits ----------------------------------------------------------------------------------------------------
 
@@ -563,7 +577,7 @@ public sealed partial class VesselEditor : Node
         if (int.TryParse(System.Environment.GetEnvironmentVariable(TierVariable), out var forced) && forced is >= 1 and <= 3)
             return forced;
         // Plan 550: outside a career the level is the game's stored tier (the top level unless the game says otherwise), the one rule the hub's buildings use (FacilityLevels.LevelOf).
-        return FundsSession?.Invoke()?.Facilities is { } levels ? System.Math.Clamp(levels.LevelOf(EditorBuilding), 1, 3) : Periapsis.Sim.Save.GameInfo.MaxFacilityTier;
+        return FundsSession?.Invoke()?.Facilities is { } levels ? levels.StockLevelOf(EditorBuilding) : Periapsis.Sim.Save.GameInfo.MaxFacilityTier;
     }
 
     public override void _Ready()
@@ -662,6 +676,9 @@ public sealed partial class VesselEditor : Node
         _ui.AddChild(_toolStrip);
         _partWindows = new EditorPartWindows(() => _draft, _models.Definition, DisplayName, _localization) { CostLine = EntryCostLine, Servos = () => Servos, Inventory = InventoryContext };
         _partWindows.InventoryRefused += why => Note("Inventory: " + why);
+        _partWindows.HeldPart = () => _placement.Hand?.Name;
+        _partWindows.HeldPartCount = () => _placement.HandPartCount;
+        _partWindows.HeldPartStored += () => { _placement.Discard(); Note("Stored in the container."); };
         _cataloguePanel.Description = part => PartNameResolver.ResolveDescription(part, _localization);
         _cataloguePanel.IsStorableItem =part => ItemCatalogue.Get(part.Name) is { IsStorable: true };
         _partWindows.ServoChanged += _ => OnServoChanged();
@@ -1308,14 +1325,19 @@ public sealed partial class VesselEditor : Node
             _toolStrip.SetThrustOffset(null);
             return;
         }
+        var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark(); // plan 2076: where a drag frame's centres go
         var centres = EditorCentres.Compute(_draft, _catalogue, _densities(), CrewMassKgByEntry(_draft));
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ed.centres-compute", ref lap);
         // Plan 448: the thrust marker sits at the nozzles' thrust transforms, which only the drawn models know.
         if (centres.CentreOfThrust is not null && _scene.NozzleThrustCentre(_draft) is { } nozzleCentre)
             centres = centres with { CentreOfThrust = nozzleCentre };
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ed.centres-nozzle", ref lap);
         _centres = centres;
         _toolStrip.SetThrustOffset(_showCentres && _showThrust ? EditorCentres.ThrustLineOffset(centres) : null); // plan 594
         _scene.SetCentres(centres.CentreOfMass, centres.CentreOfThrust, centres.ThrustDirection, _showCentres, _showThrust);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ed.centres-set", ref lap);
         _centreOfLift = PhysicsConfig?.Invoke() is { } physics ? EditorCentreOfLift.Compute(_draft, _catalogue, physics) : null;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("ed.centres-lift", ref lap);
         _scene.SetCentreOfLift(_centreOfLift, _showLift);
     }
 
@@ -1580,13 +1602,46 @@ public sealed partial class VesselEditor : Node
         return WriteAutosave() is not null;
     }
 
+    /// <summary>
+    /// Plan 2132: the part in hand is put into the open KIS inventory window of the craft's part <paramref name="containerId"/> (as KIS's own editor drop does with a
+    /// part dragged over its window). A single part only (a branch, a subassembly or the whole craft is not an item); the module may refuse (full, no room), and
+    /// then the part stays in hand. On success the container's kept nodes hold the item, the part in hand is gone (a part picked off the craft is deleted, as a
+    /// drop on the catalogue deletes it) and the craft is marked changed. True when the click was taken.
+    /// </summary>
+    public bool DropHandOnInventory(string containerId)
+    {
+        if (!_placement.Placing || _placement.Hand is not { } hand)
+            return false;
+        if (_placement.HandPartCount != 1)
+        {
+            Note("Inventory: only a single part goes into an inventory");
+            return true;
+        }
+        var kept = Periapsis.Sim.World.ExternalModules.EditorPutIntoInventory(containerId, hand, _draft.KeptModulesOf(containerId), out var error);
+        if (kept is null)
+        {
+            Note("Inventory: " + (error ?? "refused"));
+            return true;
+        }
+        _draft.SetKeptModules(containerId, kept);
+        _placement.Discard();
+        OnDraftChanged();
+        Note("Inventory: " + hand.Name + " put in");
+        return true;
+    }
+
     private void OnDraftChanged()
     {
+        using var whole = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.draft-changed"); // plan 2076: what a changed draft costs each time
         _autosaveDirty = true;
-        RefreshLockedCount();
-        RefreshCost();
+        _partWindows.CloseRemoved(); // plan 2115: a pinned window of a part that left the craft goes with it
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.draft-locked"))
+            RefreshLockedCount();
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.draft-cost"))
+            RefreshCost();
         UpdateStatus();
-        RefreshCentres();
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.draft-centres"))
+            RefreshCentres();
     }
 
     private void Note(string text) => Note(text, NoteSeconds);

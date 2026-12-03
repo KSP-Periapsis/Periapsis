@@ -108,8 +108,6 @@ PART
         Assert.InRange(top.PosY, 8.999, 9.001);
     }
 
-    private static string? ModsRoot => Environment.GetEnvironmentVariable("PERIAPSIS_KSP_MODTEST");
-
     private static (int Parts, int Nodes, int Before) CountIn(string root, string label, ITestOutputHelper output, bool dump)
     {
         var catalogue = PartCatalogue.FromDirectory(Path.Combine(root, "GameData"), SearchOption.AllDirectories).Catalogue;
@@ -135,12 +133,11 @@ PART
         Assert.True(parts >= 0);
     }
 
-    [InstallFact]
+    [ModFact("DMagicOrbitalScience")]
     [Trait("Tier", "Install")]
     public void Mods_install_small_signals_satellite_gets_its_two_nodes()
     {
-        if (ModsRoot is not { Length: > 0 } root || !Directory.Exists(root))
-            return;
+        var root = ModTier.RootRequired("DMagicOrbitalScience");
         var (parts, after, before) = CountIn(root, "mods install", _out, true);
         Assert.True(parts > 0);
         Assert.True(after > before);

@@ -12,6 +12,12 @@
     <Description>Loads plugin assemblies into collectible AssemblyLoadContexts (plan 288). Engine-free; needs a runtime that can unload (.NET 8).</Description>
   </PropertyGroup>
 
+  <!-- Plan 1610: the subfolders are the native mod DLL layer's own projects (README.md), not part of this assembly. Plan 1730: Bodies is one too. -->
+  <ItemGroup>
+    <Compile Remove="Stubs\**;Runtime\**;Tests\**;Head\**;Bodies\**" />
+    <None Remove="Stubs\**;Runtime\**;Tests\**;Head\**;Bodies\**" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\api\Periapsis.Api.csproj" />
   </ItemGroup>

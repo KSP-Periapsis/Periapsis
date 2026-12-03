@@ -156,4 +156,72 @@ public class LaunchSiteVesselsTests
         Assert.Null(s.RemoveVessel(Assert.Single(s.VesselsOnSite(SpawnSite.Pad), r => !r.IsControlled).Index, VesselRemoval.Recover));
         Assert.Single(s.VesselsOnSite(SpawnSite.Pad));
     }
+
+    [Fact]
+    public void Clearing_the_pad_recovers_a_person_standing_there_and_frees_them_instead_of_losing_them()
+    {
+        var s = PodOnThePad(GameModeRules.Career, 100, out _);
+        var name = s.PrimaryCrew.Values.Single().Single();
+        Assert.Null(s.GoEva(name));
+        Settle(s, 1.0);
+        Assert.Null(s.SwitchControlTo(1));
+        Settle(s, 1.0);
+        Assert.Equal(2, s.VesselsOnSite(SpawnSite.Pad).Count);
+
+        Assert.Null(s.ClearLaunchSite(SpawnSite.Pad));
+
+        Assert.Empty(s.VesselsOnSite(SpawnSite.Pad));
+        Assert.Equal(VesselRemoval.Recover, s.LastRemoval!.How);
+        Assert.Equal(CrewStatus.Available, s.Roster.Find(name)!.Status);
+    }
+
+    [Fact]
+    public void Clearing_the_pad_with_the_person_as_the_controlled_vessel_recovers_them_too()
+    {
+        var s = PodOnThePad(GameModeRules.Career, 100, out _);
+        var name = s.PrimaryCrew.Values.Single().Single();
+        Assert.Null(s.GoEva(name));
+        Settle(s, 1.0);
+        Assert.Null(s.ClearLaunchSite(SpawnSite.Pad));
+        Assert.Empty(s.VesselsOnSite(SpawnSite.Pad));
+        Assert.Equal(CrewStatus.Available, s.Roster.Find(name)!.Status);
+        Assert.Equal(VesselRemoval.Recover, s.LastRemoval!.How);
+    }
+
+    private static DemoFreePlaySession ResumedWith(DemoFreePlaySession s)
+    {
+        s.PrepareWorldForSave();
+        var saveText = s.World.ToFlightSaveText();
+        var resumed = PodOnThePad(GameModeRules.Career, 100, out _);
+        var loaded = Periapsis.Sim.World.World.FromFlightSave(saveText, resumed.World.Bodies, resumed.World.BodyPositions, resumed.World.BodyVelocities);
+        while (resumed.World.Vessels.Count > 0)
+            resumed.World.RemoveVessel(resumed.World.Vessels.Count - 1);
+        foreach (var v in loaded.Vessels)
+            resumed.World.AddVessel(v);
+        resumed.World.SetUniversalTime(loaded.UniversalTime);
+        resumed.ApplyLoadedVesselState();
+        return resumed;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_person_left_on_the_pad_in_a_saved_game_is_listed_and_cleared_by_recovering_them(bool personControlled)
+    {
+        var s = PodOnThePad(GameModeRules.Career, 100, out _);
+        var name = s.PrimaryCrew.Values.Single().Single();
+        Assert.Null(s.GoEva(name));
+        Settle(s, 1.0);
+        if (!personControlled)
+        {
+            Assert.Null(s.SwitchControlTo(1));
+            Settle(s, 1.0);
+        }
+        var resumed = ResumedWith(s);
+        Assert.Contains(resumed.VesselsOnSite(SpawnSite.Pad), r => r.Name.Contains(name.Split(' ')[0]));
+
+        Assert.Null(resumed.ClearLaunchSite(SpawnSite.Pad));
+        Assert.Empty(resumed.VesselsOnSite(SpawnSite.Pad));
+        Assert.Equal(CrewStatus.Available, resumed.Roster.Find(name)!.Status);
+    }
 }

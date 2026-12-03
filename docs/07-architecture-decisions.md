@@ -375,14 +375,15 @@ mod folders that have no support project (`sim/Docs/ModCompatibilityNotes`). A n
 
 ## ADR-020 — What a mod-compatibility layer may be written from
 
-**Status:** proposed (2026-11-11, plan 1609; owner's provenance decision of the same day)
+**Status:** accepted (owner, 2026-11-11), scoped to the experimental branch `experimental-native-modssupport` where the layer is built
+(plan 1610, `modhost/`); proposed 2026-11-11 by plan 1609. On `main` it is not in force until that branch is merged.
 
 **Context.** Plan 1609 measured whether mods' own compiled DLLs could be loaded through a stand-in for the original game's published
 modding API and the engine API the mods were compiled against. Whatever is decided about building such a layer, any code that matches
 names a compiled mod binds to needs a rule for where those names and their behaviour may come from, consistent with the clean-room rule
 that this repo holds no decompiled or reverse-engineered source.
 
-**Decision (proposed).**
+**Decision.**
 - **Allowed sources:** (1) the third-party mod DLLs themselves, read as metadata only (the assembly, type and member *references* a mod
   makes, through `System.Reflection.Metadata`), never decompiled into prose or code; (2) the mods' published open-source code under its
   licence; (3) the officially published modder API documentation (the Doxygen reference, cited by URL, an archived copy where the site is
@@ -394,8 +395,11 @@ that this repo holds no decompiled or reverse-engineered source.
   `docs/analysis-tools/modrefcensus` is the evidence). Project-authored prose still uses the substitutes of `docs/06-terminology.md`.
 
 **Consequences.** Plan 1609 measured 3,075 game-API and 1,181 engine names across 25 mod DLLs with no short head (zero DLLs covered by the
-200 most used game names) and recommended against building the layer now; this ADR stays proposed until a layer, or a narrow shim, is
-actually started. Per-mod support under `mods/` (ADR-019) is unaffected.
+200 most used game names) and recommended against building the layer now. The owner accepted building it anyway (size fine, correctness
+the concern): plan 1610 started it under `modhost/` (`Stubs/` named as mods bind, `Runtime/`, `Tests/`), off unless
+`PERIAPSIS_MODHOST_NATIVE=1`, with `docs/analysis-tools/modsigs` (one DLL's references with signatures, attribute constants) as the
+per-name evidence and enum values labelled `[C]`/`[P]`/`[H]` at their definition. Per-mod support under `mods/` (ADR-019) is unaffected and
+stays the default.
 
 **Amendment 2026-11-19 (plan 1808, owner decision, option (a)).** A mod's Godot-side `Head` project (`mods/<ModName>/Head`) references
 `godot-modapi/` (project `Periapsis.Godot.ModApi`: the UI kit `UiKit`, `UiTheme`, `DraggablePanel` and the mod contribution seams in

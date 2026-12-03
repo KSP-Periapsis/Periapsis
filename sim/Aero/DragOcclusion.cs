@@ -22,6 +22,10 @@ namespace Periapsis.Sim.Aero;
 /// in <see cref="VesselAeroSampler"/> before the label lookup. Allows dynamic cube selection based on
 /// deployment state (e.g., parachutes during opening phases).
 /// </param>
+/// <param name="PackedOverrideParts">
+/// Plan 2066: the parts whose override is their packed or retracted cube (a stowed or armed chute, a retracted deployable). Under a hosted aerodynamics mod
+/// the mod's load already has their drag, so <see cref="VesselAeroSampler"/> does not add ours for them. Null when none.
+/// </param>
 /// <param name="CentreOfPressureOffsets">
 /// Part instance id → the part's <c>CoPOffset</c> in its own axes (plan 070). The sampler applies
 /// that part's drag there instead of at the part origin. Parts without the key are absent.
@@ -94,7 +98,45 @@ public sealed record VesselDragOcclusion(
     IReadOnlyCollection<string>? FlowAlignedParts = null,
     IReadOnlyDictionary<string, DragCube>? StaticCubes = null,
     RotorAeroSet? Rotors = null,
-    IReadOnlyDictionary<string, LinkMotion>? PartLinks = null);
+    IReadOnlyDictionary<string, LinkMotion>? PartLinks = null,
+    ExternalAeroLoad? ExternalAero = null,
+    PartLoadBody? PartLoad = null,
+    IReadOnlyCollection<string>? PackedOverrideParts = null);
+
+/// <summary>
+/// Plan 1794: a load a hosted mod's bodies put on the vessel (a DLL engine's thrust): force (N) and torque (N m) about the centre of mass, in the CoM-relative
+/// body frame, applied for the step as they are given (not scaled by the air: a thrust is not). <see cref="PoweredPhysics.StepWithAttitude"/> adds the force to
+/// the acceleration and the torque to the attitude's torque; the air-free path applies it too.
+/// </summary>
+public sealed record PartLoadBody(Vec3 ForceBody, Vec3 TorqueBody);
+
+/// <summary>
+/// Plan 1673: a hosted aerodynamics mod's load on the vessel (<see cref="Periapsis.Sim.World.ExternalModules.ReplaceAerodynamics"/>): force and torque about the
+/// centre of mass in the CoM-relative body frame, and the dynamic pressure (Pa) they were computed at. When set on a <see cref="VesselDragOcclusion"/>,
+/// <see cref="VesselAeroSampler.Sample"/> returns it scaled by the sampled dynamic pressure over <paramref name="DynamicPressurePa"/> instead of our own
+/// sample (the mod computed it at the start of the tick; the scale follows the airspeed through the substeps).
+/// </summary>
+public sealed record ExternalAeroLoad(Vec3 ForceBody, Vec3 TorqueBody, double DynamicPressurePa)
+{
+    /// <summary>
+    /// Plan 1682: the mod's control-surface authority at <see cref="DynamicPressurePa"/>: torque (N m) of a full command per control axis (pitch X, yaw Y,
+    /// roll Z of the control frame), or null when the mod reports none. The control law sizes its surface command by it instead of by our surfaces'.
+    /// </summary>
+    public Vec3? SurfaceAuthority { get; init; }
+
+    /// <summary>Plan 1682: the time constant (s) of the mod's control surfaces' lag, 0 when not known.</summary>
+    public double SurfaceTimeConstantSeconds { get; init; }
+
+    /// <summary>
+    /// Plan 2066: the mod's load on each part that has a drag-cube override (part instance id), in the CoM-relative body frame at
+    /// <see cref="DynamicPressurePa"/>: the force, and the torque about the centre of mass. The sampler takes a part's share out of the mod's load when the
+    /// part is one of ours (a deployed canopy), so its drag is counted once. Null or absent: the mod's load of that part is unknown, and nothing is taken out.
+    /// </summary>
+    public IReadOnlyDictionary<string, ExternalPartAeroLoad>? PartLoads { get; init; }
+}
+
+/// <summary>Plan 2066: one part's share of a hosted aerodynamics mod's load (<see cref="ExternalAeroLoad.PartLoads"/>), CoM-relative body frame, N and N m.</summary>
+public readonly record struct ExternalPartAeroLoad(Vec3 ForceBody, Vec3 TorqueBody);
 
 /// <summary>
 /// Plan 474: a <see cref="VesselDragOcclusion"/> with what it was worked from, so <see cref="DragOcclusion.Update"/> can follow a servo that moved a few parts by measuring only the contacts and cubes at those parts.

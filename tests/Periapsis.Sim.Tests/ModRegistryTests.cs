@@ -6,44 +6,40 @@ using Periapsis.Data.Parts.Modules;
 
 namespace Periapsis.Sim.Tests;
 
-/// <summary>Plan 1522 (ADR-019): mod support is found through <see cref="ModPlugins"/>; a mod's stock-job modules are aliases read through <see cref="ModuleFamilies"/>.</summary>
+/// <summary>
+/// Plan 1522 (ADR-019) registry, as left by plan 1728: the hand-written mod support projects are gone, so <see cref="ModPlugins"/> finds only the bundled alarm clock (plan 1808) and no mod module name is an alias.
+/// Mods run from their own DLLs through the native host (<c>modhost/</c>) when it is switched on. The core registry itself is covered by the stock-module tests.
+/// </summary>
 public class ModRegistryTests
 {
     [Fact]
-    public void Installed_mods_are_found_beside_the_program_in_assembly_order()
+    public void Only_the_bundled_mods_are_installed()
     {
-        var names = ModPlugins.Installed.Select(m => m.Name).ToList();
-        Assert.Contains("DMagic Orbital Science", names);
-        Assert.Contains("ReStock", names);
-        Assert.True(names.IndexOf("DMagic Orbital Science") < names.IndexOf("ReStock"));
-    }
-
-    [Fact]
-    public void A_mods_modules_are_in_the_built_in_registry()
-    {
-        Assert.True(ModuleBehaviourRegistry.TryGet("DMSIGINT", out _));
-        Assert.Contains("DMModuleScienceAnimate", ModuleBehaviourRegistry.BuiltInNames);
+        // Plan 1808: the alarm clock (mods/AlarmClock), plan 2029's flight readouts (mods/Readouts) and plan 2030's scan map (mods/ScanMap) are the bundled mods; no hand-written mod support is left.
+        Assert.Equal(new[] { "AlarmClock", "Readouts", "ScanMap" }, ModPlugins.Installed.Select(m => m.Id).ToArray());
+        Assert.Equal(new[] { "Periapsis.Mod.AlarmClock", "Periapsis.Mod.Readouts", "Periapsis.Mod.ScanMap" }, ModPlugins.Assemblies.Select(a => a.GetName().Name!).ToArray());
     }
 
     [Theory]
-    [InlineData("ModuleRestockLaunchClamp", "LaunchClamp")]
-    [InlineData("ModuleRestockLinkedMesh", "CModuleLinkedMesh")]
-    [InlineData("ModuleEngines", "ModuleEngines")]
-    public void An_alias_resolves_to_its_stock_module(string name, string stock)
+    [InlineData("LaunchClamp")]
+    [InlineData("CModuleLinkedMesh")]
+    [InlineData("ModuleEngines")]
+    public void A_stock_module_name_resolves_to_itself(string name)
     {
-        Assert.Equal(stock, ModuleFamilies.Resolve(name));
-        Assert.True(ModuleFamilies.Is(stock, name));
+        Assert.Equal(name, ModuleFamilies.Resolve(name));
+        Assert.True(ModuleFamilies.Is(name, name));
     }
 
     [Fact]
-    public void The_family_lookups_accept_stock_and_aliased_names_and_nothing_else()
+    public void Mod_module_names_are_not_aliases_without_the_mod_support()
     {
+        // These were ReStock's aliases until plan 1728: the stock families no longer recognise them.
+        Assert.Equal("ModuleRestockLaunchClamp", ModuleFamilies.Resolve("ModuleRestockLaunchClamp"));
+        Assert.False(LaunchClampData.IsClampModule("ModuleRestockLaunchClamp"));
+        Assert.False(LinkedMeshData.IsLinkedMeshModule("ModuleRestockLinkedMesh"));
         Assert.True(LaunchClampData.IsClampModule("LaunchClamp"));
-        Assert.True(LaunchClampData.IsClampModule("ModuleRestockLaunchClamp"));
-        Assert.False(LaunchClampData.IsClampModule("ModuleRestockLinkedMesh"));
         Assert.False(LaunchClampData.IsClampModule(null));
         Assert.True(LinkedMeshData.IsLinkedMeshModule("CModuleLinkedMesh"));
-        Assert.True(LinkedMeshData.IsLinkedMeshModule("ModuleRestockLinkedMesh"));
         Assert.False(LinkedMeshData.IsLinkedMeshModule("LaunchClamp"));
     }
 }

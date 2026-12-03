@@ -242,6 +242,9 @@ public sealed class FlightVesselSnapshot
     /// <summary>What science keeps in each part, by part instance id (the text of a <c>PartScienceState</c>), or null (plan 405).</summary>
     public IReadOnlyDictionary<string, string>? ScienceStates { get; }
 
+    /// <summary>Plan 1611: the MODULE nodes an external module provider saved for each part, by part instance id (text), or null.</summary>
+    public IReadOnlyDictionary<string, string>? ExternalModuleStates { get; init; }
+
     /// <summary>The variant each variant part was built in, by part instance id (sparse), or null (plan 209).</summary>
     public IReadOnlyDictionary<string, string>? SelectedVariants { get; }
 

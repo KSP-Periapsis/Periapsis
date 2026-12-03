@@ -273,6 +273,13 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public bool Frozen { get; set; }
 
+    /// <summary>
+    /// Plan 2080: true while a space centre or tracking station steps the clock (the head sets it around <see cref="Step"/>). Such a step is not a flight:
+    /// the external modules' flight step does not run for it, so the flight scene is not entered and the mods' flight windows do not come back in the
+    /// hub's warp. Set back to false before the flight's own steps.
+    /// </summary>
+    public bool ClockStepOutsideFlight { get; set; }
+
     private FlightControls _controls;
     private FlightSession? _flight;
     private SimpleThruster? _thruster;
@@ -358,6 +365,9 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>Engine part ids that burned on the last powered step (plan 046).</summary>
     public IReadOnlyCollection<string> BurningEnginePartIds => _burningEnginePartIds;
+
+    /// <summary>Plan 1686: activated engines of the primary no fuelled group fed on the last step (null when none, or no mod layer runs).</summary>
+    private HashSet<string>? _starvedEnginePartIds;
 
     /// <summary>Part definitions keyed by join key, for engine spec lookups (plan 046).</summary>
     private readonly IReadOnlyDictionary<string, Data.Parts.PartDefinition>? _partCatalogueByName;
@@ -484,6 +494,9 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Plan 2083: the press ramp and the release handover of the steering inputs; owned here so it outlives each flight step (see <see cref="ControlHandover"/>).</summary>
     private readonly ControlHandover _controlHandover = new();
 
+    /// <summary>Plan 2104: the factor (per control axis: pitch, yaw, roll) the stability assist's limit-cycle guard has scaled the hold's gain by on axes that aerodynamic surfaces fly; 1 as designed (diagnostics and tests).</summary>
+    public Vec3 HoldGuardFactor => _controlHandover.HoldFactor;
+
     /// <summary>
     /// Control-surface deflections, radians, keyed by part instance id (plan 112 M2), in the lifting-surface sampler's
     /// angle-of-attack sense. Empty when the vessel has no control surface or no attitude dynamics have run.
@@ -516,6 +529,12 @@ public sealed partial class DemoFreePlaySession
 
     /// <summary>The primary's per-part aero breakdown from the last physics step, empty unless <see cref="CaptureDragBreakdown"/> is on.</summary>
     public IReadOnlyList<Aero.PartAeroBreakdown> LastDragBreakdown => _aeroBreakdown.Parts;
+
+    /// <summary>Plan 2061: the flight session of the primary vessel (diagnostics only; null on rails).</summary>
+    public FlightSession? FlightForDiagnostics => _flight;
+
+    /// <summary>Plan 2061: the control law's result for the last physics step (torque demanded, gimbal, wheels, RCS, surfaces); diagnostics only.</summary>
+    public FlightControls.ControlTorqueResult LastControlTorque { get; private set; }
 
     /// <summary>The surfaces' last command (control frame pitch, yaw, roll in [-1, 1]) and their full-deflection authority.</summary>
     public (Vec3 Command, Vec3 AuthorityNewtonMetres) ControlSurfaceReadout =>
@@ -1759,7 +1778,7 @@ public sealed partial class DemoFreePlaySession
             // Resetting this unconditionally left a pad quicksave with no deck and no site.
             onPad = IsInPadFootprint(phys);
             // Plan 160: a craft saved on the ground comes back resting on it, at the ground's own velocity.
-            if (string.Equals(vessel.Sit, "LANDED", StringComparison.Ordinal) && vessel.Kind == VesselKind.Craft)
+            if (string.Equals(vessel.Sit, "LANDED", StringComparison.Ordinal) && vessel.Kind is VesselKind.Craft or VesselKind.Eva)
             {
                 restoreLanded = true;
                 // Plan 290: tracked point on the deck plane means it stood on the deck: the latch comes back (it was cleared
@@ -3093,13 +3112,16 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             rcsResolutionFailure = models.RcsFailure;
             CreateLap("RCS directions");
             gimbalsByPartName = Data.Parts.EnginePartData.BuildByPartName(catalogue.Parts);
+            CreateLap("engine part data (gimbals)");
 
             // Wheel module data (plan 039c).
             wheelsByPartName = Data.Parts.WheelPartData.BuildByPartName(catalogue.Parts);
+            CreateLap("wheel data");
 
             // Max thrust per engine part, for apportioning gimbal mount thrust shares.
             var thrustMap = DemoEngineModule.BuildMaxThrustByPartName(catalogue.Parts);
             maxThrustByPartName = thrustMap.Count > 0 ? thrustMap : null;
+            CreateLap("max thrust by part");
 
             // Drag cubes. The authoritative source is PartDatabase.cfg (498 parts, joining 351 of
             // the 358 stock parts) — supplied by the caller as `dragCubes`. Only 33 stock parts
@@ -3144,7 +3166,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             if (models.SolarPanels is { } preSolar && models.DeployedHulls is { } preHulls
                 && System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 })
             {
-                solarPanelsByPartName = preSolar;
+                // Plan 1617 (mod branch): panels a native mod supplies are dropped from the table (a pure key removal, so it equals dropping them before the fans and surfaces were read).
+                solarPanelsByPartName = Periapsis.Sim.World.ExternalModules.WithoutSuppliedSolar(preSolar, catalogue.Parts);
                 deployedHullsByPartName = preHulls;
                 CreateLap("solar panels and deployed hulls (preloaded)");
             }
@@ -3155,6 +3178,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } solarInstallRoot)
                     solarPanelsByPartName = Data.Parts.PanelTransformFan.WithFans(solarPanelsByPartName, catalogue.Parts, solarInstallRoot);
                 CreateLap("panel fans");
+                solarPanelsByPartName = Periapsis.Sim.World.ExternalModules.WithoutSuppliedSolar(solarPanelsByPartName, catalogue.Parts); // plan 1617
                 if (System.Environment.GetEnvironmentVariable(InstallRootEnvironmentVariable) is { Length: > 0 } surfaceInstallRoot)
                     solarPanelsByPartName = Data.Parts.SunCatcherSurface.WithSurfaces(solarPanelsByPartName, catalogue.Parts, surfaceInstallRoot, DeployedSurfacePose.Of);
                 CreateLap("sun catcher surfaces");
@@ -3236,6 +3260,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var aftClearance = 0.0;
 
         (Periapsis.Sim.Craft.MissingPartsReport Report, string? Name)? missingAtCreate = null;
+        // Plan 1795: a craft's part-scale probe runs a throwaway part's modules (their Start too) while the craft loads, before the first step
+        // gives the layer its bodies. The hub and the editor give them before a flight (SupplySceneBodies); a flight started on its own did not,
+        // and a curved solar panel's Start read a null body. The same list the step gives follows (EnsureExternalHosts).
+        if (ExternalModules.Provider is { } craftProvider && !string.IsNullOrEmpty(externalCraftPath))
+            craftProvider.SupplySceneBodies(ExternalBodiesOf(world, body.Name));
         TryAddCraftFromFile(
             world, body, spawnPosition, spawnOnPad, altitudeAboveSurface,
             externalCraftPath, externalPartCatalogue, externalResourceDensities,
@@ -3676,6 +3705,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             _controls = controls with { Throttle = 0 };
         else
             _controls = controls;
+        _controlsFromAutopilot = false; // plan 1680: the pilot's own controls again
     }
 
     /// <summary>Test/tool seam: replace the primary vessel's live physics state.</summary>
@@ -3729,6 +3759,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (deltaTime > 0)
         {
             TickScience();
+            TickExternalModules(deltaTime, warpRate); // plan 1611: nothing without an external module provider
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("tick.science", ref lapStep);
             TickCrewLog();
             TickCrewG(deltaTime, warpRate);
@@ -3765,6 +3796,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (deltaTime == 0)
             return;
         TimeWarp.ValidateRate(warpRate);
+        AppliedThrottle = 0; // plan 1872 (diagnostics): set again by a powered step
 
         // Only a powered step below refills this; any other path (rails, warp, frozen) burns nothing.
         if (_burningEnginePartIds.Count > 0)
@@ -3840,6 +3872,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (railsOnly)
             _railsWheelTorque = Vec3.Zero;
 
+        ApplyExternalAutopilot(); // plan 1680: a mod's autopilot flies this step (before authority: no power, no autopilot)
         // Plan 121: an unmanned craft with an empty charge pool cannot be steered, staged or throttled.
         ApplyControlAuthority();
 
@@ -3878,8 +3911,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                         {
                             var isEngine = IsEnginePart(part, _partCatalogueByName);
                             var isParachute = _parachuteDataByPartName?.ContainsKey(part.PartName) ?? false;
+                            // Plan 1791: a part whose module the mod runs from its own code (an engine no stock type stands for, such as Firespitter's
+                            // FSengine) is lit by its stage too: the provider gets OnActive for it, as the original's staging does for every module.
+                            var runsSuppliedModule = !isEngine && RunsSuppliedModule(part, _partCatalogueByName);
                             // Plan 131: a payload fairing deploys with its stage; its shell stops being applied.
-                            if (isEngine || isParachute || part.Fairing is not null)
+                            if (isEngine || isParachute || part.Fairing is not null || runsSuppliedModule)
                                 (firing ??= new List<(string, bool)>()).Add((part.PartInstanceId, part.Fairing is not null));
                         }
                     }
@@ -4230,7 +4266,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         {
             // Resolver declined (Current, a reserved mode, or a degenerate frame): hold-current
             // bookkeeping. Follow the craft while the player steers, stand still when they let go.
-            var steering = _controls.PitchRate != 0 || _controls.YawRate != 0 || _controls.RollRate != 0;
+            var steering = _controls.PitchRate != 0 || _controls.YawRate != 0 || _controls.RollRate != 0
+                || (SteerExperiment.HoldSeat && _controlHandover.Releasing); // plan 2093 (experiment)
             var seated = false;
             if (steering || _holdAttitude is null)
             {
@@ -4504,6 +4541,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             isGroundedAndWheeled: _isRover);
 
         var torque = result.Torque;
+        LastControlTorque = result; // plan 2061: the last physics step's control law result (diagnostics)
         // Plan 370: the wheels' share of this step, for the electric draw. A vessel coasting on rails has no flight session to read it from.
         _railsWheelTorque = result.ReactionWheelTorque;
         if (result.RcsPropellantMassFlowKgPerSec > 0
@@ -4613,7 +4651,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             LeftWheelSnapshot,
             _debrisBurning.Count > 0 ? burnIndex => BurningEnginesOfVessel(burnIndex) : null,
             _moduleStates.Count > 0 ? ModuleStatesOfVessel : null,
-            blendAlpha is null ? null : _poseBlend, blendAlpha ?? 1.0); // plan 1485: between two physics ticks, the blend of the last two
+            blendAlpha is null ? null : _poseBlend, blendAlpha ?? 1.0, hiddenObjectsOfVessel: _hiddenModelObjects.Count > 0 ? HiddenObjectsOfVessel : null); // plan 1485: between two physics ticks, the blend of the last two
     }
 
     /// <summary>
@@ -5852,6 +5890,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     /// <summary>Warp rate for the step in progress, so the handoff rule above can see it.</summary>
     private double _currentWarpRate = 1.0;
 
+    /// <summary>The warp rate of the last step (1 at real time); a harness reads it to report what the mods saw.</summary>
+    public double CurrentWarpRate => _currentWarpRate;
+
     private void StepPowered(double deltaTime)
     {
         // Element list and drivable classification once per step (plans 039c, 068).
@@ -5902,7 +5943,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         // Plan 138: on rails the call below passes no atmosphere, so FlightSession's own "enter physics where the density
         // is above zero" check could never fire and only firing an engine left the rails. Inside the air, leave them here.
-        if (_flight.Mode == FlightMode.Rails && (PrimaryInsideAtmosphere() || RcsFiringDemanded() || AttitudeCommandDemanded()))
+        // Plan 1812: a link stretched past its rest length takes the craft into physics too, so the rope can pull it (a craft at rest on the pad is on rails).
+        if (_flight.Mode == FlightMode.Rails && (PrimaryInsideAtmosphere() || RcsFiringDemanded() || AttitudeCommandDemanded() || VesselLinkStretchedFor(PrimaryVesselIndex)))
             _flight = _flight.EnterPhysics(World.Bodies, inventory.TotalMassKg);
 
         var inventoryBefore = inventory;
@@ -6053,6 +6095,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             }
             var gimbalMounts = BuildGimbalMountsForVessel(
                 assemblyParts, centreOfMass, liveThrustNewtons, liveEngineIds);
+            _stressGimbalMounts = gimbalMounts; // plan 2093: the stress pass puts each nozzle's side force on its engine
 
             // AERO WANTS CoM-RELATIVE PARTS IN THE VESSEL BODY FRAME, and `assemblyParts` are
             // neither. VesselAeroSampler's parameter is literally named `comRelativeParts` and its
@@ -6112,6 +6155,16 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var stepOcclusion = fairingOcclusion is not null && stepCubeOverrides is not null
                 ? fairingOcclusion with { CubeOverrides = stepCubeOverrides }
                 : fairingOcclusion;
+            // Plan 2066: under a hosted aerodynamics mod, the mod's load is taken per overridden part (an open canopy is ours, a packed one is the mod's
+            // alone). The provider is asked for the parts this step overrides, and the packed ones are named to the sampler.
+            if (ExternalModules.ReplaceAerodynamics && stepCubeOverrides is { Count: > 0 })
+            {
+                ExternalModules.AeroPartIdsWanted = stepCubeOverrides.Keys.ToArray();
+                if (stepOcclusion is not null)
+                    stepOcclusion = stepOcclusion with { PackedOverrideParts = PackedOverridePartIds(PrimaryVesselIndex, stepCubeOverrides) };
+            }
+            else
+                ExternalModules.AeroPartIdsWanted = null;
             if (stepOcclusion is not null && _flowAlignedChutes is { Count: > 0 } alignedChutes)
                 stepOcclusion = stepOcclusion with { FlowAlignedParts = alignedChutes };
             // plan 458: the vessel's rotors for this step; their blades are sampled as a set (and a vessel with no drag cubes still has them).
@@ -6122,6 +6175,16 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 stepOcclusion = (stepOcclusion ?? new Aero.VesselDragOcclusion(new Dictionary<string, double[]>(), new Dictionary<string, string>())) with { PartLinks = partLinks };
             if (_captureDragBreakdown && stepOcclusion is not null)
                 stepOcclusion = stepOcclusion with { BreakdownSink = _aeroBreakdown };
+            // Plan 1673 (opt-in, ExternalModules.ReplaceAerodynamics): a hosted aerodynamics mod's load replaces our sample for this step.
+            var externalAero = ExternalAeroLoadAbout(centreOfMass);
+            LastExternalAero = externalAero;
+            if (externalAero is not null)
+                stepOcclusion = (stepOcclusion ?? new Aero.VesselDragOcclusion(new Dictionary<string, double[]>(), new Dictionary<string, string>())) with { ExternalAero = externalAero };
+            // Plan 1794: the hosted mods' bodies' load (a DLL engine's thrust), applied whether or not the aerodynamics are replaced.
+            var partLoad = PartLoadBodyAbout(centreOfMass);
+            LastPartLoad = partLoad;
+            if (partLoad is not null)
+                stepOcclusion = (stepOcclusion ?? new Aero.VesselDragOcclusion(new Dictionary<string, double[]>(), new Dictionary<string, string>())) with { PartLoad = partLoad };
 
             // Resolve the stability hold target. Three cases:
             // 1. Assist off → no hold attitude at all.
@@ -6222,6 +6285,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         // Plan 091: the thrust the step applied (scaled), from the acceleration it integrated at the start mass.
         AppliedThrustNewtons = (_flight?.LastThrustAccelerationWorldFrame.Magnitude ?? 0) * stepStartMassKg;
+        AppliedThrottle = gateThrottle; // plan 1872 (diagnostics)
         // Plan 1618: the tick's forces are final; the stress pass runs on a worker beside the rest of the tick and is joined at its end.
         StartStressPass(assemblyParts, phys, body, atmosphere, deltaTime);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.stress-start", ref lap);
@@ -6247,6 +6311,19 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (_engineHeld.Count > 0)
             burning.ExceptWith(_engineHeld); // plan 1403
         _burningEnginePartIds = burning;
+        // Plan 1686: activated engines that no fuelled group feeds (whatever the throttle), only while a mod layer runs: a hosted mod reads them as flamed out.
+        _starvedEnginePartIds = null;
+        if (ExternalModules.Provider is not null && thrusterGroups is not null && entry.ActivatedPartIds is { Count: > 0 } activatedIds)
+        {
+            var fed = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var g in ActiveEngines.LiveGroups(thrusterGroups, inventory))
+                foreach (var idx in g.EnginePartIndices)
+                    fed.Add(assemblyParts[idx].PartInstanceId);
+            foreach (var g in thrusterGroups)
+                foreach (var idx in g.EnginePartIndices)
+                    if (activatedIds.Contains(assemblyParts[idx].PartInstanceId) && !fed.Contains(assemblyParts[idx].PartInstanceId))
+                        (_starvedEnginePartIds ??= new HashSet<string>(StringComparer.Ordinal)).Add(assemblyParts[idx].PartInstanceId);
+        }
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("pw.burning-set", ref lap);
 
         var skipRails = MaintainNearbyPhysics(deltaTime);
@@ -6302,6 +6379,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         if (World.Vessels.Count <= 1 || !TryGetPrimaryRelativeState(out var self, out var body))
         {
             _unpacked.Clear();
+            ApplyVesselLinks(deltaTime); // plan 1755: a link to an anchor or a lone craft still acts
             return skip;
         }
 
@@ -6436,6 +6514,11 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         PrunePersonsThrown();
         ApplyDockingMagnet(body, deltaTime);
+        ApplyVesselLinks(deltaTime); // plan 1755: cables and struts between craft, after the vessels moved this tick
+        // Plan 2126: a rope that lifted a held piece off the ground put it in physics just now; the rails step after this must not take it (its ground-level
+        // place, off the rails state it had when held, read as "below the surface" and the piece was deleted as stage debris).
+        foreach (var key in _unpacked.Keys)
+            skip.Add(key);
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("nb.docking", ref lapN);
         PruneSeparating();
         ResolveUnpackedCollisions(body);
@@ -6675,6 +6758,10 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             // Plan 639: a freshly separated piece is exempt only while its part boxes touch the stack at the joint; the first step they do not touch it collides like any other.
             var separating = IsSeparating(index);
             _grappleContact = null;
+            // Plan 2120: a piece tied to the controlled craft by a rope (a hook on its winch's cable) does not collide with it, as the original's cable
+            // parts ignore the craft they hang from: its bounding spheres overlap the part it hangs from and held it there.
+            if (IsRopedTo(PrimaryVesselIndex, index))
+                continue;
             if (!TryComputeVesselCollision(
                     snapshot, primaryAttitude, World.Vessels[PrimaryVesselIndex].AssemblyParts, primaryRadius,
                     other, World.Vessels[index].Attitude ?? Quat.Identity, World.Vessels[index].AssemblyParts, otherRadius,
@@ -6873,6 +6960,23 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         }
 
         return thrusters;
+    }
+
+    /// <summary>
+    /// Plan 1791: whether one of the part's MODULE nodes is run by the external provider from its own code (<see cref="IExternalModuleProvider.SuppliesModule"/>).
+    /// Names only: the answer is the same for every part of a definition, and a stage press reads it once per part of the craft.
+    /// </summary>
+    private static bool RunsSuppliedModule(
+        CraftAssemblyPart part,
+        IReadOnlyDictionary<string, Data.Parts.PartDefinition> partCatalogue)
+    {
+        if (ExternalModules.Provider is not { } provider || part.PartName is null || !partCatalogue.TryGetValue(part.PartName, out var def))
+            return false;
+        foreach (var child in def.SourceNode.Nodes)
+            if (string.Equals(child.Name, "MODULE", StringComparison.Ordinal) && child.GetValues("name") is { Count: > 0 } names
+                && provider.SuppliesModule(names[0].Trim()))
+                return true;
+        return false;
     }
 
     /// <summary>
@@ -7326,8 +7430,9 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         // Second pass: build mounts with apportioned thrust shares.
         // Each part's share is divided by its block count so twin-nozzle engines don't double-count.
-        foreach (var part in parts)
+        for (var partIndex = 0; partIndex < parts.Count; partIndex++)
         {
+            var part = parts[partIndex];
             // Phase C: only activated engines get gimbal mounts
             if (activatedPartIds is not null && !activatedPartIds.Contains(part.PartInstanceId))
                 continue;
@@ -7368,10 +7473,16 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
             foreach (var gimbal in gimbalSpecs)
             {
-                var coneRadians = gimbal.GimbalRangeDegrees * System.Math.PI / 180.0;
+                var coneRadians = gimbal.GimbalRangeDegrees * System.Math.PI / 180.0 * SteerExperiment.GimbalRangeScale;
                 // Plan 2083: the config's gimbalResponseSpeed (degrees per second), when the part says to use it.
                 var responseRad = gimbal.UseGimbalResponseSpeed && gimbal.GimbalResponseSpeed is { } speed && speed > 0 ? speed * System.Math.PI / 180.0 : 0.0;
-                mounts.Add(new FlightControls.GimbalMount(leverArm, coneRadians, sharePerBlock, responseRad));
+                if (SteerExperiment.GimbalSpeed > 0)
+                    responseRad = SteerExperiment.GimbalSpeed * System.Math.PI / 180.0; // plan 2093 (experiment)
+                // Plan 2112: a nozzle with different pitch and yaw ranges (gimbalRangeXP... of a mod's pitch-only vectoring jet) carries them; the uniform ones keep the cone alone.
+                var perAxis = gimbal.PitchRangeDegrees is not null || gimbal.YawRangeDegrees is not null;
+                mounts.Add(new FlightControls.GimbalMount(leverArm, coneRadians, sharePerBlock, responseRad, partIndex,
+                    perAxis ? gimbal.PitchDegrees * System.Math.PI / 180.0 * SteerExperiment.GimbalRangeScale : -1.0,
+                    perAxis ? gimbal.YawDegrees * System.Math.PI / 180.0 * SteerExperiment.GimbalRangeScale : -1.0));
             }
         }
 
@@ -8908,8 +9019,17 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         var siteProbes = SiteSurfaceProbes(elements.Length, baseProbe,
             SitePatchRadiusMetres(state.Velocity.Magnitude, UniversalTime - _siteSurfaceHitsUt, dt));
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("gc.probes", ref lapGc);
+        // Plan 1799: a mod's wheel collider runs on its live radius, travel, spring, damper and torques (the mod's own numbers), not the stock spec.
+        var externalWheels = ExternalWheelDrives();
+        var stepElements = elements;
+        if (externalWheels is { } wheels)
+        {
+            stepElements = WithExternalWheels(elements, wheels.Drives, driveThrottle, out var externalBrake);
+            if (externalBrake)
+                command = command with { Brake = true };
+        }
         var (next, summary) = GroundContactDynamics.Step(
-            state, mass, momentOfInertia, gravityBodyFixed, elements, states, baseProbe, command, dt, externalTorque, siteProbes,
+            state, mass, momentOfInertia, gravityBodyFixed, stepElements, states, baseProbe, command, dt, externalTorque, siteProbes,
             _hullPoints, _hullStates, HullProbe(baseProbe, reach), HullSurfaceProbes(baseProbe),
             preBodyFixed.SqrMagnitude > 0 ? body.Mu / preBodyFixed.SqrMagnitude : 0.0, _hullPlaneCache, HullOwners());
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("gc.solve", ref lapGc);
@@ -8919,6 +9039,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
 
         // Wheel animation state from the real compression (plan 068 §E).
         UpdateWheelStatesFromContacts(next, dt, command);
+        if (externalWheels is { } reported)
+            ReportExternalWheels(reported.Key, reported.Drives, stepElements, states, next);
         // Plan 430: a leg or wheel carrying more than its tolerance breaks; it stops being an element from the next step.
         CheckWheelBreakage(dt);
 
@@ -9571,6 +9693,8 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         // Plan 697: the mass a drill took from a held asteroid goes into its part first.
         var rockMoved = ApplyPendingRockMass();
         // Plan 471: whoever sits in the parts is part of their mass; a change of crew is brought in first.
+        // Plan 2119: what a mod's inventory gained or lost in flight (KIS's container) is part of the part's mass.
+        rockMoved |= ApplyPendingExternalPartMass();
         var crewMoved = SyncCrewMass() || rockMoved;
         if (_dryMassByPartId is null || World.Vessels.Count <= PrimaryVesselIndex)
             return crewMoved;
@@ -9961,7 +10085,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
             var uncapped = isJet ? JetThrust.UncappedScale(jetTerm, conditions) : 1.0;
             rows.Add(new EngineReadout(
                 part.PartInstanceId, part.PartName, multi ? spec.EngineId : null, auto, activated,
-                target, output, spooled.HasValue, spec.MaxThrustNewtons * output * scale, scale, uncapped));
+                target, output, spooled.HasValue, spec.Rescaled(part.EngineThrustFactor).MaxThrustNewtons * output * scale, scale, uncapped)); // plan 2059
         }
         return rows;
     }
@@ -10229,7 +10353,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                     _engineSpool[part.PartInstanceId] = share;
                     (seen ??= new HashSet<string>(StringComparer.Ordinal)).Add(part.PartInstanceId);
                     anySpool = true;
-                    var rotorWeight = spec.MaxThrustNewtons * limit;
+                    var rotorWeight = spec.Rescaled(part.EngineThrustFactor).MaxThrustNewtons * limit; // plan 2059: the rescaled thrust weighs the engines
                     weightSum += rotorWeight;
                     weighted += rotorWeight * (limit > 0 ? share / limit : 0.0);
                     fuelWeighted += rotorWeight * (live ? Periapsis.Data.Parts.Modules.EngineRotor.ThrustShare(1.0, throttle, rotor.ThrottleCurve) : 0.0);
@@ -10250,7 +10374,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 (seen ??= new HashSet<string>(StringComparer.Ordinal)).Add(part.PartInstanceId);
                 anySpool = true;
 
-                var weight = spec.MaxThrustNewtons * limit;
+                var weight = spec.Rescaled(part.EngineThrustFactor).MaxThrustNewtons * limit; // plan 2059
                 weightSum += weight;
                 weighted += weight * (limit > 0 ? next / limit : 0.0);
                 // Plan 225: fuel follows the command, not the rotor: min(output, target) while spooling down.
@@ -10514,6 +10638,15 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
         return System.Math.Min(1.0, f);
     }
     private Vec3 _railsWheelTorque;
+
+    /// <summary>Plan 1693 (harness readout): the reaction-wheel torque of the primary vessel's last step, body frame, N·m (physics or rails coast).</summary>
+    public Vec3 LastWheelTorqueBody => _flight?.LastReactionWheelTorqueBodyFrame ?? _railsWheelTorque;
+
+    /// <summary>Plan 1700 (harness readout): the RCS torque of the primary vessel's last physics step, body frame, N·m (zero on rails).</summary>
+    public Vec3 LastRcsTorqueBody => _flight?.LastRcsTorqueBodyFrame ?? Vec3.Zero;
+
+    /// <summary>Plan 1693 (harness readout): true when the primary vessel's last step ran in the physics flight (false on rails).</summary>
+    public bool PrimaryInPhysics => _flight is { Mode: FlightMode.Physics };
     /// <summary>True during a rails-warp step (plan 1523): reaction wheels draw no charge.</summary>
     private bool _railsWarpStep;
     private int _ecSnapshotTankCount = -1;
@@ -11951,6 +12084,29 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
     }
 
     /// <summary>
+    /// Plan 2066: the parts among <paramref name="overrides"/> whose cube is their packed or retracted one: a chute with no open fraction (stowed, armed, cut),
+    /// a deployable with its phase retracted. Their drag is the hosted mod's alone (<see cref="Aero.VesselDragOcclusion.PackedOverrideParts"/>).
+    /// </summary>
+    private IReadOnlyCollection<string> PackedOverridePartIds(int vesselIndex, IReadOnlyDictionary<string, Data.Parts.DragCube> overrides)
+    {
+        var packed = new HashSet<string>(StringComparer.Ordinal);
+        if (World.Vessels.Count <= vesselIndex)
+            return packed;
+        var vessel = World.Vessels[vesselIndex];
+        foreach (var id in overrides.Keys)
+        {
+            if (vessel.ParachuteStates is { } chutes && chutes.TryGetValue(id, out var chute))
+            {
+                if (chute.DeployFraction <= 0.0)
+                    packed.Add(id);
+            }
+            else if (vessel.DeployStates is { } deploys && deploys.TryGetValue(id, out var deploy) && deploy.Phase == Craft.DeployPhase.Retracted)
+                packed.Add(id);
+        }
+        return packed;
+    }
+
+    /// <summary>
     /// The drag cube a deployable part of vessel <paramref name="vesselIndex"/> flies with right now (plan 111/193), or
     /// null when its state does not select one (no override: the ordinary label choice applies).
     /// </summary>
@@ -12119,7 +12275,7 @@ Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hud.manoeuvre", ref lapH);
                 if (part.Fairing is not null && !(activated?.Contains(part.PartInstanceId) ?? false))
                     massKg += FairingShellMassKg(part);
                 // Plan 471: the people seated in a part stay with it when the vessel splits.
-                result[part.PartInstanceId] = massKg + part.CrewMassKg;
+                result[part.PartInstanceId] = massKg + part.CrewMassKg + part.ExternalMassKg; // plan 2119: what a mod's inventory added in flight goes with the part too
             }
         }
         return result;

@@ -370,7 +370,8 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
             _report["trackerHeader"] = tracker.HeaderText;
             _report["trackerLines"] = tracker.Lines.ToArray();
             Check(tracker.Visible, "the rail's Contracts tool must open the tracker");
-            Check(tracker.HeaderText.StartsWith("1 active", StringComparison.Ordinal), $"the tracker must count the active contract (read '{tracker.HeaderText}')");
+            // The header is the install-independent string of the tracker's own text table (plan 1892: the check expected an old "1 active" wording).
+            Check(tracker.HeaderText == Periapsis.Data.Localization.OwnText.Get("#PERI_cw_active_count", "1"), $"the tracker must count the active contract (read '{tracker.HeaderText}')");
             Check(tracker.Lines.Any(l => l.StartsWith("[ ]", StringComparison.Ordinal)), "the tracker must show an open parameter mark");
             Check(Fits(tracker), "the tracker must fit on screen");
             Shot("mc-tracker.png");
@@ -383,7 +384,7 @@ public sealed partial class MissionControlCheck : Node, IBootFlowCheck
         Do(() =>
         {
             var tracker = Flight.FlightHud!.ContractTracker!;
-            Check(tracker.HeaderText == "No active contracts", $"a completed contract must leave the tracker (read '{tracker.HeaderText}')");
+            Check(tracker.HeaderText == Periapsis.Data.Localization.OwnText.Get("#PERI_cw_none_active"),$"a completed contract must leave the tracker (read '{tracker.HeaderText}')");
             Check(Flight.FlightHud.Rail!.MessageBadgeText is not null, "the completion must raise the unread badge");
             Shot("mc-tracker-done.png");
         });

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SPDX-License-Identifier: Apache-2.0 -->
+  <!-- Copyright 2026 Onack and the Periapsis contributors -->
+  <!-- Plan 1610: tests of the native mod DLL layer (modhost/Runtime, modhost/Stubs). -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- Plan 1884: the native-array stand-in tests pin managed arrays (fixed). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="TestMod\**" />
+    <None Remove="TestMod\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Periapsis.Data.Bundles" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Runtime\Periapsis.ModHost.Native.csproj" />
+    <ProjectReference Include="TestMod\Periapsis.ModHost.TestMod.csproj" />
+    <ProjectReference Include="..\..\mods\AlarmClock\Sim\Periapsis.Mod.AlarmClock.csproj" />
+  </ItemGroup>
+</Project>

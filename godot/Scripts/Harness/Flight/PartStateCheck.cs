@@ -147,9 +147,10 @@ public sealed class PartStateCheck
                 var spec = specs.First(s => s.GimbalTransformName == posed.ModelName);
                 // Expected: the snapshot's deflection clamped to this nozzle's range, as a turn about model Y after one about model X,
                 // built here with Godot quaternions (not through the sim rule).
-                var range = spec.GimbalRangeDegrees * Math.PI / 180.0;
-                var pitch = Math.Clamp(vessel.GimbalPitchRadians, -range, range);
-                var yaw = Math.Clamp(vessel.GimbalYawRadians, -range, range);
+                var pitchRange = spec.PitchDegrees * Math.PI / 180.0;
+                var yawRange = spec.YawDegrees * Math.PI / 180.0;
+                var pitch = Math.Clamp(vessel.GimbalPitchRadians, -pitchRange, pitchRange);
+                var yaw = Math.Clamp(vessel.GimbalYawRadians, -yawRange, yawRange);
                 // Plan 282: about the vessel's pitch and yaw axes as they lie in the node's own frame, by minus the angle (a rotation carried across the craft-file reflection),
                 // composed here with Godot quaternions from the snapshot's axes; with no axes or node frame it is the older turn about the node's own X then Y.
                 var axes = parts[i].ControlAxes;

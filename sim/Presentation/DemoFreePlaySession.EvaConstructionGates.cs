@@ -55,6 +55,8 @@ public sealed partial class DemoFreePlaySession
     {
         if (ActingPerson() is not { } who)
             return Txt.Get("#PERI_con_only_outside");
+        if (PersonUsesExternalInventory)
+            return Txt.Get("#PERI_con_mod_tools"); // plan 2119 (slice 8): the mod's own inventory and tools do the building
         return who.Member.Role == CrewRole.Engineer ? null : Txt.Get("#PERI_con_only_engineer");
     }
 

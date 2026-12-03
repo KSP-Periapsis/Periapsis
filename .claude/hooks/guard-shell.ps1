@@ -19,6 +19,24 @@ $tmpChild = '["'']?(?i:C:[\\/]tmp|/c/tmp)[\\/][A-Za-z0-9_-][A-Za-z0-9._-]*[\\/]?
 $ownTmpDelete = '^\s*(Remove-Item(\s+-(Recurse|Force|LiteralPath|Path|Confirm:\$false))*\s+' + $tmpChild + '(\s+-(Recurse|Force|Confirm:\$false))*|rm\s+-(rf|fr)\s+' + $tmpChild + ')\s*$'
 if ($cmd -match $ownTmpDelete) { exit 0 }
 
+# A destructive step is its own command (owner, 2026-11-28; AGENTS.md 'Agent working rules', shell commands). A separator runs the
+# next step even when the one before it failed (PowerShell's ';' always does): a commit that failed on its message was chained with
+# '; git worktree remove --force' and the worktree's uncommitted edits were lost. A segment counts when it starts with the step, so a
+# commit message that only mentions one is not caught.
+$segments = @($cmd -split '&&|\|\||;|\||\r?\n' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+if ($segments.Count -gt 1) {
+    $gitPrefix = '^\s*git(\s+-C\s+("[^"]*"|''[^'']*''|\S+))*\s+'
+    # Case matters for git ('branch -d' refuses an unmerged branch, '-D' does not); the delete commands match in any case.
+    $destructive = '(?-i)' + $gitPrefix + '(worktree\s+(remove|prune)|branch\s+(\S+\s+)*(-D|--delete\s+--force|--force\s+--delete)\b|reset\s+--hard|clean\b|checkout\s+--|restore\b|stash\s+(drop|clear))' +
+        '|^\s*(?i:Remove-Item|rm|rmdir|rd|del|erase|ri)(\.exe)?(\s|$)'
+    foreach ($segment in $segments) {
+        if ($segment -match $destructive) {
+            [Console]::Error.WriteLine("$denyHint '$($segment.Trim())' is a destructive step and must be its own command, not joined to others with ;, &&, ||, | or a new line: a separator runs it even when the step before it failed. Run the steps one call at a time and check each result first (AGENTS.md 'Agent working rules', shell commands).")
+            exit 2
+        }
+    }
+}
+
 # Python is allowed only to run a committed instrument: one python command, first in the line, naming a
 # script under docs/analysis-tools/ or tools/ (owner, 2026-10-29: "if you see a use case for python, allow it,
 # else deny all usages"). No inline code (-c, heredoc, stdin), no ad-hoc scripts, no chaining.

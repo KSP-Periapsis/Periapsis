@@ -187,7 +187,7 @@ public class EvaConstructionTests
     // ---- on a vessel in a session -----------------------------------------------------------------------------------------------
 
     /// <summary>A career engineer outside beside the built craft (index returned), standing on a plane.</summary>
-    internal static (DemoFreePlaySession S, int Craft) Outside(CrewRole role = CrewRole.Engineer)
+    internal static (DemoFreePlaySession S, int Craft) Outside(CrewRole role = CrewRole.Engineer, Action<DemoFreePlaySession>? beforeEva = null)
     {
         var catalogue = PartCatalogue.FromText(Parts);
         var densities = Periapsis.Sim.Craft.CraftResourceBuilder.DensityMap(Periapsis.Sim.Config.ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
@@ -207,6 +207,7 @@ public class EvaConstructionTests
         var name = s.PrimaryCrew.Values.Single().Single();
         s.World.Roster.Update(name, m => m with { Role = role });
         Run(s, 3.0);
+        beforeEva?.Invoke(s);
         Assert.Null(s.GoEva(name));
         Run(s, 1.0);
         var craft = Enumerable.Range(0, s.World.Vessels.Count).First(i => s.World.Vessels[i].Kind == VesselKind.Craft);

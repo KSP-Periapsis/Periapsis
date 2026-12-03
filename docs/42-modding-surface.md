@@ -10,7 +10,7 @@ Labels follow `04`: `[C]` measured, `[P]` probable, `[H]` not tested.
 <!-- BEGIN GENERATED: counts (tools/ModdingDoc, do not edit by hand) -->
 | What | Count |
 |---|---|
-| Plugin modules with a behaviour (module registry) | 59 |
+| Plugin modules with a behaviour (module registry) | 0 |
 | Part-switch modules accepted | 4 |
 | Contract parameter types known / with a runtime body | 27 / 26 |
 | Contract requirement types known / with a runtime body | 26 / 26 |
@@ -65,6 +65,16 @@ A game can also hide single parts from its editors (plan 1452): `<saves>/<game>/
 - **Craft and saves with parts of a missing mod** load as plan 663 says: without the part, with a notice, the rest joined (`623` phase 6).
 - **Not done:** a per-game list of hidden parts in the editor; a mod's own dependency list (a mod that needs another is not switched on with it).
 
+### 2.2 Config parsing: a file that ends inside a block (plan 1779, owner decision 2026-11-18)
+
+- **The rule.** When a `.cfg` reaches its end inside a top-level block (the brace that closes it is missing, for instance hidden by a `//}` comment), that one block is
+  dropped: the file loads with every earlier well-formed node, and the block's header and line are reported as a config warning (`Config block not loaded (not closed before
+  end of file)`, with file, header and line). A brace is never inserted, and the block's contents are not kept. When blocks nest at the end of the file, only the
+  outermost open one is dropped, with its nested blocks.
+- **Unchanged.** A stray `}` at file scope stays a surplus-brace warning (nothing is dropped). A nameless `{ ... }` block mid-file (an orphan `{`) is skipped with its nested braces, the rest of the file loads and one warning names the file and line (plan 2108, owner decision 2026-11-30; plan 1779 refused the whole file). A nameless block that never closes still refuses the file, since where it ends is unknown.
+- **Real case.** TweakScale 2.4.8.9, `GameData/TweakScale/patches/020_ScaleExponents.cfg`: its last block `TWEAKSCALEEXPONENTS:NEEDS[TweakScaleExperimental]` is dropped and
+  reported; the rest of the file loads. Upstream: TweakScale issue #377 (https://github.com/TweakScale/TweakScale/issues/377).
+
 ## 3. Patching
 
 The patch dialect (`@`, `!`, `%`, `&`, `+`, `$`, `-` operators, `:HAS`, `:NEEDS`, `:FOR`, `:BEFORE`, `:AFTER`, `:FIRST`, `:LAST`, `:FINAL`, `#$path$` references, arithmetic and regex values, `key[N]` list
@@ -83,65 +93,6 @@ never makes a part fail to load.
 <!-- BEGIN GENERATED: modules (tools/ModdingDoc, do not edit by hand) -->
 | Module name | Pack | Behaviour | Config keys read |
 |---|---|---|---|
-| `AnimatedIntake` | Near Future Aeronautics | Accepted: the door clip follows the intake's off switch, which the intake here does not have, so the door stays open | CloseAnimationName |
-| `DMAnomalyScanner` | DMagic Orbital Science | As DMModuleScienceAnimate; runs only within 250 m of a surface anomaly or named place, filed under its name (the first biome); the distance hints from further out are not given | the DMModuleScienceAnimate keys |
-| `DMAsteroidScanner` | DMagic Orbital Science | As DMModuleScienceAnimate; runs on a craft that holds an asteroid with two scanners on it, in space low; the result is the share the distance between the two scanners makes of the rock's size class width (4, 8, 14, 20, 26, 40 m); the rock's type is not simulated | the DMModuleScienceAnimate keys |
-| `DMBathymetry` | DMagic Orbital Science | As DMModuleScienceAnimate with the mod's situation: splashed in the sea, in space high elsewhere, the biome with a Shallow suffix (part depth is not simulated) | the DMModuleScienceAnimate keys |
-| `DMBioDrill` | DMagic Orbital Science | As DMModuleScienceAnimate, refused over an airless body unless it is one of seven the mod's code names; the doubling of the value at one of them is not applied | the DMModuleScienceAnimate keys |
-| `DMEnviroSensor` | DMagic Orbital Science | Accepted: the gauge needle animation of a stock-style sensor has no behaviour here; the sensor's experiment is a DMModuleScienceAnimate | sensorType |
-| `DMMagBoomModule` | DMagic Orbital Science | Takes its ElectricCharge RESOURCE rate only while the boom is deployed and runMagnetometer is true; nothing while it is stowed. The field readout has no behaviour here; the boom's experiment is a DMModuleScienceAnimate | runMagnetometer, RESOURCE (ElectricCharge rate) |
-| `DMModuleScienceAnimate` | DMagic Orbital Science | Stock equivalent: a stock experiment (the keys it shares are copied) plus a deploy clip the experiment opens and the reset closes; animation timing, several stored samples and asteroid reports are not read | experimentID, animationName, xmitDataScalar, dataIsCollectable, rerunnable, usageReqMaskInternal, usageReqMaskExternal, interactionRange, experimentActionName, resetActionName, collectActionName, customFailMessage |
-| `DMReconScope` | DMagic Orbital Science | As DMModuleScienceAnimate with in space low reaching five times the body's space threshold; the planet scan for contracts is not applied | the DMModuleScienceAnimate keys |
-| `DMRoverGooMat` | DMagic Orbital Science | Same as DMModuleScienceAnimate (the sample clips are not played) | the DMModuleScienceAnimate keys |
-| `DMSIGINT` | DMagic Orbital Science | As DMModuleScienceAnimate with in space low reaching ten times the body's space threshold; the Deploy Dish button works in flight once (a one-shot clip is never retracted, a reset leaves it out) and the part's relay (`DeployFxModules`) works only while it is out; breaking of the dish and the survey contracts are not applied | the DMModuleScienceAnimate keys |
-| `DMSeismicHammer` | DMagic Orbital Science | As DMModuleScienceAnimate on the ground; the result is scaled by the score of the pods within 15 km (base score, the pod count, near and far pod distance and bearing apart); the arming state and the thump animation timing are not read | the DMModuleScienceAnimate keys, baseExperimentValue |
-| `DMSeismicSensor` | DMagic Orbital Science | As DMModuleScienceAnimate on the ground; the result is the best score of the hammers within 15 km (its own base score alone); a pod counts whether armed or not | the DMModuleScienceAnimate keys, baseExperimentValue |
-| `DMSoilMoisture` | DMagic Orbital Science | Same as DMModuleScienceAnimate (the transmission switch and dish spin are cosmetic); noScience makes it only an antenna | the DMModuleScienceAnimate keys, noScience |
-| `DMSolarCollector` | DMagic Orbital Science | Same as DMModuleScienceAnimate (the looping clip is not played) | the DMModuleScienceAnimate keys |
-| `DMUniversalStorageScience` | DMagic Orbital Science | Same as DMModuleScienceAnimate (the ray transform for the storage rack is cosmetic) | the DMModuleScienceAnimate keys |
-| `DMUniversalStorageSoilMoisture` | DMagic Orbital Science | Same as DMSoilMoisture | the DMModuleScienceAnimate keys, noScience |
-| `DMUniversalStorageSolarCollector` | DMagic Orbital Science | Same as DMSolarCollector | the DMModuleScienceAnimate keys |
-| `DMXRayDiffract` | DMagic Orbital Science | Same as DMModuleScienceAnimate; the drill's ground contact is the experiment's landed situation | the DMModuleScienceAnimate keys |
-| `DischargeCapacitor` | Near Future Electrical | Stepped: stores charge, discharge action and rate slider (half to full), heat while discharging, recharge catch-up on load, status readout | ChargeRate, ChargeRatio, DischargeRate, MaximumCharge |
-| `FSalternator` | Firespitter | Stock equivalent: an alternator making chargeRate times 50 a second (the module asks for it every fixed step) at the rotor's speed | resourceName, chargeRate |
-| `FSengine` | Firespitter | Stock equivalent: a stock engine (thrust, thrust transform, propellant rows with the intake air flagged as on the jets, an Isp that gives the published fuel flow, speed and density curves in Mach and density ratio) plus the rotor model: the rotor winds up by powerProduction a second while fed, down by engineBrake plus throttle times powerDrain, and the thrust is throttle times throttleThrust times the rotor share | maxThrust, maxRPM, thrustTransformName, powerProduction, engineBrake, powerDrain, velocityLimit, fuelConsumption, atmosphericThrust, throttleThrust, resources |
-| `FSengineMenuCleaner` | Firespitter | Accepted: hides stock engine and intake rows of the part window, nothing to follow | none |
-| `FSinfoPopup` | Firespitter | Accepted: a pop-up window of part information, nothing to follow | none |
-| `FSinputVisualizer` | Firespitter | Accepted: a pop-up window of the control input, nothing to follow | none |
-| `FSmaintenanceInfo` | Firespitter | Accepted: the cockpit's maintenance counters, nothing to follow | none |
-| `FSpartDirectionGuide` | Firespitter | Accepted: guide lines in the editor, nothing to follow | none |
-| `FSplanePropellerSpinner` | Firespitter | State driver: the propeller transform turns about its Z with the engine's rotor speed, blades swap for the blur copies or a disc above the fade-in share (heads turn the transforms) | propellerName, rotationSpeed, useRotorDiscSwap, rotorDiscName, rotorDiscSpeed, rotorDiscFadeInStart, duplicatedBlades, blade1 to blade6, spinUpTime |
-| `FSradarAltitude` | Firespitter | Accepted: a part window row of the radar altitude, which is not shown (the flight data has the altitude) | none |
-| `FSwheel` | Firespitter | Stock equivalent: a wheel (free, or motorised with a torque curve) with suspension, brakes and a retract clip when the config names one; radius, travel and the direction of the suspension come from the wheel collider chunk of the model; the mesh rolls about its Z at rotationAdjustment over 6 of the true roll | wheelColliderName, wheelMeshName, hasMotor, motorTorque, maxSpeed, brakeTorque, rotationAdjustment, animationName |
-| `FSwheelAlignment` | Firespitter | Accepted: an editor guide (lines and angles), nothing to follow | none |
-| `FXModuleThrottleEffects` | Deployable Engines and Near Future | State driver: a colour changer follows throttle or engine state | fxModuleNames, dependOnThrottle, dependOnEngineState, responseSpeed, engineName; the named colour module's moduleID, shaderProperty, redCurve, greenCurve, blueCurve, includedRenderer, excludedRenderer |
-| `ModuleAdvancedColorChanger` | Near Future Spacecraft | Stock equivalent: a cabin light colour changer (emissive colour on the Light group) is written as a stock ModuleColorChanger beside the module | shaderProperty, defaultActionGroup, animRate; redCurve, greenCurve, blueCurve nodes |
-| `ModuleAdvancedLookAtConstraint` | Deployable Engines and Near Future | Model constraint: a transform is aimed at another every frame (the Near Future engines' mount links) | CONSTRAINLOOKFX { rotatorsName, targetName } |
-| `ModuleAntennaFeed` | Near Future Exploration | Stepped: a ray from the feed point finds a deployed reflector's dish and adds its range to the feeder's own; part window rows | FeedTransformName, RayDistance, FeedScale |
-| `ModuleCurvedSolarPanel` | Near Future Solar | Stock equivalent: written as a stock solar panel beside the module | TotalEnergyRate, ResourceName, Deployable, DeployAnimation |
-| `ModuleDataTransmitterFeedeable` | Near Future Exploration | Transmitter whose range takes the reflector bonus its feed finds (also the spelling ModuleDataTransmitterFeedable) | the stock transmitter keys |
-| `ModuleDeployableEngine` | Deployable Engines | State driver and engine hold: the engines wait for the deploy animation | EngineAnimationName, WaitForAnimation |
-| `ModuleDeployableReflector` | Near Future Exploration | Deployable antenna part (extend and retract) whose dish colliders give the feed its added range | AddedRange, DishColliderName, animationName |
-| `ModuleMultiJettison` | Near Future Electrical | Generic debris spawn: the named panel transforms leave as a debris vessel of their own on staging or the part action, their mass off the part | fairingTransformName, fairingTotalMass, jettisonDirection, jettisonForce |
-| `ModuleMultiStateEngine` | Deployable Engines | State driver: the engine-mode animation | EngineAnimationName, EngineIDAtTimeZero |
-| `ModuleRCSEmissive` | Near Future Propulsion | State driver: the meshes under an RCS block's thruster transforms glow with the block's thrust | redCurve, greenCurve, blueCurve, alphaCurve, shaderColorParameter; thrusterTransformName of the block's RCS module |
-| `ModuleSCANresourceScanner` | SCANsat | Scanner (the same rule as SCANsat) of the mod's patch on the stock survey and orbital scanners; part window, start and stop | sensorType, fov, min_alt, max_alt, best_alt, requireLight, scanName; RESOURCE node (ElectricCharge rate) |
-| `ModuleSystemHeat` | SystemHeat | Heat loop member: loop volume and loop id; part window readouts and loop actions | moduleID, volume, currentLoopID |
-| `ModuleSystemHeatColorAnimator` | SystemHeat | State driver: a colour follows a heat scalar | moduleID; shaderProperty, redCurve, greenCurve, blueCurve, includedRenderer, excludedRenderer |
-| `ModuleSystemHeatConverter` | SystemHeat | Adds heat to a loop for a resource converter, by efficiency curve | moduleID, systemHeatModuleID, systemPower, systemOutletTemperature, shutdownTemperature, GeneratesHeat; systemEfficiency node |
-| `ModuleSystemHeatExchanger` | SystemHeat | Moves heat between two loops | moduleID, systemHeatModuleID1, systemHeatModuleID2, ToggleSource, HeatRate, OutletAdjustment (OutletAdjustement too); temperatureDeltaHeatCurve, temperatureDeltaCostCurve, heatFlowCostCurve nodes |
-| `ModuleSystemHeatFissionFuelContainer` | SystemHeat (fission) | Fuel and waste container: transfer between fuel and waste by engineer level | ResourceNames, EngineerLevelForTransfer |
-| `ModuleSystemHeatFissionReactor` | SystemHeat (fission) | Reactor: core temperature and damage, throttle (automatic or manual), fuel in and waste out, electricity, repair | moduleID, systemHeatModuleID, GeneratesElectricity, Efficiency, NominalTemperature, CriticalTemperature, MaximumTemperature, CoreDamageRate, InternalCoreTemperatureResponseScale, MinimumThrottle, ThrottleIncreaseRate, ThrottleDecreaseRate, RepairAmountPerKit, MaxRepairPercent, MinRepairPercent, MaxTempForRepair, FuelName; INPUT_RESOURCE and OUTPUT_RESOURCE nodes (ResourceName, Ratio) |
-| `ModuleSystemHeatRadiator` | SystemHeat | Rejects loop heat by temperature curve; animation scalar | moduleID, systemHeatModuleID, scalarModuleID, draperPoint, maxTempAnimation, heatAnimationRate; temperatureCurve node |
-| `ModuleSystemHeatResourceAnimator` | SystemHeat (fission) | Animation scalar driven by a resource's fill | ResourceName, ScalarModuleID |
-| `ModuleSystemHeatSink` | SystemHeat | Stores loop heat up to a maximum; dump action | moduleID, systemHeatModuleID, maxHeatRate, heatStorageMaximum, heatStorageMass, heatStorageSpecificHeat |
-| `SCANexperiment` | SCANsat | Science from the coverage of the body below; collect action | experimentType |
-| `SCANresourceDisplay` | SCANsat | Part window row: the resource's abundance under the vessel (percent with the high-resolution resource scan, a five-point band with the low one, no data without, too high above the scanner's limit) | ResourceName |
-| `SCANsat` | SCANsat | Scanner: scans the body below whenever on and charged; coverage, part window, start and stop | sensorType, fov, min_alt, max_alt, best_alt, requireLight, scanName; RESOURCE node (ElectricCharge rate) |
-| `VariableISPEngine` | Near Future Propulsion | Engine setting (slider 0 to 100) that retunes the part's engine modules, per mode | CurThrustSetting, EnergyUsage; VARIABLEISPMODE nodes with an IspThrustCurve node |
-| `VariablePowerEngine` | Near Future Propulsion | Engine setting (slider 0 to 100) that retunes the part's engine module | CurPowerSetting, ConstantThrust; PowerCurve and IspCurve nodes |
-| `WBIHoverController` | Near Future Aeronautics | Stepped: vertical-speed hold for the part's own engine (full thrust below the target climb rate, none at or above it, the engine ignores the main throttle); part window actions toggle, target up and down, kill | verticalSpeedIncrements |
-| `WBIPropSpinner` | Near Future Aeronautics | State driver: the rotor transform turns while the engine runs, blades swap for a blurred disc at high thrust (heads turn the transforms) | rotorTransformName, standardBladesName, blurredRotorName, rotorRotationAxis, rotorRPM, blurredRotorRPM, blurredRotorFactor, rotorSpoolTime, minThrustRotorBlur |
 <!-- END GENERATED: modules -->
 
 ### 4.2 Part-switch modules (generated)
@@ -517,3 +468,10 @@ Numbers are from the modded copy named in each plan; `[H]` is untested. **The pe
 | Deployable Engines | Engine hold on the deploy animation (the shroud runs as long as its model's clip) and the engine-mode animation; the look-at constraints of the Near Future engines' mount links (11 of 11 parts) | plans 1403, 1447 |
 | Near Future Propulsion RCS blocks | `ModuleRCSEmissive`: the nozzle meshes glow with the block's thrust (7 of 7 parts; one value per part, `[H]`) | plan 1447 |
 | ReStock, Firespitter, Kerbal Engineer, visual mods (EVE, Scatterer, Parallax) | `[H]` not installed or tested; ReStock needs the patch semantics of section 3, Firespitter modules are not in the tables, the visual mods are out of scope | plan 1387 §7 |
+
+**Which mods run their DLLs (plan 1781, owner decision 2026-11-18).** The native mod DLL layer (`modhost/`, ADR-020) is on by default on the
+experimental branch. It runs the DLLs of the mods the player has enabled (the Mods menu, the saved set of plan 1746, or `-mods`), in the folder
+order of that set. A code library in the set (for example `000_Harmony`) is loaded so the DLLs that need it resolve; it registers no module and
+no addon. Overrides: `PERIAPSIS_MODHOST_NATIVE=0` (or `false`) turns the layer off; `PERIAPSIS_MODHOST_NATIVE_MODS=A,B` replaces the enabled
+set for a run. With no mod enabled and no override, nothing is installed and the flight is the stock one. A DLL that fails to load, or a
+load that throws, is logged as a warning (`[modhost-native]`) and listed in the loader's `Failures`; the rest of the mods still run.

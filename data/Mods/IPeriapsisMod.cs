@@ -56,7 +56,20 @@ public interface IPeriapsisMod
     /// (<see cref="PartDefinition.SetWheelModelGeometry"/>), for the install at <paramref name="installRoot"/>. Returns how many parts got numbers; 0 by default. Called once when the part definitions are built, before any session parses a part.
     /// </summary>
     int ResolvePartModels(IReadOnlyList<PartDefinition> parts, string installRoot) => 0;
+
+    /// <summary>
+    /// Plan 1649: the part patches of a mod whose own model does not run in our simulation, held back where they would take away what our model reads (see <see cref="PatchGuard"/>).
+    /// Empty by default.
+    /// </summary>
+    IReadOnlyList<PatchGuard> PatchGuards => Array.Empty<PatchGuard>();
 }
+
+/// <summary>
+/// Plan 1649: patch statements read from files under <c>GameData/</c><paramref name="Folder"/> do not delete the <c>MODULE</c>s named in <paramref name="KeptModules"/> from a
+/// <c>PART</c> and do not change the <c>PART</c> keys named in <paramref name="KeptPartKeys"/>. Everything else they do (their own modules added, settings) is applied.
+/// A mod that replaces a stock model with its own declares this while its model is not the one flying the craft, so its patches cannot leave our model short.
+/// </summary>
+public sealed record PatchGuard(string Folder, IReadOnlyList<string> KeptModules, IReadOnlyList<string> KeptPartKeys);
 
 /// <summary>Plan 1525: the hand-written columns of one module's row in the modding-surface table.</summary>
 public sealed record ModuleDocNote(string Pack, string Behaviour, string Keys);

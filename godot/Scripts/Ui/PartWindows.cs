@@ -29,7 +29,11 @@ public sealed partial class PartWindows : Control
         _session.VesselIndicesRemapped += OnRemapped;
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(WorldDrop); // first child: behind every window
     }
+
+    /// <summary>Plan 2131: the world as the drop target of an inventory drag (behind the windows).</summary>
+    public InventoryWorldDrop WorldDrop { get; } = new();
 
     public override void _ExitTree() => _session.VesselIndicesRemapped -= OnRemapped;
 

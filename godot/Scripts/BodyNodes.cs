@@ -45,6 +45,9 @@ public sealed class BodyNodes
         public ReliefLibrary.Maps? ReliefMaps;
         /// <summary>Plan 601: the camera came within <see cref="PrefetchRadii"/> before the terrain was wanted, so its assets are made ahead and the switch waits for them.</summary>
         public bool PrefetchBegun;
+        /// <summary>Plan 1650: a visual mod's clouds and night lights (null when it has none); looked for once the overlays are read.</summary>
+        public BodyOverlayNodes? Overlays;
+        public bool OverlaysLooked;
         /// <summary>Plan 1550: the terrain's material and bake system are made (a frame of their own, ahead of the nodes), waiting for the camera's band to build the nodes or the show threshold.</summary>
         public bool SurfaceReady;
         public Material? PendingSurface;
@@ -239,7 +242,7 @@ public sealed class BodyNodes
             return;
         entry.ReliefRequested = true;
         var sampler = _sampler;
-        _relief.Request(bodyId, (lat, lon) => sampler.TryGetRenderElevationMetres(bodyId, lat, lon, out var e) ? e : 0.0, entry.RadiusMetres, TerrainDisplayRule.OceanBodyIds.Contains(bodyId));
+        _relief.Request(bodyId, (lat, lon) => sampler.TryGetRenderElevationMetres(bodyId, lat, lon, out var e) ? e : 0.0, entry.RadiusMetres, TerrainDisplayRule.IsOceanBody(bodyId));
     }
 
     private void UpdateRelief(RenderBodySnapshot body, BodyEntry entry, Vector3 cameraWorld)
@@ -288,6 +291,10 @@ public sealed class BodyNodes
     /// <summary>The body's terrain, or null while it has none (not near, no height map).</summary>
     public TerrainNodes? TerrainFor(int bodyId) => _nodes.TryGetValue(bodyId, out var entry) ? entry.Terrain : null;
 
+    /// <summary>Plan 2094 harness (sky trace): whether the body's far globe is drawn, and how many terrain chunks are (-1 with no terrain nodes).</summary>
+    public (bool GlobeVisible, int Chunks, bool TerrainVisible) SurfaceState(int bodyId) =>
+        _nodes.TryGetValue(bodyId, out var entry) ? (entry.Sphere.Visible, entry.Terrain?.DrawnChunkCount ?? -1, entry.Terrain?.Visible ?? false) : (false, -1, false);
+
     /// <summary>Places every body for this frame and updates the terrain of those the camera is near.</summary>
     /// <param name="frame">The captured frame.</param>
     /// <param name="cameraWorld">The camera's position in Godot world space (metres from the scene origin).</param>
@@ -314,7 +321,20 @@ public sealed class BodyNodes
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("bodies.terrain", ref lap);
             UpdateRelief(body, entry, cameraWorld);
             Periapsis.Sim.Diagnostics.FrameProfiler.Lap("bodies.relief", ref lap);
+            if (!entry.OverlaysLooked && Periapsis.Data.Scene.BodyOverlays.TryGet(out var overlays))
+            {
+                entry.OverlaysLooked = true;
+                if (body.Name is { } name)
+                {
+                    entry.Overlays = BodyOverlayNodes.Attach(entry.Root, name, body.RadiusMetres, overlays);
+                    if (entry.Overlays is { } added)
+                        _log($"[Periapsis.Godot] body '{name}': {added.CloudCount} cloud layers, night lights {(added.HasLights ? "on" : "off")}");
+                }
+            }
         }
+        if (SunLight.Latest is { } sun)
+            foreach (var entry in _nodes.Values)
+                entry.Overlays?.Update(entry.Root, sun.DirectionToSun, frame.UniversalTime, cameraWorld);
         UpdateEclipses(frame);
     }
 
@@ -587,7 +607,7 @@ public sealed class BodyNodes
                     entry.Root, radius,
                     (lat, lon) => sampler.TryGetRenderElevationMetres(id, lat, lon, out var elevation) ? elevation : 0.0,
                     surface,
-                    withWater: TerrainDisplayRule.OceanBodyIds.Contains(id), bodyId: id, bake: bake);
+                    withWater: TerrainDisplayRule.IsOceanBody(id), bodyId: id, bake: bake);
             entry.Terrain.SetWaterLodBias(_lodBias);
             _log($"[Periapsis.Godot] terrain for body '{body.Name ?? id.ToString()}' (id {id}): max level {TerrainNodes.MaxLevel}, "
                 + $"radius {radius:F0} m");
@@ -763,6 +783,7 @@ public sealed class BodyNodes
         };
 
         var material = new StandardMaterial3D { Roughness = 0.95f };
+        var packMap = false;
         if (body.Id == StarId)
         {
             material.ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded;
@@ -778,19 +799,43 @@ public sealed class BodyNodes
             material.Uv1Scale = new Vector3(-1f, -1f, 1f);
             material.Uv1Offset = new Vector3(0.5f, 1f, 0f);
         }
+        else if (Periapsis.Data.Scene.BodySurfaces.For(body.Id)?.ColourMap is { } modMap)
+        {
+            // Plan 1645: a planet pack's colour map, laid out like the stock maps (rows bottom first), so the same UV turn as above. Drawn with the plain
+            // material (the globe shader's relief and looks are keyed by stock body).
+            var image = Image.CreateFromData(modMap.Width, modMap.Height, false, Image.Format.Rgba8, modMap.Rgba);
+            image.GenerateMipmaps();
+            material.AlbedoTexture = ImageTexture.CreateFromImage(image);
+            material.AlbedoColor = Colors.White;
+            material.Uv1Scale = new Vector3(-1f, -1f, 1f);
+            material.Uv1Offset = new Vector3(0.5f, 1f, 0f);
+            packMap = true;
+        }
+        else if (body.MapColour is { Length: 3 } rgb)
+        {
+            // Plan 1641: a planet pack's body (no colour map read yet) in its pack's orbit colour.
+            material.AlbedoColor = new Color((float)rgb[0], (float)rgb[1], (float)rgb[2]);
+            _log($"[Periapsis.Godot] body '{body.Name ?? body.Id.ToString()}' (id {body.Id}): no colour map; its config colour");
+        }
         else
         {
             material.AlbedoColor = new Color(0.55f, 0.6f, 0.62f);
             _log($"[Periapsis.Godot] body '{body.Name ?? body.Id.ToString()}' (id {body.Id}): no colour map; grey fallback");
         }
+        // Plan 1664: a planet pack's rim ramp, drawn as a second, added pass over the same sphere (the map view takes the material with it).
+        if (Periapsis.Data.Scene.BodySurfaces.For(body.Id)?.Rim is { } rim)
+            material.NextPass = RimMaterial(rim);
 
         // Plan 372: a body with a colour map is drawn by the globe shader (the same colours, plus the relief maps once they are baked).
         ShaderMaterial? globe = null;
-        if (_reliefAllowed && body.Id != StarId && material.AlbedoTexture is { } colourMap)
+        if (_reliefAllowed && !packMap && body.Id != StarId && material.AlbedoTexture is { } colourMap)
             globe = GlobeShader.CreateMaterial("Globe " + (body.Name ?? body.Id.ToString()), colourMap, material.Uv1Scale, material.Uv1Offset);
         var root = new Node3D { Name = body.Name ?? ("body" + body.Id) };
         var node = new MeshInstance3D { Name = "Sphere", Mesh = sphere, MaterialOverride = (Material?)globe ?? material, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         root.AddChild(node);
+        if (Periapsis.Data.Scene.BodySurfaces.For(body.Id) is { Rings.Count: > 0 } surface)
+            foreach (var ring in surface.Rings)
+                root.AddChild(RingNode(ring));
         _parent.AddChild(root);
         if (globe is not null)
         {
@@ -799,6 +844,143 @@ public sealed class BodyNodes
                 GlobeShader.SetCraterLook(globe, Periapsis.Data.Geometry.TerrainShadingRules.BodyLook(body.Id).Crater);
         }
         return new BodyEntry { Root = root, Sphere = node, Material = material, Globe = globe, RadiusMetres = body.RadiusMetres };
+    }
+
+    /// <summary>
+    /// Plan 1645: a planet pack's ring: a flat annulus in the body's equatorial plane (the root's XZ, the pole is Y), turned about X by the ring's tilt,
+    /// textured along the radius by its strip (u 0 = inner edge), drawn from both sides, unshaded and blended by the strip's alpha.
+    /// </summary>
+    /// <param name="ring">The ring.</param>
+    /// <param name="unitsPerMetre">Scale of the parent (1 in flight; 1 / body radius under the map's unit sphere).</param>
+    private static Shader? _rimShader;
+
+    /// <summary>
+    /// Plan 1664: the rim pass: <c>1 - (1 - facing)^power</c> reads the ramp (0 at the limb, 1 facing the viewer), and <c>blend</c> parts of it are added,
+    /// lit by the sun like the globe under it (so the night side gets none).
+    /// </summary>
+    private static Shader RimShader => _rimShader ??= new Shader
+    {
+        Code = @"shader_type spatial;
+render_mode blend_add, depth_draw_never, cull_back, specular_disabled;
+uniform sampler2D ramp : source_color, filter_linear, repeat_disable;
+uniform float rim_power = 2.06;
+uniform float rim_blend = 0.3;
+void fragment() {
+    float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+    float position = 1.0 - pow(1.0 - facing, rim_power);
+    ALBEDO = texture(ramp, vec2(position, 0.5)).rgb * rim_blend;
+}
+",
+    };
+
+    /// <summary>Plan 1664: the material of a body's rim pass, its ramp baked from the config's keys.</summary>
+    public static ShaderMaterial RimMaterial(Periapsis.Data.Scene.BodyRim rim)
+    {
+        var gradient = new Gradient
+        {
+            Offsets = rim.Keys.Select(k => (float)k.Position).ToArray(),
+            Colors = rim.Keys.Select(k => new Color((float)k.Rgba[0], (float)k.Rgba[1], (float)k.Rgba[2], (float)k.Rgba[3])).ToArray(),
+        };
+        var material = new ShaderMaterial { Shader = RimShader };
+        material.SetShaderParameter("ramp", new GradientTexture1D { Gradient = gradient, Width = 256 });
+        material.SetShaderParameter("rim_power", (float)rim.Power);
+        material.SetShaderParameter("rim_blend", (float)rim.Blend);
+        return material;
+    }
+
+    /// <summary>Plan 1664: the half-width of the shadow's soft edge on a ring, in body radii per unit of the config's penumbra multiplier [H: chosen so the pack's 10 gives a visibly soft edge].</summary>
+    public const double RingPenumbraPerMultiplier = 0.005;
+
+    private static Shader? _ringShader;
+
+    /// <summary>
+    /// Plan 1664: a ring's shader. Colour and alpha are the strip's times the tint; unlit draws that as is. Lit, the sun lights either face (a ring is a
+    /// cloud of particles, so it is bright from both sides and half as bright edge-on), times the share of the sun's direction not blocked by the body
+    /// (a sphere of <c>body_radius</c> at the node's origin; <c>penumbra</c> is the soft edge's half-width in radii).
+    /// </summary>
+    private static Shader RingShader => _ringShader ??= new Shader
+    {
+        Code = @"shader_type spatial;
+render_mode blend_mix, cull_disabled, depth_draw_never, specular_disabled;
+uniform sampler2D strip : source_color, filter_linear, repeat_disable, hint_default_white;
+uniform vec4 tint : source_color = vec4(1.0);
+uniform float unlit = 0.0;
+uniform float body_radius = 0.0;
+uniform float penumbra = 0.005;
+varying vec3 v_pos;
+varying vec3 v_centre;
+varying float v_radius;
+void fragment() {
+    vec4 c = texture(strip, vec2(UV.x, 0.5)) * tint;
+    ALPHA = c.a;
+    v_pos = VERTEX;
+    v_centre = (VIEW_MATRIX * vec4(NODE_POSITION_WORLD, 1.0)).xyz;
+    v_radius = body_radius * length(MODEL_MATRIX[0].xyz);
+    if (unlit > 0.5) {
+        ALBEDO = vec3(0.0);
+        EMISSION = c.rgb;
+    } else {
+        ALBEDO = c.rgb;
+    }
+}
+void light() {
+    float lit = 1.0;
+    if (v_radius > 0.0) {
+        vec3 to_centre = v_centre - v_pos;
+        float along = dot(to_centre, LIGHT);
+        if (along > 0.0) {
+            float miss = length(to_centre - along * LIGHT);
+            lit = smoothstep(v_radius * (1.0 - penumbra), v_radius * (1.0 + penumbra), miss);
+        }
+    }
+    float facing = 0.5 + 0.5 * abs(dot(NORMAL, LIGHT));
+    DIFFUSE_LIGHT += LIGHT_COLOR / PI * ATTENUATION * lit * facing;
+}
+",
+    };
+
+    public static MeshInstance3D RingNode(Periapsis.Data.Scene.BodyRing ring, double unitsPerMetre = 1.0)
+    {
+        const int segments = 256;
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        var inner = (float)(ring.InnerRadiusMetres * unitsPerMetre);
+        var outer = (float)(ring.OuterRadiusMetres * unitsPerMetre);
+        void V(Vector3 d, float r, float u)
+        {
+            st.SetNormal(Vector3.Up);
+            st.SetUV(new Vector2(u, 0.5f));
+            st.AddVertex(d * r);
+        }
+        for (var i = 0; i < segments; i++)
+        {
+            var a0 = Mathf.Tau * i / segments;
+            var a1 = Mathf.Tau * (i + 1) / segments;
+            var d0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0));
+            var d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1));
+            V(d0, inner, 0); V(d0, outer, 1); V(d1, outer, 1);
+            V(d0, inner, 0); V(d1, outer, 1); V(d1, inner, 0);
+        }
+        // Plan 1664: the config's shading: the strip's alpha times the colour's makes the ring see-through; a lit ring takes the sun from either face
+        // and darkens where the body stands between it and the sun, with a soft edge the config's penumbra widens.
+        var material = new ShaderMaterial { Shader = RingShader };
+        material.SetShaderParameter("tint", new Color((float)ring.Colour[0], (float)ring.Colour[1], (float)ring.Colour[2], (float)ring.Alpha));
+        material.SetShaderParameter("unlit", ring.Unlit ? 1f : 0f);
+        material.SetShaderParameter("body_radius", (float)(ring.BodyRadiusMetres * unitsPerMetre));
+        material.SetShaderParameter("penumbra", (float)(RingPenumbraPerMultiplier * ring.PenumbraMultiplier));
+        if (ring.Strip is { } strip)
+        {
+            var image = Image.CreateFromData(strip.Width, strip.Height, false, Image.Format.Rgba8, strip.Rgba);
+            material.SetShaderParameter("strip", ImageTexture.CreateFromImage(image));
+        }
+        return new MeshInstance3D
+        {
+            Name = "Ring",
+            Mesh = st.Commit(),
+            MaterialOverride = material,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Basis = new Basis(Vector3.Right, Mathf.DegToRad((float)ring.TiltDegrees)),
+        };
     }
 
     /// <summary>The terrain shading material of a body (plan 316), or null before its terrain exists or when it has no colour map.</summary>

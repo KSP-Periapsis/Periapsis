@@ -64,7 +64,7 @@ public class AeroStressFlightTests
         s.SetPrimaryAttitude((FromTo(noseNow, nose) * s.EffectiveAttitude).Normalized);
     }
 
-    private (double Peak, int Breaks, string? Part, double Q, double G) HoldRocket(double altitude, double speed, double pathDegrees, double aoaDegrees, double throttle, int ticks = 15)
+    private (double Peak, int Breaks, string? Part, double Q, double G) HoldRocket(double altitude, double speed, double pathDegrees, double aoaDegrees, double throttle, int ticks = 15, bool hold = true)
     {
         var s = Rocket(altitude)!;
         s.StabilityAssistEnabled = false;
@@ -76,9 +76,11 @@ public class AeroStressFlightTests
         var g = 0.0;
         for (var i = 0; i < ticks; i++)
         {
-            PlaceRocket(s, altitude, speed, pathDegrees, aoaDegrees);
+            if (hold)
+                PlaceRocket(s, altitude, speed, pathDegrees, aoaDegrees);
             s.SetControls(s.CurrentControls with { Throttle = throttle });
             s.Step(Tick);
+            _rootMoment = System.Math.Max(_rootMoment, s.LastStressRootMoment);
             q = System.Math.Max(q, s.DynamicPressureKPa);
             g = System.Math.Max(g, s.FeltG);
         }
@@ -120,13 +122,46 @@ public class AeroStressFlightTests
         Assert.True(r.Peak < 0.5, $"{name}: peak {r.Peak:P0} leaves less than a 2x margin");
     }
 
-    [InstallFact]
-    public void A_stock_rocket_turned_sideways_at_high_dynamic_pressure_loses_parts()
+    // Plan 2093: the pass charges a craft with the rotation its own loads give it. A rocket put 70 degrees off its path is not held there by anything: the air turns
+    // it, and its joints carry what is left between the air's load and each part's own inertia. Before, this test placed the craft again every tick, the measured
+    // change of rate was then about zero, and the pass charged the whole aerodynamic moment as if the craft were clamped at its root: 146 % and four breaks at
+    // 74 kPa. Left to fly from the same start the old pass gave 79 % (no break), of which the part beyond 39 % was the difference between the physics' scalar
+    // inertia and the frame's point masses, again charged to the root path. The load of the free craft is 39 % here, held or not.
+    [InstallTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_stock_rocket_turned_sideways_at_74_kPa_is_turned_by_the_air_and_keeps_its_parts(bool held)
     {
-        var r = HoldRocket(4000, 450, 30, 70, 1.0);
-        Report("sideways at high q", r);
-        Assert.True(r.Breaks > 0, "a rocket 70 degrees off its path at high q must tear apart");
+        var r = HoldRocket(4000, 450, 30, 70, 1.0, ticks: held ? 15 : 60, hold: held);
+        Report(held ? "sideways at 74 kPa, placed every tick" : "sideways at 74 kPa, left to fly", r);
+        Assert.Equal(0, r.Breaks);
+        Assert.True(r.Peak > 0.30 && r.Peak < 0.48, $"peak {r.Peak:P0}: the free craft's load is 39 % here");
     }
+
+    [InstallTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_stock_rocket_broadside_at_very_high_dynamic_pressure_loses_parts(bool held)
+    {
+        // 90 degrees off the path at 1,000 m/s and 4 km (about 365 kPa): the winglets go (113 %). At 900 m/s (about 295 kPa) the peak is 96 % and nothing breaks.
+        var r = HoldRocket(4000, 1000, 30, 90, 1.0, ticks: held ? 15 : 60, hold: held);
+        Report(held ? "broadside at 365 kPa, placed every tick" : "broadside at 365 kPa, left to fly", r);
+        Assert.True(r.Breaks > 0, "a rocket broadside to the air at 365 kPa must tear apart");
+    }
+
+    [InstallTheory]
+    [InlineData(9000, 380, 45, 15)]
+    [InlineData(4000, 450, 30, 70)]
+    public void The_pass_of_a_flight_leaves_nothing_at_the_root(double altitude, double speed, double path, double aoa)
+    {
+        // The frame the flight hands the pass (thrust, the air on every part) against its own rotation: what is left at the root is rounding (the loads are 1e5 to 1e6 N m).
+        _rootMoment = 0;
+        var r = HoldRocket(altitude, speed, path, aoa, 1.0, ticks: 30, hold: false);
+        Report($"free, {aoa} deg at {speed} m/s", r);
+        Assert.True(_rootMoment < 1e-3, $"moment left at the root {_rootMoment:E2} N m");
+    }
+
+    private double _rootMoment;
 
     // ---- the stock plane ------------------------------------------------------------------------------------------------------------
 

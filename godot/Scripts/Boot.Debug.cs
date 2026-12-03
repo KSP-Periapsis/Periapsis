@@ -96,7 +96,7 @@ public partial class Boot
             session.Facilities is { } levels
                 ? new DebugFacilityActions(
                     () => Periapsis.Sim.Career.FacilityBuildings.All.Select(b => (b, HubFacilityRules.DisplayName(b), levels.LevelOf(b))).ToList(),
-                    (building, level) => levels.DebugSetLevel(building, level))
+                    (building, level) => levels.DebugSetLevel(building, level), levels.MaxLevelOf)
                 : null,
             session.Cheats,
             SolarRaysOn: () => _showSolarRays,

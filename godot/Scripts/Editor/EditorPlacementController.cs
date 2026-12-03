@@ -152,6 +152,9 @@ public sealed partial class EditorPlacementController : Node
     /// <summary>True while a part is in hand.</summary>
     public bool Placing => _hand is not null;
 
+    /// <summary>How many parts the hand carries (a branch picked off the craft carries several); 0 with nothing in hand.</summary>
+    public int HandPartCount => _hand is null ? 0 : _subtree?.Count ?? 1;
+
     /// <summary>The part in hand, or null.</summary>
     public PartDefinition? Hand => _hand;
 
@@ -351,6 +354,12 @@ public sealed partial class EditorPlacementController : Node
         DraftChanged?.Invoke();
     }
 
+    /// <summary>
+    /// Plan 1766: a draft edit made by a script (a harness check, a loader) rather than by a placement: the same refresh a placement makes
+    /// (dangling links, the building, the status and the mods' craft). Without it the building and the status show the draft as it was.
+    /// </summary>
+    public void DraftEdited() => Changed();
+
     // ---- the hover ---------------------------------------------------------------------------------------------------------------
 
     public override void _Process(double delta)
@@ -398,8 +407,10 @@ public sealed partial class EditorPlacementController : Node
     /// </summary>
     public void Hover()
     {
-        if (_hand is not { } hand)
+        if (_hand is not { } stockHand)
             return;
+        // Plan 1806: a picked-up part mates by its scaled nodes (the module size it keeps, as a rescaled part's nodes move); a catalogue part by its stock nodes.
+        var hand = EditorPlacement.BoundForHand(stockHand, _subtree); // plan 2110: a catalogue part by the nodes its modules give it
         if (_compoundStart is not null)
         {
             HoverCompound();
@@ -932,22 +943,24 @@ public sealed partial class EditorPlacementController : Node
         }
         var parts = new List<(string, Pose)> { (hand.Name, _ghostPose) };
         var flips = new List<int> { -1 }; // plan 638: a Radial twin is drawn flipped; its picked-up branch is not
-        AppendBranch(parts, _ghostPose);
+        var sizes = new List<double> { HandSize() }; // plan 1804: the picked-up part keeps its module size (TweakScale) in the hand
+        AppendBranch(parts, sizes, _ghostPose);
         while (flips.Count < parts.Count)
             flips.Add(-1);
         foreach (var copy in _copies)
         {
             parts.Add((hand.Name, copy.Pose));
+            sizes.Add(HandSize());
             flips.Add(EditorCompoundLink.IsCompound(hand) ? -1 : copy.FlipAxis);
-            AppendBranch(parts, copy.Pose);
+            AppendBranch(parts, sizes, copy.Pose);
             while (flips.Count < parts.Count)
                 flips.Add(-1);
         }
         var deploy = GhostDeploy(parts.Count);
         if (_grip is { } whole && _copies.Count == 0)
-            _scene.SetGhostRigid(parts, whole, _ghostPose, deploy);
+            _scene.SetGhostRigid(parts, whole, _ghostPose, deploy, sizes);
         else
-            _scene.SetGhost(parts, deploy, flips);
+            _scene.SetGhost(parts, deploy, flips, sizes);
         if (_grip is null)
             ShowNodeMarkers(hand);
         else
@@ -1027,14 +1040,20 @@ public sealed partial class EditorPlacementController : Node
         return result;
     }
 
-    private void AppendBranch(List<(string, Pose)> parts, Pose root)
+    private void AppendBranch(List<(string, Pose)> parts, List<double> sizes, Pose root)
     {
         if (_subtree is not { Count: > 1 } subtree)
             return;
         var back = subtree[0].AssemblyPose.Inverse;
         for (var i = 1; i < subtree.Count; i++)
+        {
             parts.Add((subtree[i].PartName, root.Compose(back.Compose(subtree[i].AssemblyPose))));
+            sizes.Add(_scene.SizeRatioOf(subtree[i])); // plan 1804
+        }
     }
+
+    /// <summary>Plan 1804: the size factor of the part in hand: its picked-up entry's module size (1 for a part from the catalogue).</summary>
+    private double HandSize() => _subtree is { Count: > 0 } subtree ? _scene.SizeRatioOf(subtree[0]) : 1.0;
 
     // ---- the commit -----------------------------------------------------------------------------------------------------------
 

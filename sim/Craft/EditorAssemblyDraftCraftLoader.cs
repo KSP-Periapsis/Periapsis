@@ -292,14 +292,26 @@ public static class EditorAssemblyDraftCraftLoader
         // Plan 663: the modules of the file this build does not implement stay inert and are written back as read.
         var modules = Periapsis.Data.Parts.ModuleSupport.For(catalogue);
         foreach (var (partIndex, kept) in entryIdByPartIndex)
-            if (modules.KeptNodesOf(craft.Parts[partIndex].ChildNodes) is { } keptNodes)
+            // Plan 1775: a part's RESOURCE nodes ride with its kept modules (a rescaled tank's capacity is what the mod left it at; the host and the flight read it).
+            if (modules.KeptNodesOf(craft.Parts[partIndex].ChildNodes) is { } keptModuleNodes
+                && (keptModuleNodes.Concat(craft.Parts[partIndex].ChildNodes.Where(n => n.Name is "RESOURCE" or "ATTACHNODE")).ToList() is var keptNodes))
             {
                 draft.SetKeptModules(kept, keptNodes);
                 // Plan 678: a part saved in another B9 subtype weighs what that subtype says.
                 if (catalogue.TryGet(craft.Parts[partIndex].GetPartName(), out var switched) && switched is { B9Modules.Count: > 0 }
                     && switched.WithSavedB9(keptNodes) is { MassTonnes: > 0 } bound && !ReferenceEquals(bound, switched))
                     draft.SetEntryMass(kept, bound.MassTonnes);
+                // Plan 1761: a part a mod resized weighs what the mod left it at (its size and mass from the stand-in part, see ExternalModules.PartScale).
+                else if (catalogue.TryGet(craft.Parts[partIndex].GetPartName(), out var rescaled) && Periapsis.Sim.World.ExternalModules.PartScale(rescaled, keptNodes) is { } scale)
+                    draft.SetEntryMass(kept, scale.MassTonnes);
             }
+
+        // Plan 1778: a part that saved no module state (a default tank) weighs what its module gives it, as a placed one does.
+        foreach (var (partIndex, kept) in entryIdByPartIndex)
+            if (modules.KeptNodesOf(craft.Parts[partIndex].ChildNodes) is null
+                && catalogue.TryGet(craft.Parts[partIndex].GetPartName(), out var fresh)
+                && Periapsis.Sim.World.ExternalModules.PartScale(fresh, CraftModuleMass.NodesOf(craft.Parts[partIndex], modules)) is { MassTonnes: > 0 } moduleMass)
+                draft.SetEntryMass(kept, moduleMass.MassTonnes);
 
         // Pass 7: fuel-line targets (plan 084). `tgt` is the numeric id suffix of the target's part value.
         ReadFuelLineTargets(craft, draft, entryIdByPartIndex, catalogue);

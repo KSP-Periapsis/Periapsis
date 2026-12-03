@@ -43,9 +43,11 @@ public static class CraftMassEstimate
     /// Sums <see cref="PartDefinition.MassTonnes"/> when present; collects missing type names (unique, first-seen order).
     /// Parts present in catalogue but without a mass key contribute 0 and are not "missing".
     /// </summary>
+    /// <param name="bindInstance">Plan 1778: binds a placed part's definition to what the part saved (a mod module's mass, see <see cref="PartDefinition.WithModuleMass"/>), after its part switch choices; null: the catalogue's mass.</param>
     public static CraftDryMassEstimate EstimateDryMass(
         CraftDocument craft,
-        IReadOnlyDictionary<string, PartDefinition> catalogue)
+        IReadOnlyDictionary<string, PartDefinition> catalogue,
+        Func<CraftPart, PartDefinition, PartDefinition>? bindInstance = null)
     {
         Guard.ThrowIfNull(craft);
         Guard.ThrowIfNull(catalogue);
@@ -66,6 +68,8 @@ public static class CraftMassEstimate
             }
 
             def = def.WithB9Choices(B9PartSwitch.SavedChoices(part.ChildNodes)); // plan 1390: the saved part switch subtypes' mass, as CraftAssembly.Build takes it
+            if (bindInstance is not null)
+                def = bindInstance(part, def);
             if (def.MassTonnes is double m)
             {
                 // Plan 209: the selected variant's mass delta (tonnes) rides on the part's own mass.

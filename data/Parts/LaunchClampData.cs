@@ -61,8 +61,7 @@ public static class LaunchClampData
             if (!string.Equals(node.Name, ModuleNodeName, StringComparison.Ordinal))
                 continue;
 
-            var names = node.GetValues("name");
-            if (names.Count == 0 || !IsClampModule(names[0].Trim()))
+            if (!IsClampModuleNode(node))
                 continue;
 
             found = true;
@@ -77,6 +76,20 @@ public static class LaunchClampData
         }
 
         return found;
+    }
+
+    /// <summary>
+    /// Plan 1844: whether a <c>MODULE</c> node is a launch clamp: its name is a clamp name (<see cref="IsClampModule"/>), or it names both tower transforms (plan 1840:
+    /// a part-replacement mod renames the module but keeps the transforms). The one rule the clamp reader, the staging flags and the limits all share.
+    /// </summary>
+    public static bool IsClampModuleNode(ConfigNode node)
+    {
+        var names = node.GetValues("name");
+        if (names.Count == 0)
+            return false;
+        if (IsClampModule(names[0].Trim()))
+            return true;
+        return FirstValue(node, KeyTowerStretch) is not null && FirstValue(node, KeyAnchor) is not null;
     }
 
     private static string? FirstValue(ConfigNode node, string key)

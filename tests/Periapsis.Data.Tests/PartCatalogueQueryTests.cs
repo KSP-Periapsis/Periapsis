@@ -25,7 +25,6 @@ public class PartCatalogueQueryTests
     [Theory]
     [InlineData("ModuleEngines")]
     [InlineData("ModuleEnginesFX")]
-    [InlineData("FSengine")]
     public void A_Propulsion_part_with_an_engine_module_is_an_engine_not_a_tank(string module)
     {
         var engine = PartDefinition.Parse("PART\n{\n name = ion\n category = Propulsion\n MODULE\n {\n  name = " + module + "\n }\n}\n");

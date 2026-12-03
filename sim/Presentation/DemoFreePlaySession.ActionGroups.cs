@@ -63,8 +63,10 @@ public sealed partial class DemoFreePlaySession
             ActionAssignments? assignments = null;
             entry.ActionAssignmentsByPart?.TryGetValue(part.PartInstanceId, out assignments);
             foreach (var a in ActionCatalogue.InGroup(def, assignments, group))
-                list.Add(new ActionGroupEntry(part.PartInstanceId, part.PartName, a));
+                if (!ReplacedByExternal(vesselIndex, part.PartInstanceId, a))
+                    list.Add(new ActionGroupEntry(part.PartInstanceId, part.PartName, a));
         }
+        list.AddRange(ExternalGroupEntries(vesselIndex, group)); // plan 1612: nothing without an external module provider
         return list;
     }
 
@@ -209,7 +211,7 @@ public sealed partial class DemoFreePlaySession
             // A cut or a decoupler can have split the vessel: only parts still on the controlled one run.
             if (World.Vessels.Count <= PrimaryVesselIndex || !HasPart(World.Vessels[PrimaryVesselIndex], e.PartInstanceId))
                 continue;
-            var err = RunCatalogueAction(PrimaryVesselIndex, e);
+            var err = e.Action.Kind == PartActionKind.External ? RunExternalGroupAction(PrimaryVesselIndex, e, newState) : RunCatalogueAction(PrimaryVesselIndex, e);
             if (err is null)
                 ran++;
             else

@@ -377,6 +377,7 @@ public sealed partial class EditorTopBar : Control
         row.AddChild(_return);
 
         var panel = UiKit.Panel(row);
+        ModReservedHud.Add(panel); // plan 2036: the bar's panel (the control itself covers the screen) is what a mod window first shown over it moves off
         panel.Name = "TopBar";
         panel.MouseFilter = MouseFilterEnum.Stop;
         panel.SetAnchorsPreset(LayoutPreset.CenterTop);

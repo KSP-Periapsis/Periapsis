@@ -70,7 +70,6 @@ public class ModdedCompoundPartTests
 
     [Theory]
     [InlineData(Stock, "obj_line", "obj_targetAnchor")]
-    [InlineData(Patched, "line", "pipe_target_anchor")]
     public void Recognised_by_module_with_its_own_transform_names(string text, string line, string target)
     {
         var def = One(text);
@@ -84,4 +83,40 @@ public class ModdedCompoundPartTests
 
     [Fact]
     public void A_part_with_no_linked_mesh_module_is_not_compound() => Assert.False(EditorCompoundLink.IsCompound(One(Plain)));
+
+    /// <summary>
+    /// Plan 2073: the ReStock linked-mesh name is no alias since plan 1728 removed the hand-written mod support, so the patched duct must be recognised by its transform keys.
+    /// Otherwise it is not compound: no two-ended placement, no line pose in the editor (the static lump the owner saw).
+    /// </summary>
+    [Fact]
+    public void A_mod_named_linked_mesh_is_compound_by_its_transform_keys()
+    {
+        var def = One(Patched);
+        Assert.False(LinkedMeshData.IsLinkedMeshModule("ModuleRestockLinkedMesh"));
+        Assert.True(EditorCompoundLink.IsCompound(def));
+        Assert.True(PartStagingEligibility.IsCompoundPart(def));
+        Assert.True(LinkedMeshData.TryParse(def, out var spec));
+        Assert.Equal("line", spec.LineName);
+        Assert.Equal("pipe_target_anchor", spec.TargetAnchorName);
+        Assert.Equal("pipe_main_cap", spec.AnchorCapName);
+    }
+
+    /// <summary>Plan 2073: the patched duct still carries the fuel-line module, so the fuel graph reads its target as before.</summary>
+    [Fact]
+    public void A_patched_duct_is_still_a_fuel_line() => Assert.True(CraftAssembly.IsFuelLine(One(Patched), "fuelLine"));
+
+    /// <summary>Plan 2073: a module that carries only one of the transform keys is not a linked mesh.</summary>
+    [Fact]
+    public void A_module_with_only_a_line_name_is_not_compound() =>
+        Assert.False(EditorCompoundLink.IsCompound(One("""
+            PART
+            {
+                name = lineOnly
+                MODULE
+                {
+                    name = SomeOtherModule
+                    lineObjName = line
+                }
+            }
+            """)));
 }

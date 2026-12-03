@@ -41,6 +41,8 @@ public sealed partial class MapView : Node3D
     private readonly OrbitLines _lines = new() { RebuildOnWorker = true }; // plan 1724: a burning path is rebuilt off the frame
     private readonly OrbitLineSet _set = new();
     private readonly Dictionary<int, (Node3D Root, MeshInstance3D Sphere)> _spheres = new();
+    private readonly HashSet<int> _ringed = new(); // plan 1645: bodies whose rings were looked for
+    private readonly Dictionary<int, BodyOverlayNodes?> _overlaid = new(); // plan 1650: bodies whose clouds and lights were looked for
     private readonly Dictionary<int, Vector2> _bodyScreen = new();
     private readonly Dictionary<int, double> _bodyRadiusPixels = new();
 
@@ -919,6 +921,23 @@ public sealed partial class MapView : Node3D
                 entry = (root, node);
                 _spheres[body.Id] = entry;
             }
+            // Plan 1645: a planet pack's rings, in body radii under the unit sphere's root; added once the surfaces are read (they load with the elevation maps).
+            if (!_ringed.Contains(body.Id) && Periapsis.Data.Scene.BodySurfaces.For(body.Id) is { } surface)
+            {
+                _ringed.Add(body.Id);
+                if (body.EquatorialRadius is > 0 and double bodyRadius)
+                    foreach (var ring in surface.Rings)
+                    {
+                        var ringNode = BodyNodes.RingNode(ring, 1.0 / bodyRadius);
+                        ringNode.Layers = MapLayerMask;
+                        entry.Root.AddChild(ringNode);
+                    }
+            }
+            // Plan 1650: a visual mod's clouds and night lights, in body radii like the rings; looked for once the overlays are read.
+            if (!_overlaid.ContainsKey(body.Id) && Periapsis.Data.Scene.BodyOverlays.TryGet(out var overlays))
+                _overlaid[body.Id] = body.EquatorialRadius is > 0 and double overlayRadius && body.Name is { } overlayName
+                    ? BodyOverlayNodes.Attach(entry.Root, overlayName, overlayRadius, overlays, 1.0 / overlayRadius, MapLayerMask)
+                    : null;
             if (entry.Sphere.MaterialOverride == _fallbackMaterial && _bodies.MaterialFor(body.Id) is { } material)
                 entry.Sphere.MaterialOverride = material;
             _bodies.WantRelief(body.Id); // plan 372: the globe's relief maps (baked in the background, once per body)
@@ -949,6 +968,10 @@ public sealed partial class MapView : Node3D
             var forward = -toSun;
             var up = System.Math.Abs(forward.Dot(Vector3.Up)) > 0.999 ? Vector3.Forward : Vector3.Up;
             _light.Basis = Basis.LookingAt(forward, up);
+            // Plan 1650: the night lights follow the same light.
+            foreach (var (id, overlay) in _overlaid)
+                if (overlay is not null && _spheres.TryGetValue(id, out var lit))
+                    overlay.Update(lit.Root, toSun, ut);
         }
     }
 
@@ -1089,7 +1112,7 @@ public sealed partial class MapView : Node3D
         foreach (var body in world.Bodies)
         {
             if (body.Id == FocusBodyId)
-                return body.Name ?? Periapsis.Data.Localization.OwnText.Get("#PERI_map_body_n", body.Id.ToString());
+                return body.DisplayName ?? body.Name ?? Periapsis.Data.Localization.OwnText.Get("#PERI_map_body_n", body.Id.ToString());
         }
         return Periapsis.Data.Localization.OwnText.Get("#PERI_map_no_focus");
     }

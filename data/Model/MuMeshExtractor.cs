@@ -220,6 +220,7 @@ public static class MuMeshExtractor
             var haveMesh = false;
             int[]? rendererMaterials = null;
             Periapsis.Data.Scene.SceneBoxCollider? boxCollider = null;
+            Periapsis.Data.Scene.SceneWheelCollider? wheelCollider = null;
             LightData? light = null;
             MuParticleEmitter? emitter = null;
             var goTag = "Untagged";
@@ -308,6 +309,9 @@ public static class MuMeshExtractor
                     Array.Copy(r.Data, r.Position + 4, payload, 0, payload.Length);
                     r.Skip(size);
                     (rawColliders ??= new List<RawObjectChunk>()).Add(new RawObjectChunk(tag, payload));
+                    // Plan 1799: a wheel collider's 19 floats are kept on the object (SceneWheelCollider); the raw bytes stay for the other readers.
+                    if (tag == 29)
+                        wheelCollider = WheelColliderPayload(payload);
                     continue;
                 }
 
@@ -330,6 +334,7 @@ public static class MuMeshExtractor
                 rawChunks: rawColliders)
             {
                 ParticleEmitter = emitter,
+                WheelCollider = wheelCollider,
             };
 
             return true;
@@ -438,6 +443,7 @@ public static class MuMeshExtractor
                 return true;
             case 29:
                 // Plan 1484: a wheel collider, 80 bytes; the 4 bytes after it are the object's own close marker (a tag-1 chunk), not part of it.
+                // (Plan 1799: tags 26 to 30 are kept raw by the object loop, which reads the wheel collider's floats; this case is not reached.)
                 r.ReadUInt32();
                 r.Skip(80 - 4);
                 return true;
@@ -636,6 +642,18 @@ public static class MuMeshExtractor
 
         mesh = new MeshData(positions, submeshes, normals, tangents, uv0, uv1, objectName, materialIndices: materialIndices, isCollision: isCollision, isSkinned: isSkinned) { Skin = skin };
         return true;
+    }
+
+    /// <summary>Plan 1799: a wheel collider's 19 floats from its raw payload (the 76 bytes after the tag, little-endian).</summary>
+    private static Periapsis.Data.Scene.SceneWheelCollider? WheelColliderPayload(byte[] payload)
+    {
+        if (payload.Length < 19 * 4)
+            return null;
+        var f = new float[19];
+        for (var i = 0; i < f.Length; i++)
+            f[i] = System.Buffers.Binary.BinaryPrimitives.ReadSingleLittleEndian(payload.AsSpan(i * 4, 4));
+        return new Periapsis.Data.Scene.SceneWheelCollider(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8],
+            new[] { f[9], f[10], f[11], f[12], f[13] }, new[] { f[14], f[15], f[16], f[17], f[18] });
     }
 
     private static float[] ReadFloats(MuBinaryReader r, int count)

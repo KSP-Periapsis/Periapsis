@@ -32,7 +32,7 @@ public sealed partial class DemoFreePlaySession
         // Plan 520 (owner): name the building and the level that allows it ("Needs Astronaut Complex level 2").
         var needed = 0;
         if (Facilities is { } levels)
-            for (var level = 1; level <= FacilityBuildings.MaxLevel && needed == 0; level++)
+            for (var level = 1; level <= levels.MaxLevelOf(FacilityBuildings.AstronautComplex) && needed == 0; level++)
                 if (levels.Table.For(FacilityBuildings.AstronautComplex, level).Eva != false)
                     needed = level;
         return needed > 0
@@ -105,10 +105,10 @@ public sealed partial class DemoFreePlaySession
     private int LevelAllowing(string building, System.Func<FacilityLimits, bool> allows)
     {
         if (Facilities is { } levels)
-            for (var level = 1; level <= FacilityBuildings.MaxLevel; level++)
+            for (var level = 1; level <= levels.MaxLevelOf(building); level++)
                 if (allows(levels.Table.For(building, level)))
                     return level;
-        return FacilityBuildings.MaxLevel;
+        return Facilities?.MaxLevelOf(building) ?? FacilityBuildings.MaxLevel;
     }
 
 
@@ -185,6 +185,42 @@ public sealed partial class DemoFreePlaySession
         }
     }
 
+    /// <summary>
+    /// Plan 2100: every launch check a craft file fails, gathered before anything loads: the facility limits (parts, mass, size), the parts not researched yet (with the node each needs) and the funds.
+    /// Empty when it may launch (always in sandbox) or when the file cannot be read (the spawn reports its own failure). <paramref name="revert"/>: a revert launches what was launched before,
+    /// so only the parts are checked, as the hub's launch always did.
+    /// </summary>
+    public System.Collections.Generic.IReadOnlyList<LaunchCheckFailure> CheckLaunchForCraftFile(string path, PartCatalogue catalogue, CraftFacility facility, SpawnSite site, bool revert = false)
+    {
+        string text;
+        try
+        {
+            text = System.IO.File.ReadAllText(path);
+        }
+        catch (System.Exception ex) when (ex is System.IO.IOException or System.UnauthorizedAccessException)
+        {
+            return System.Array.Empty<LaunchCheckFailure>();
+        }
+        System.Collections.Generic.IReadOnlyList<FacilityViolation> violations = System.Array.Empty<FacilityViolation>();
+        if (!revert && Facilities is { Leveled: true } levels && TechParts is not null
+            && FacilityLimitRules.OfCraftText(text, PartDefinitionByName, ResourceDensitiesKgPerUnit) is { } stats)
+            violations = FacilityLimitRules.Violations(levels, FacilityLimitRules.EditorBuildingOf(facility), FacilityLimitRules.SiteBuildingOf(site), stats);
+        var locked = new System.Collections.Generic.List<(string Part, string Node)>();
+        try
+        {
+            foreach (var part in LockedPartsInCraftText(text, catalogue))
+                locked.Add((PartDisplayName(part), PartAvailability.LockOf(part)?.NodeTitle ?? "?"));
+        }
+        catch (System.InvalidOperationException)
+        {
+            // an unreadable file is the spawn's to report
+        }
+        double? charge = null;
+        if (!revert && FundsActive && CostOfCraftText(text) is { } cost)
+            charge = LaunchChargeOf(cost);
+        return LaunchChecks.Build(violations, locked, charge, _funds?.Balance ?? 0.0);
+    }
+
     /// <summary>The install's resource densities in kg per unit (set by the bootstrap); null when none were read.</summary>
     public System.Collections.Generic.IReadOnlyDictionary<string, double>? ResourceDensitiesKgPerUnit { get; set; }
 
@@ -194,6 +230,6 @@ public sealed partial class DemoFreePlaySession
         if (Facilities is not { Leveled: true } levels)
             return;
         foreach (var building in FacilityBuildings.All)
-            levels.SetLevel(building, FacilityBuildings.MaxLevel);
+            levels.SetLevel(building, levels.MaxLevelOf(building));
     }
 }

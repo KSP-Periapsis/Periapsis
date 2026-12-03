@@ -10,6 +10,7 @@ using Periapsis.Data.Content;
 using Periapsis.Data.Settings;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Save;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead;
 
@@ -106,9 +107,126 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
             check.BuildLastModsSteps();
             return check;
         }
+        // Plan 2008: -modorder: the main menu's mods page moves ModBeta up, the saved order and the restart question follow, the reset glyph drops the saved order.
+        if (args.Contains("-modorder"))
+        {
+            check.BuildModOrderSteps();
+            return check;
+        }
         check.BuildSteps();
         return check;
     }
+
+    /// <summary>Plan 2008: the order arrows on the main menu's mods page, checked against the settings file (the restart itself is checked by a second launch's log).</summary>
+    private void BuildModOrderSteps()
+    {
+        _steps.Add(() =>
+        {
+            _report["loadOrder"] = string.Join(",", ModSelection.LoadOrder);
+            Check(ModSelection.LoadOrder.SequenceEqual(new[] { "ModAlpha", "ModBeta", "ModGamma" }), "the first start loads the folders in name order: " + string.Join(",", ModSelection.LoadOrder));
+            _menu!.OpenMods(false);
+        });
+        _steps.Add(() =>
+        {
+            Check(_menu!.ModsPageVisible, "the mods page opens from the main menu");
+            Check(_menu.ModPanel.Order.SequenceEqual(new[] { "ModAlpha", "ModBeta", "ModGamma" }), "the default order is name order: " + string.Join(",", _menu.ModPanel.Order));
+            Check(_menu.ModPanel.UpButton("ModAlpha")!.Disabled && _menu.ModPanel.DownButton("ModGamma")!.Disabled, "the first row's up arrow and the last row's down arrow are disabled");
+            Press(_menu.ModPanel.UpButton("ModBeta"));
+        });
+        _steps.Add(() =>
+        {
+            var saved = ModLoadOrderSettings.Read(_flow.SettingsNow);
+            _report["savedOrder"] = saved is null ? null : string.Join(",", saved);
+            Check(saved is not null && saved.SequenceEqual(new[] { "ModBeta", "ModAlpha", "ModGamma" }), "the arrow saves the order: " + (saved is null ? "no key" : string.Join(",", saved)));
+            Check(_menu!.ModPanel.Order.SequenceEqual(new[] { "ModBeta", "ModAlpha", "ModGamma" }), "the page shows the moved order");
+            Check(_menu.ModsRestartButton.Visible, "an order that differs from the loaded one offers the restart");
+            Shot("modlist-order.png");
+            Press(_menu.ModPanel.ResetOrderButton);
+        });
+        _steps.Add(() =>
+        {
+            Check(ModLoadOrderSettings.Read(_flow.SettingsNow) is null, "the reset glyph drops the saved order");
+            Check(_menu!.ModPanel.Order.SequenceEqual(new[] { "ModAlpha", "ModBeta", "ModGamma" }), "the reset page shows the default order");
+            Check(!_menu.ModsRestartButton.Visible, "a reset to the loaded order offers no restart");
+        });
+        // Plan 2009: a drag. The grip of ModGamma is dragged, with the button held, into the upper half of ModAlpha's row: the engine asks the row, the line shows
+        // on its top edge, and the release moves the row through the arrows' path (the order is saved and the restart is offered).
+        _steps.Add(() =>
+        {
+            var panel = _menu!.ModPanel;
+            Check(panel.Order.All(f => panel.GripOf(f) is not null), "every listed row has a drag grip");
+            var from = panel.GripOf("ModGamma")!.GetGlobalRect().GetCenter();
+            var row = panel.RowOf("ModAlpha")!.GetGlobalRect();
+            _dragTo = new Vector2(row.GetCenter().X, row.Position.Y + UiTheme.Px(2));
+            _dragStarts = ModOrderGrip.DragsStarted;
+            DragMove(_menu.GetViewport(), from, _dragTo, 8);
+        });
+        _steps.Add(() =>
+        {
+            var panel = _menu!.ModPanel;
+            Check(ModOrderGrip.DragsStarted == _dragStarts + 1, "the grip starts a drag (the engine asked it for its drag data)");
+            // The hover reaches ModAlpha's row (the engine asks the row, which shows a line on one edge). The pointer then goes to an empty spot of the window and lets go:
+            // nothing lands. (In a harness run the window is off-screen, so the position a real drag reports is not the pointer's: the edge is checked below by the handlers.)
+            Check(panel.DropLineOf("ModAlpha") != 0, "the drag reaches ModAlpha's row (a line shows on it)");
+            _report["dragReachedLine"] = panel.DropLineOf("ModAlpha");
+            DragLeaveTo(_menu.GetViewport(), new Vector2(4, 4));
+            DragRelease(_menu.GetViewport(), new Vector2(4, 4));
+        });
+        _steps.Add(() =>
+        {
+            var panel = _menu!.ModPanel;
+            Check(panel.Order.SequenceEqual(new[] { "ModAlpha", "ModBeta", "ModGamma" }) && ModLoadOrderSettings.Read(_flow.SettingsNow) is null, "a drag that lands nowhere changes nothing");
+            Check(panel.Order.All(f => panel.DropLineOf(f) == 0), "no line is left after the drag ended");
+            // The engine's handlers on the rows, called as the staging and inventory checks call them: a grip over the lower half of its own row changes nothing,
+            // and a grip over ModAlpha's upper half is accepted and the line shows on its top edge.
+            var top = new Vector2(20, 2);
+            Check(!panel.RowOf("ModGamma")!._CanDropData(top, "ModGamma") && panel.DropLineOf("ModGamma") == 0, "a grip dropped where it is changes nothing and shows no line");
+            Check(panel.RowOf("ModAlpha")!._CanDropData(top, "ModGamma") && panel.DropLineOf("ModAlpha") == -1, "a grip over ModAlpha's upper half is accepted and the line shows on its top edge, got " + panel.DropLineOf("ModAlpha"));
+            Check(panel.DropLineOf("ModBeta") == 0 && panel.DropLineOf("ModGamma") == 0, "no other row shows a line");
+            _report["dragLine"] = panel.DropLineOf("ModAlpha");
+        });
+        // A screenshot is taken a frame after the change it shows (the step's own frame is not drawn yet).
+        _steps.Add(() => Shot("modlist-drag.png"));
+        _steps.Add(() =>
+        {
+            var panel = _menu!.ModPanel;
+            // The drop, through the engine's drop handler on ModAlpha's row: the same path the arrows take.
+            panel.RowOf("ModAlpha")!._DropData(new Vector2(20, 2), "ModGamma");
+            var saved = ModLoadOrderSettings.Read(_flow.SettingsNow);
+            _report["draggedSavedOrder"] = saved is null ? null : string.Join(",", saved);
+            Check(saved is not null && saved.SequenceEqual(new[] { "ModGamma", "ModAlpha", "ModBeta" }), "the drop saves the order: " + (saved is null ? "no key" : string.Join(",", saved)));
+            Check(panel.Order.SequenceEqual(new[] { "ModGamma", "ModAlpha", "ModBeta" }), "the page shows the dropped order: " + string.Join(",", panel.Order));
+            Check(panel.DropLineOf("ModAlpha") == 0, "the line goes when the drop ends");
+            Check(_menu.ModsRestartButton.Visible, "a drop offers the restart, as an arrow does");
+            Check(panel.UpButton("ModGamma")!.Disabled && panel.DownButton("ModBeta")!.Disabled, "the arrows follow the dropped order");
+        });
+        _steps.Add(() => Shot("modlist-drag-dropped.png"));
+    }
+
+    private Vector2 _dragTo;
+    private int _dragStarts;
+
+    /// <summary>Plan 2009: a left press at <paramref name="from"/> and motion in steps to <paramref name="to"/> with the button held (the engine starts a drag once the pointer has moved far enough).</summary>
+    private static void DragMove(Viewport view, Vector2 from, Vector2 to, int steps)
+    {
+        FlowCheckInput.Motion(view, from);
+        view.PushInput(new InputEventMouseButton { Position = from, GlobalPosition = from, ButtonIndex = MouseButton.Left, Pressed = true, ButtonMask = MouseButtonMask.Left });
+        var previous = from;
+        for (var i = 1; i <= steps; i++)
+        {
+            var at = from.Lerp(to, i / (float)steps);
+            view.PushInput(new InputEventMouseMotion { Position = at, GlobalPosition = at, Relative = at - previous, ButtonMask = MouseButtonMask.Left });
+            previous = at;
+        }
+    }
+
+    /// <summary>Plan 2009: the held pointer moves to <paramref name="at"/> in one motion (a drag that is over nothing, or a new spot).</summary>
+    private static void DragLeaveTo(Viewport view, Vector2 at) =>
+        view.PushInput(new InputEventMouseMotion { Position = at, GlobalPosition = at, ButtonMask = MouseButtonMask.Left });
+
+    /// <summary>Plan 2009: the button comes up at <paramref name="at"/>, which drops the dragged row there (nothing when nothing accepts it).</summary>
+    private static void DragRelease(Viewport view, Vector2 at) =>
+        view.PushInput(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = false });
 
     private static void Write(string root, string relative, string text)
     {
@@ -420,6 +538,11 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
             Check(_menu.ModsHelpBody is { Visible: false }, "and folds it again");
             _menu.ModPanel.Box("ModBeta")!.ButtonPressed = !_menu.ModPanel.Box("ModBeta")!.ButtonPressed;
             Check(_menu.ModsRestartButton.Visible, "a different selection offers a restart");
+        });
+        // Plan 2048: the picture is taken a frame after the toggle, when the layout has the button (the frame of the step itself still shows the old page).
+        _steps.Add(() =>
+        {
+            Check(_menu!.ModsRestartButton.Visible && _menu.ModsRestartButton.Text == Txt.Get("#PERI_menu_mods_apply_restart"), "the button reads Apply and restart");
             Shot("modlist-main-page.png");
             Press(_menu.ModsRestartButton);
         });
@@ -428,6 +551,29 @@ public sealed partial class ModListCheck : Node, IBootFlowCheck
             var line = GameRelauncher.Launched.LastOrDefault()?.ToArray() ?? Array.Empty<string>();
             Check(line.Contains("-mods") && !line.Contains("-open-game"), "a restart from the main menu's page opens no game");
             _report["restartLineMain"] = line;
+        });
+        // Plan 2048: a bundled mod's switch alone offers the restart; the picture is taken once it shows; the press saves the switch for the next start.
+        _steps.Add(() =>
+        {
+            RealClick(_menu!.ModPanel.Box("ModBeta"));
+            Check(!_menu.ModsRestartButton.Visible, "with the ticks back on the loaded set no restart is offered");
+            RealClick(_menu.ModPanel.BundledBox("ScanMap"));
+            Check(_menu.ModsRestartButton.Visible, "a bundled mod switched off offers the restart");
+        });
+        _steps.Add(() =>
+        {
+            Check(_menu!.ModsRestartButton.Visible && _menu.ModsRestartButton.Text == Txt.Get("#PERI_menu_mods_apply_restart"), "the bundled switch shows the button reading Apply and restart");
+            Shot("modlist-bundled-restart.png");
+            Press(_menu.ModsRestartButton);
+        });
+        _steps.Add(() =>
+        {
+            var saved = BundledModsSettings.Read(_flow.SettingsNow);
+            var line = GameRelauncher.Launched.LastOrDefault()?.ToArray() ?? Array.Empty<string>();
+            Check(saved.Contains("ScanMap") && !saved.Contains("AlarmClock"), "the switched-off bundled mod is saved for the next start");
+            Check(line.Contains("-mods"), "the restart of the bundled switch is recorded");
+            _report["restartLineBundled"] = line;
+            _report["bundledSavedOff"] = saved.OrderBy(s => s, StringComparer.Ordinal).ToArray();
         });
     }
 

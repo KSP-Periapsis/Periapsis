@@ -125,4 +125,24 @@ public sealed class BiomeCatalogue
         c.MapCount = c._bindings.Count;
         return c;
     }
+
+    /// <summary>Plan 1645: this catalogue's bindings plus <paramref name="maps"/> (a planet pack's bodies); a body in both takes the added map.</summary>
+    public BiomeCatalogue With(IEnumerable<(int BodyId, string BodyName, BiomeMapData Map)> maps)
+    {
+        var c = new BiomeCatalogue { UnboundMapCount = UnboundMapCount };
+        foreach (var b in _bindings)
+        {
+            c._bindings.Add(b);
+            if (b.BodyId >= 0)
+                c._byBodyId[b.BodyId] = b;
+        }
+        foreach (var (id, name, map) in maps)
+        {
+            var b = new BiomeBinding(name, id, map, 0);
+            c._bindings.Add(b);
+            c._byBodyId[id] = b;
+        }
+        c.MapCount = MapCount + (c._bindings.Count - _bindings.Count);
+        return c;
+    }
 }

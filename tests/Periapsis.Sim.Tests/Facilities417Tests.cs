@@ -399,7 +399,7 @@ public class Facilities417Tests : IDisposable
         // A half-filled tank is lighter: only the tank's instance RESOURCE changes (40 of 50 in the second node).
         var half = TestCraftHelper.TestCraftText.Replace("link = demo.probeCore_1\n}", "link = demo.probeCore_1\n    RESOURCE\n    {\n        name = LiquidFuel\n        amount = 40\n        maxAmount = 50\n    }\n}");
         Assert.Equal(2.5 + 40 * 5.0 / 1000.0, FacilityLimitRules.OfCraftText(half, Lookup, DensityKgPerUnit)!.Value.MassTonnes, 9);
-        Assert.Null(FacilityLimitRules.OfCraftText("not a craft at all {", Lookup, DensityKgPerUnit));
+        Assert.Null(FacilityLimitRules.OfCraftText("{\n not a craft at all\n}\n{\n", Lookup, DensityKgPerUnit));
     }
 
     [Fact]
@@ -783,6 +783,30 @@ public class Facilities417Tests : IDisposable
         session.GameMode = "Sandbox";
         session.Facilities = new FacilityLevels("Sandbox", null, 1, Prices, null, null, Table);
         Assert.Null(session.LaunchFacilityRefusalForCraftFile(path, CraftFacility.Vab, SpawnSite.Pad));
+    }
+
+    [Fact]
+    public void The_launch_check_of_a_craft_file_lists_the_failed_limit_with_both_numbers_and_sandbox_lists_none()
+    {
+        var path = Path.Combine(_dir, "ship.craft");
+        File.WriteAllText(path, TestCraftHelper.TestCraftText);
+        var (levels, _, _) = Career(0);
+        var session = TestCraftHelper.CreateSession();
+        session.GameMode = "Career";
+        session.TechParts = Catalogue;
+        session.ResourceDensitiesKgPerUnit = DensityKgPerUnit;
+        session.Facilities = levels;
+        var failures = session.CheckLaunchForCraftFile(path, Catalogue, CraftFacility.Vab, SpawnSite.Pad);
+        var mass = Assert.Single(failures, f => f.Kind == LaunchCheckKind.Mass);
+        Assert.Equal(("2.9 t", "2.8 t"), (mass.CraftValue, mass.Limit));
+        // A revert launches what was launched before: the facility limits are not asked again.
+        Assert.DoesNotContain(session.CheckLaunchForCraftFile(path, Catalogue, CraftFacility.Vab, SpawnSite.Pad, revert: true), f => f.Kind == LaunchCheckKind.Mass);
+        // The runway takes the same craft; a file that is not there is the spawn's to report.
+        Assert.DoesNotContain(session.CheckLaunchForCraftFile(path, Catalogue, CraftFacility.Sph, SpawnSite.Runway), f => f.Kind == LaunchCheckKind.Mass);
+        Assert.Empty(session.CheckLaunchForCraftFile(Path.Combine(_dir, "missing.craft"), Catalogue, CraftFacility.Vab, SpawnSite.Pad));
+        session.GameMode = "Sandbox";
+        session.Facilities = new FacilityLevels("Sandbox", null, 1, Prices, null, null, Table);
+        Assert.Empty(session.CheckLaunchForCraftFile(path, Catalogue, CraftFacility.Vab, SpawnSite.Pad));
     }
 
     // ---- the runway at any level --------------------------------------------------------------------------------------------------

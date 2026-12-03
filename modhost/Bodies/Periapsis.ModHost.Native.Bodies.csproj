@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- SPDX-License-Identifier: Apache-2.0 -->
+  <!-- Copyright 2026 Onack and the Periapsis contributors -->
+
+  <!--
+    Plan 1730: the native host's body sources (planet packs from the body-config mod's system node, the visual mod's cloud and night-light configs).
+    They read config nodes and their textures; they run no mod DLL and reference no engine stub (the game's ConfigNode would shadow the data layer's),
+    so this is a data-layer project like the one the hand-written ports were (plan 1641, 1650). Registered by NativeBodySources when the layer is on.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.ModHost.Native.Bodies</RootNamespace>
+    <AssemblyName>Periapsis.ModHost.Native.Bodies</AssemblyName>
+    <Optimize>true</Optimize>
+    <Description>Native host body sources: planet packs and visual-mod overlays read from the mods' config nodes (plan 1730).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\data\Periapsis.Data.csproj" />
+  </ItemGroup>
+
+</Project>

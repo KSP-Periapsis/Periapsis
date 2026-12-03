@@ -303,8 +303,8 @@ public sealed class PlanetNoiseTerm : ProceduralHeightTerm
     }
 }
 
-/// <summary>Seeded value-noise fBm over a unit direction: this project's own noise, not a decoded function.</summary>
-internal static class ProceduralNoise
+/// <summary>Seeded value-noise fBm over a unit direction: this project's own noise, not a decoded function. Public since plan 1645 (a planet pack's noise terms use it).</summary>
+public static class ProceduralNoise
 {
     /// <summary>fBm in about [-1, 1] (sd about 0.3): persistence-weighted octaves, each on a turned copy of the point.</summary>
     public static double Fbm(double x, double y, double z, double frequency, int octaves, double persistence, double lacunarity, int seed)

@@ -10,7 +10,7 @@ namespace Periapsis.Data.Tests;
 
 /// <summary>
 /// Plan 669 (docs/40 §11): the patched config database compared with the original patcher's cache from a modded run
-/// (<c>GameData/ModuleManager.ConfigCache</c> of <c>PERIAPSIS_MOD_CORPUS</c>, the read-only oracle). Every test returns early when no cache exists.
+/// (<c>GameData/ModuleManager.ConfigCache</c> of <c>PERIAPSIS_MOD_CORPUS</c>, the read-only oracle). The cache tests are skipped without a modded copy and return early when the copy holds no cache the game wrote.
 /// </summary>
 public sealed class PatchOracle669Tests : IDisposable
 {
@@ -40,12 +40,17 @@ public sealed class PatchOracle669Tests : IDisposable
 
     private static Oracle? Load()
     {
-        var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS");
-        var cache = root is null ? null : Path.Combine(root, "GameData", "ModuleManager.ConfigCache");
-        if (cache is null || !File.Exists(cache))
+        var root = ModTier.RootRequired();
+        var cache = Path.Combine(root, "GameData", "ModuleManager.ConfigCache");
+        if (!File.Exists(cache))
             return null;
         var parsed = ConfigParser.ParseFile(cache);
         Assert.True(parsed.Success && parsed.File is not null);
+        // Plan 1652: a cache that patched no node was not written by the game's own load (the oracle) but by the patch loader hosted in a test whose
+        // root was the corpus (plan 1648's test did so on 2026-11-14: one entry, the root Physics.cfg, written as "Physics.cfg"). It is no oracle; the
+        // corpus needs the game run once to write a real one again.
+        if (parsed.File!.Elements.FirstOrDefault() is ConfigPair { Key: "patchedNodeCount", Value: "0" })
+            return null;
         // Plan 1529: the cache is a snapshot; mods installed in the corpus after it was written (their folders appear in no parentUrl) are left out of our
         // database, or every file of theirs reads as a count mismatch (2026-11-04: 21 mod folders were added to a cache written on 2026-10-26).
         var byFile = new Dictionary<string, List<ConfigNode>>(StringComparer.Ordinal);
@@ -57,7 +62,7 @@ public sealed class PatchOracle669Tests : IDisposable
             list.AddRange(url.Nodes);
         }
         var cached = byFile.Keys.Where(u => u.Contains('/') && !u.StartsWith('/')).Select(u => u.Split('/')[0]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var gameData = Path.Combine(root!, "GameData");
+        var gameData = Path.Combine(root, "GameData");
         var o = new Oracle { Cache = parsed.File!, Db = ConfigDatabase.Build(gameData, mods: new ModSet(cached)), ByFile = byFile };
         // The English dictionary of every Localization node (later files replace earlier keys), raw text as written in the files.
         foreach (var f in o.Db.CatalogueFiles)
@@ -126,7 +131,8 @@ public sealed class PatchOracle669Tests : IDisposable
     /// docs/40 §11.1: the structure of the cache file, asserted over the whole file: <c>patchedNodeCount</c>, then <c>UrlConfig { parentUrl, one node }</c> entries, every node
     /// holding all its values before all its sub-nodes, no patch statement left in it.
     /// </summary>
-    [Fact]
+    [ModFact]
+    [Trait("Tier", "Install")]
     public void Cache_format_is_as_documented()
     {
         var o = Load();
@@ -185,7 +191,8 @@ public sealed class PatchOracle669Tests : IDisposable
     /// docs/40 §11.2-§11.4: every patched <c>PART</c> of the database that the cache holds equals its cache entry, once the format's own differences are read away; the rest are the
     /// parts of <c>zDeprecated</c> folders, which the cache does not hold. The counts are asserted with their denominators.
     /// </summary>
-    [Fact]
+    [ModFact]
+    [Trait("Tier", "Install")]
     public void Patched_parts_equal_the_cache_after_the_format_normalisations()
     {
         var o = Load();
@@ -261,7 +268,8 @@ public sealed class PatchOracle669Tests : IDisposable
     /// docs/40 §11.5: beyond parts, every file's top-level nodes (patch statements left out) equal the cache's nodes of the same <c>parentUrl</c> in order, except the files under
     /// <c>zDeprecated</c> (the cache holds none of them) and the install root's <c>Physics.cfg</c> (in the cache, outside <c>GameData</c>).
     /// </summary>
-    [Fact]
+    [ModFact]
+    [Trait("Tier", "Install")]
     public void Every_other_node_of_every_file_equals_the_cache_too()
     {
         var o = Load();

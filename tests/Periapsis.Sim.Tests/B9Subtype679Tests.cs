@@ -241,4 +241,39 @@ public class B9Subtype679Tests
         Assert.Equal(new[] { "Rim" }, material.Transforms.ToArray());
         Assert.Equal(2, longState.NodeEditList.Count);
     }
+
+    [Fact]
+    public void A_part_whose_switcher_names_objects_must_keep_its_model_objects_by_name()
+    {
+        var catalogue = Catalogue();
+        Assert.True(catalogue.ByName["b9Hatch"].ShowsObjectsByName); // plan 2121: a head must not collapse such a model into nameless meshes
+        Assert.True(catalogue.ByName["b9Two"].ShowsObjectsByName);
+        var others = PartCatalogue.FromText("""
+            PART
+            {
+                name = fuelOnly
+                mass = 1
+                MODULE
+                {
+                    name = ModuleB9PartSwitch
+                    moduleID = T
+                    SUBTYPE
+                    {
+                        name = A
+                    }
+                    SUBTYPE
+                    {
+                        name = B
+                    }
+                }
+            }
+            PART
+            {
+                name = plain
+                mass = 1
+            }
+            """);
+        Assert.False(others.ByName["fuelOnly"].ShowsObjectsByName); // a fuel-only switch names no object: its model may still be collapsed
+        Assert.False(others.ByName["plain"].ShowsObjectsByName);
+    }
 }

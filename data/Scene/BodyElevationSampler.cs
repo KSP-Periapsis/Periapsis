@@ -143,7 +143,15 @@ public sealed class BodyElevationSampler
     /// (id 16 by up to 700 m, plan 347; a basin of id 17 to -178 m), so contact follows the ground. Plan 1623: this was "every body with a stored height map", which
     /// made a sea the heads did not draw on the veiled world and the ocean moon.
     /// </summary>
-    public bool FloorsContactAtDatum(int bodyId) => Geometry.TerrainDisplayRule.OceanBodyIds.Contains(bodyId) || !HasTerrain(bodyId);
+    public bool FloorsContactAtDatum(int bodyId) => Geometry.TerrainDisplayRule.OceanBodyIds.Contains(bodyId) || !HasTerrain(bodyId) || _oceans.Contains(bodyId);
+
+    private readonly HashSet<int> _oceans = new();
+
+    /// <summary>
+    /// Plan 1646: a procedural body with a sea (a planet pack's ocean): contact is floored at the datum as on a mapped body, so the water path
+    /// (buoyancy where the ground lies below it) takes over there instead of the craft sinking to the sea floor.
+    /// </summary>
+    public void SetOcean(int bodyId) => _oceans.Add(bodyId);
 
     /// <summary>The procedural terrain registered for <paramref name="bodyId"/>, or null.</summary>
     public ProceduralBodyTerrain? GetProceduralTerrain(int bodyId) =>

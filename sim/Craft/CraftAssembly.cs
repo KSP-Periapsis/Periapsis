@@ -41,7 +41,9 @@ public readonly record struct CraftAssemblyPart(
     bool? CradleOnly = null, // plan 1070: this part IS that released cradle (the debris vessel's one part): it draws only the model object the part's cradle names; null: a whole part
     string? JettisonedObjects = null, // plan 1534: the model objects (comma separated names) a module of the part let go of as a debris vessel: their mass is gone from this part and they are not drawn; null: still on
     string? JettisonOnly = null, // plan 1534: this part IS those released objects (the debris vessel's one part): it draws only the objects named here; null: a whole part
-    string? SymmetryGroupId = null) // plan 1732: the part's symmetry set (CraftSymmetryGroups), so a steering setting reaches its counterparts; null: no counterpart
+    string? SymmetryGroupId = null, // plan 1732: the part's symmetry set (CraftSymmetryGroups), so a steering setting reaches its counterparts; null: no counterpart
+    double EngineThrustFactor = 1.0, // plan 2055: the part's stock engine thrust as a DLL module's rescale left it, over the config's (1 = stock; thrust and fuel flow follow it)
+    double ExternalMassKg = 0.0) // what a mod's module (KIS's inventory) added to or took from the part's mass in flight since the craft was built (signed); part of MassKg, kept by the live-mass refresh
 {
     /// <summary>
     /// A point or vector given in the part's own axes, with the part's flip applied (plan 638): the component along <see cref="MirrorAxis"/> negated. The identity for a part that is not flipped.
@@ -59,7 +61,7 @@ public readonly record struct CraftAssemblyPart(
     /// The catalogue's definition of this part bound to the part switch subtypes it is set to (plan 1390): its modules as the active subtypes' <c>MODULE { IDENTIFIER, DATA }</c> patches leave
     /// them. The part's own definition when it has no switcher or none of its choices differs from the default.
     /// </summary>
-    public PartDefinition BoundDefinition(PartDefinition catalogueDefinition) => catalogueDefinition.WithSavedB9(KeptModules);
+    public PartDefinition BoundDefinition(PartDefinition catalogueDefinition) => catalogueDefinition.WithSavedB9(KeptModules).WithSavedAttachNodes(KeptModules); // plan 1776
 
     /// <summary>
     /// The key a by-part-name table of data read from a bound definition files this part under (plan 1390): the part's name alone when it keeps no part switch choice, else the name and the choices.
@@ -244,7 +246,8 @@ public sealed class CraftAssembly
                 // Plan 673: a B9 switcher's saved subtype (currentSubtype) decides the part's mass and resources; the catalogue's definition is the default subtype's.
                 foundDef = foundDef.WithB9Choices(B9PartSwitch.SavedChoices(cp.ChildNodes));
                 def = foundDef;
-                if (foundDef.MassTonnes is double m && m > 0)
+                // Plan 1778: a part a mod module sizes weighs what the module reports (the draft's mass, CraftModuleMass.Bind).
+                if (CraftModuleMass.Bind(cp, foundDef, catalogue).MassTonnes is double m && m > 0)
                 {
                     // Plan 209: the selected variant's mass delta (tonnes) rides on the part's own mass.
                     var variantDelta = PartVariantsData.ReadPart(foundDef) is { } variants
@@ -290,6 +293,7 @@ public sealed class CraftAssembly
                 CrossFeed: PartCrossfeed.EffectiveOf(def, cp.CrossfeedStatus),
                 MirrorAxis: cp.MirrorAxis,
                 SymmetryGroupId: symmetryGroups[i],
+                EngineThrustFactor: catalogue is null ? 1.0 : CraftModuleMass.EngineThrustFactor(cp, def, catalogue), // plan 2055: a rescaled engine's thrust
                 KeptModules: catalogue is null ? null : ModuleSupport.For(catalogue).KeptNodesOf(cp.ChildNodes),
                 B9Key: def?.B9ExtentKey,
                 ShroudHidden: ReadShroudHidden(cp) ? true : null));

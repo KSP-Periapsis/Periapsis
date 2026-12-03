@@ -121,10 +121,10 @@ public class InventoryEditorFlight447Tests
         var (draft, unit) = Single("unit3");
         Assert.Null(Add(draft, unit, "item20"));
         Assert.Null(Add(draft, unit, "item20"));
-        Assert.Equal("not enough volume", Add(draft, unit, "item25")); // 40 + 25 over 60, a slot is free
+        Assert.Equal("Not enough volume: item25 needs 25 L, 20 L free", Add(draft, unit, "item25")); // 40 + 25 over 60, a slot is free
         Assert.Null(Add(draft, unit, "item20"));
         Assert.Equal("3 of 3 slots, volume 60 of 60", Row(draft, unit).Summary);
-        Assert.Equal("not enough volume", Add(draft, unit, "itemSmall")); // the limits no rearranging can fix are checked before the slots
+        Assert.Equal("Not enough volume: itemSmall needs 10 L, 0 L free", Add(draft, unit, "itemSmall")); // the limits no rearranging can fix are checked before the slots
     }
 
     [Fact]

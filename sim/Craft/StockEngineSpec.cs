@@ -64,4 +64,11 @@ public sealed record StockEngineSpec(
     // Plan 1398: a module's setting tunes the engine (ModuleEngineTuning): the key says how much electric charge a second the engine draws at full flow, whatever the propellant ratios say.
     /// <summary>Max thrust in newtons.</summary>
     public double MaxThrustNewtons => MaxThrustKiloNewtons * 1000.0;
+
+    /// <summary>
+    /// Plan 2059: this engine with its maximum thrust multiplied by a DLL module's rescale factor (<c>CraftAssemblyPart.EngineThrustFactor</c>: TweakScale's
+    /// exponent on <c>maxThrust</c>). The specific impulse and the propellant mix do not change, so the fuel flow follows the thrust. A factor of one returns this.
+    /// </summary>
+    public StockEngineSpec Rescaled(double thrustFactor) =>
+        System.Math.Abs(thrustFactor - 1.0) < 1e-12 ? this : this with { MaxThrustKiloNewtons = MaxThrustKiloNewtons * thrustFactor };
 }

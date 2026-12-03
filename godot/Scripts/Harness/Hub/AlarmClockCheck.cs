@@ -228,7 +228,7 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
         Do(() =>
         {
             var view = Flight.Hub!.View;
-            Check(view.AlarmsButton.IsVisibleInTree(), "the space centre's right-hand rail must show the Alarms button");
+            Check(view.AlarmsButton is { } alarmsButton && alarmsButton.IsVisibleInTree(), "the space centre's right-hand rail must show the Alarms button");
             Check(view.AlarmClock is { Visible: false }, "the hub's alarm window starts closed");
             Session.AddManualAlarm("Hub alarm", 120.0);
             _alarmId = Session.Alarms().Alarms.First().Id;
@@ -236,7 +236,7 @@ public sealed partial class AlarmClockCheck : Node, IBootFlowCheck
             _soundsBefore = Flight.AlarmSoundsStarted;
             _firedBeforeHub = Flight.AlarmsFired;
         });
-        DoThenWait(() => ClickOn(Flight.Hub!.View.AlarmsButton, "the hub's Alarms button"), 4);
+        DoThenWait(() => ClickOn(Flight.Hub!.View.AlarmsButton!, "the hub's Alarms button"), 4); // the check runs with the bundled clock on
         Do(() =>
         {
             var window = Flight.Hub!.View.AlarmClock!;

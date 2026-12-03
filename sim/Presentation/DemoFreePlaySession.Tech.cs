@@ -49,6 +49,20 @@ public sealed partial class DemoFreePlaySession
         }
     }
 
+    /// <summary>
+    /// Plan 2055: the career the mods read in an editor or the hub (<see cref="Periapsis.Sim.World.ExternalCareer"/>): funds, reputation, science and the tech
+    /// nodes researched. The nodes are null in a sandbox (no tech gate), so a mod's tech query (TweakScale's scale steps) offers everything there.
+    /// </summary>
+    public Periapsis.Sim.World.ExternalCareer ExternalCareerForMods()
+    {
+        var mode = _gameMode;
+        var career = Periapsis.Sim.Save.GameModeRules.HasFunds(mode) && Periapsis.Sim.Save.GameModeRules.HasReputation(mode);
+        return new Periapsis.Sim.World.ExternalCareer(career, _funds?.Balance ?? 0.0, Reputation?.Value ?? 0.0, ScienceBalance, System.Array.Empty<(string, string, bool)>())
+        {
+            Researched = TechEnabled ? Tech.Nodes.ToList() : null,
+        };
+    }
+
     private void HookTech(TechState state)
     {
         state.Changed += () => World.TechState = state.ToNode();

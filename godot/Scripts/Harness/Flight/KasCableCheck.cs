@@ -1,0 +1,540 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Onack and the Periapsis contributors
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using Periapsis.Data.Parts;
+using Periapsis.ModHost.Native;
+using Periapsis.Sim.Math;
+using Periapsis.Sim.Presentation;
+using Periapsis.Sim.World;
+
+namespace Periapsis.GodotHead;
+
+/// <summary>
+/// The <c>kas-cable</c> scenario (plan 1762): the craft given by <c>-craft</c> (a KAS winch, the probe core and <c>KAS.W1</c>) stands on the pad, a second craft
+/// (a probe core and <c>KAS.JS1</c>, the cable's port) is put on the ground about 4 m east of it, and the winch is linked to the port through KAS's own API
+/// (<c>ILinkSource.LinkToTarget</c>, by reflection on the module objects the native layer built). One picture, <c>kas-cable.png</c>, of the two craft with the
+/// link made. The rest length the flight holds is written to the log; a cable the head does not draw is reported as a gap, not a failure.
+/// </summary>
+public sealed partial class KasCableCheck
+{
+    public const string Scenario = "kas-cable";
+    public const double LinkAtSeconds = 2.0;
+
+    /// <summary>Plan 1877: the port is put this far east of the winch craft, past the rope's 4.22 m rest length, so the rope is stretched when it is linked.</summary>
+    public const double PortMetres = 8.0;
+
+    /// <summary>
+    /// Plan 1877: the port is pulled out to <see cref="YankMetres"/> at this time. KAS's winch reels in only down to the cable length it had at the link
+    /// (about the gap then), so a stretch comes from the craft moving apart, not from the winch: the rope then pulls the port back.
+    /// </summary>
+    public const double YankAtSeconds = 4.0;
+    public const double YankMetres = 12.0;
+
+    /// <summary>Plan 1877: the winch pays out (KAS <c>IWinchControl.ReleaseCable</c>) at this time; the port is then pulled out to <see cref="SecondYankMetres"/>, inside the new rope length.</summary>
+    public const double ReleaseAtSeconds = 10.0;
+    public const double SecondYankAtSeconds = 12.0;
+    public const double SecondYankMetres = 20.0;
+
+    /// <summary>Plan 1877: the winch reels in (KAS <c>IWinchControl.StretchCable</c>) at this time: the rope is shorter than the 20 m gap, and pulls the port back.</summary>
+    public const double RetractAtSeconds = 16.0;
+
+    /// <summary>The picture's time: 4 s, or <c>PERIAPSIS_KAS_SHOT_SECONDS</c> (plan 1770: a longer run shows whether the rope settles).</summary>
+    public static readonly double ShotAtSeconds = double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_KAS_SHOT_SECONDS"),
+        NumberStyles.Float, CultureInfo.InvariantCulture, out var shot) && shot > LinkAtSeconds + 2.0 ? shot
+        : Environment.GetEnvironmentVariable("PERIAPSIS_KAS_EVA") == "1" ? 36.0 : 20.0; // plan 2125: the person's walk with the connector takes longer
+
+    /// <summary>
+    /// Plan 2109 (<c>PERIAPSIS_KAS_WINDOW=1</c>): the winch's part-menu event "Open winches GUI" is pressed at <see cref="OpenWindowAtSeconds"/>, the window's
+    /// "Release" button is clicked at <see cref="WindowReleaseAtSeconds"/>, and the picture (<c>kas-winch-window.png</c>) is taken at the shot time with the
+    /// window up. The scripted pulls of plan 1877 are not run in this mode.
+    /// </summary>
+    public static readonly bool WindowMode = Environment.GetEnvironmentVariable("PERIAPSIS_KAS_WINDOW") == "1";
+
+    /// <summary>Plan 2124: the diameter KAS gives its cable (the pipe's cylinder is 0.035 m across), the limit for a drawn mod mesh with 10 % over.</summary>
+    public const double KasCableDiameterMetres = 0.035;
+
+    /// <summary>Plan 2124: the size of KAS's connector head model (the "head" mesh of its CommonConnector model, 0.119 x 0.119 x 0.150 m): its length, the limit for the thickness of a short mesh with 10 % over.</summary>
+    public const double KasConnectorHeadMetres = 0.150;
+
+    /// <summary>Plan 2124: twice the farthest vertex's distance from the line through the two farthest vertices (the mesh's axis): its thickness.</summary>
+    internal static (double Thickness, double Length) CrossSection(float[] vertices)
+    {
+        var n = vertices.Length / 3;
+        (int A, int B) axis = (0, 1);
+        var best = -1.0;
+        for (var i = 0; i < n; i++)
+            for (var j = i + 1; j < n; j++)
+            {
+                var d = Sq(vertices, i, j);
+                if (d > best)
+                {
+                    best = d;
+                    axis = (i, j);
+                }
+            }
+        double ax = vertices[3 * axis.B] - vertices[3 * axis.A], ay = vertices[3 * axis.B + 1] - vertices[3 * axis.A + 1], az = vertices[3 * axis.B + 2] - vertices[3 * axis.A + 2];
+        var len = Math.Sqrt(ax * ax + ay * ay + az * az);
+        if (len < 1e-9)
+            return (0.0, 0.0);
+        // The axis is refined to run between the centres of the two ends (a long thin mesh's farthest pair of vertices is off its axis by a ring's width).
+        double dx0 = ax / len, dy0 = ay / len, dz0 = az / len;
+        double cAx = 0, cAy = 0, cAz = 0, cBx = 0, cBy = 0, cBz = 0;
+        int nA = 0, nB = 0;
+        for (var i = 0; i < n; i++)
+        {
+            var along = (vertices[3 * i] - vertices[3 * axis.A]) * dx0 + (vertices[3 * i + 1] - vertices[3 * axis.A + 1]) * dy0 + (vertices[3 * i + 2] - vertices[3 * axis.A + 2]) * dz0;
+            if (along < len * 0.5)
+            {
+                cAx += vertices[3 * i]; cAy += vertices[3 * i + 1]; cAz += vertices[3 * i + 2]; nA++;
+            }
+            else
+            {
+                cBx += vertices[3 * i]; cBy += vertices[3 * i + 1]; cBz += vertices[3 * i + 2]; nB++;
+            }
+        }
+        if (nA > 0 && nB > 0)
+        {
+            double rx = cBx / nB - cAx / nA, ry = cBy / nB - cAy / nA, rz = cBz / nB - cAz / nA;
+            var rl = Math.Sqrt(rx * rx + ry * ry + rz * rz);
+            if (rl > 1e-9)
+                (dx0, dy0, dz0) = (rx / rl, ry / rl, rz / rl);
+        }
+        // Two directions across the axis; the mesh's extent along each.
+        var (u0, u1, u2) = Math.Abs(dx0) < 0.9 ? (0.0, -dz0, dy0) : (dz0, 0.0, -dx0);
+        var ul = Math.Sqrt(u0 * u0 + u1 * u1 + u2 * u2);
+        (u0, u1, u2) = (u0 / ul, u1 / ul, u2 / ul);
+        var (w0, w1, w2) = (dy0 * u2 - dz0 * u1, dz0 * u0 - dx0 * u2, dx0 * u1 - dy0 * u0);
+        double uMin = double.MaxValue, uMax = double.MinValue, wMin = double.MaxValue, wMax = double.MinValue;
+        for (var i = 0; i < n; i++)
+        {
+            double x = vertices[3 * i], y = vertices[3 * i + 1], z = vertices[3 * i + 2];
+            var pu = x * u0 + y * u1 + z * u2;
+            var pw = x * w0 + y * w1 + z * w2;
+            uMin = Math.Min(uMin, pu);
+            uMax = Math.Max(uMax, pu);
+            wMin = Math.Min(wMin, pw);
+            wMax = Math.Max(wMax, pw);
+        }
+        return (Math.Max(uMax - uMin, wMax - wMin), len);
+    }
+
+    private static double Sq(float[] v, int i, int j)
+    {
+        double dx = v[3 * i] - v[3 * j], dy = v[3 * i + 1] - v[3 * j + 1], dz = v[3 * i + 2] - v[3 * j + 2];
+        return dx * dx + dy * dy + dz * dz;
+    }
+
+    /// <summary>
+    /// Plan 2118 (<c>PERIAPSIS_KAS_HOOK=1</c>, with the window mode): the craft already carries a grappling hook on the winch's node (KAS linked the winch to it
+    /// when the craft loaded), so no port craft is added and no link is made; the window's Release then lets the hook hang on the cable. The log says how
+    /// many vessels there are, how far the hook is from the winch and what the cable is.
+    /// </summary>
+    public static readonly bool HookMode = Environment.GetEnvironmentVariable("PERIAPSIS_KAS_HOOK") == "1";
+
+    /// <summary>
+    /// Plan 2126 (<c>PERIAPSIS_KAS_STRUT=1</c>): the craft given by <c>-craft</c> carries a telescopic joint (<c>KAS_TJ1</c>); the port craft stands
+    /// <see cref="StrutPortMetres"/> east of it and the joint is linked to the port through KAS's API. At <see cref="YankAtSeconds"/> the port's held point is
+    /// moved to <see cref="StrutYankMetres"/>: a rigid strut pulls it back to its length, so the separation read at the picture's time is the strut's, and the log
+    /// line <c>kas-strut: HOLDS</c> or <c>FAILS</c> compares it with the link's rest length. <c>PERIAPSIS_KAS_STRUT_NOLINK=1</c> is the negative control: no link is
+    /// made, the separation stays at the yank's and the check says FAILS.
+    /// </summary>
+    public static readonly bool StrutMode = Environment.GetEnvironmentVariable("PERIAPSIS_KAS_STRUT") == "1";
+    /// <summary>The port's distance (<c>PERIAPSIS_KAS_STRUT_PORT</c> overrides it: the tow bar links only inside 0.78 to 1.68 m and 60 degrees of its axis).</summary>
+    public static readonly double StrutPortMetres = double.TryParse(Environment.GetEnvironmentVariable("PERIAPSIS_KAS_STRUT_PORT"), NumberStyles.Float, CultureInfo.InvariantCulture, out var port) && port > 0 ? port : 1.3;
+    public const double StrutYankMetres = 3.0;
+
+    private void LinkStrut()
+    {
+        if (ExternalModules.Provider is not NativeModuleProvider provider || Environment.GetEnvironmentVariable("PERIAPSIS_KAS_STRUT_NOLINK") == "1")
+        {
+            _log("[Periapsis.Godot] kas-strut: no link made (negative control or no provider)");
+            return;
+        }
+        var source = provider.FlightModules("KASLinkSourceInteractive").FirstOrDefault();
+        var linked = false;
+        foreach (var port in provider.FlightModules("KASLinkTargetBase").Where(m => m.Vessel != source.Vessel))
+        {
+            var sourceIface = Iface(source.Module, "ILinkSource");
+            var actorType = sourceIface.Assembly.GetType("KASAPIv2.LinkActorType")!;
+            linked = (bool)sourceIface.GetMethod("LinkToTarget", new[] { actorType, Iface(port.Module, "ILinkTarget") })!.Invoke(source.Module, new[] { Enum.Parse(actorType, "API"), port.Module })!;
+            if (linked)
+                break;
+            // Why KAS said no: its own check, which logs the reason, and the two parts' places (the angle and length checks read them).
+            var check = sourceIface.GetMethods().FirstOrDefault(m => m.Name == "CheckCanLinkTo" && m.GetParameters().Length == 3 && m.GetParameters()[0].ParameterType == Iface(port.Module, "ILinkTarget"));
+            var why = check?.Invoke(source.Module, new object?[] { port.Module, true, true });
+            static string Place(object module)
+            {
+                var t = module.GetType().GetProperty("transform")?.GetValue(module);
+                string P(string n) => t?.GetType().GetProperty(n)?.GetValue(t)?.ToString() ?? "?";
+                return $"{P("position")} up {P("up")} fwd {P("forward")}";
+            }
+            _log($"[Periapsis.Godot] kas-strut: refused ({why}); source part {Place(source.Module)}; target part {Place(port.Module)}");
+        }
+        _log("[Periapsis.Godot] kas-strut: LinkToTarget returned " + linked);
+    }
+
+    private void FindWinch()
+    {
+        if (ExternalModules.Provider is not NativeModuleProvider provider)
+            return;
+        _winch = provider.FlightModules("KASLinkWinch").FirstOrDefault().Module;
+        _log($"[Periapsis.Godot] kas-hook: winch {(_winch is null ? "missing" : "found")}, vessels {_session.World.Vessels.Count}");
+    }
+    public const double OpenWindowAtSeconds = 3.0;
+    public const double WindowReleaseAtSeconds = 5.0;
+    private bool _windowOpened, _windowReleased, _strutRead;
+
+    private double _nextTrace;
+    private double _lastSecondMark = -1;
+    private int _lastSecondRecomputes;
+
+    private readonly DemoFreePlaySession _session;
+    private readonly PartCatalogue? _catalogue;
+    private readonly IReadOnlyDictionary<string, double>? _densities;
+    private readonly string _outDir;
+    private readonly Action<string> _saveShot;
+    private readonly Action<string> _log;
+    private readonly Action _finish;
+    private readonly Func<(int Drawn, int Builds)>? _heads;
+    private readonly Action? _frame;
+    private bool _added, _linked, _shot, _idleMarked, _yanked, _released, _secondYanked, _retracted;
+    private object? _winch;
+    private int _portIndex = -1;
+    private (int Drawn, int Builds) _idleStart;
+    private int _idleRecomputes;
+
+    public KasCableCheck(DemoFreePlaySession session, PartCatalogue? catalogue, IReadOnlyDictionary<string, double>? densities, string outDir,
+        Action<string> saveShot, Action<string> log, Action finish, Func<(int Drawn, int Builds)>? heads = null, Action? frame = null)
+    {
+        _frame = frame;
+        _session = session;
+        _catalogue = catalogue;
+        _densities = densities;
+        _outDir = outDir;
+        _saveShot = saveShot;
+        _log = log;
+        _finish = finish;
+        _heads = heads;
+    }
+
+    public static bool IsScenario(string? scenario) => string.Equals(scenario, Scenario, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Called once a frame before the session steps; the simulated time is the harness's.</summary>
+    public void DriveBeforeStep(double simSeconds)
+    {
+        if (EvaMode)
+        {
+            DriveEva(simSeconds); // plan 2125: a person takes the winch's connector, walks and plugs it into the socket on the other craft
+            return;
+        }
+        if (!_added && simSeconds >= 1.0)
+        {
+            _added = true;
+            if (!HookMode)
+                AddPort();
+        }
+        if (_added && !_linked && simSeconds >= LinkAtSeconds)
+        {
+            _linked = true;
+            if (HookMode)
+                FindWinch();
+            else if (StrutMode)
+                LinkStrut();
+            else
+                Link();
+        }
+        // Plan 1765: the head's builds and the provider's recomputes over the second before the picture: a link that is still must build nothing.
+        // Plan 1765: the picture is framed on the two craft (the flight camera would show the pad from afar); set each frame from the link on.
+        if (_linked && !_shot)
+            _frame?.Invoke();
+        // Plan 1877: the port is pulled out (stretching the rope), the winch pays out, the port is pulled out again, then the winch reels in.
+        if (WindowMode)
+            DriveWindow(simSeconds);
+        if (HookMode && ExtendMode && _windowReleased)
+            DriveExtend(simSeconds);
+        if (!WindowMode && _linked && !_yanked && simSeconds >= YankAtSeconds)
+        {
+            _yanked = true;
+            MovePort(StrutMode ? StrutYankMetres : YankMetres);
+        }
+        if (StrutMode && _linked && !_shot && simSeconds >= ShotAtSeconds - 0.5 && !_strutRead)
+        {
+            _strutRead = true;
+            var rest = _session.VesselLinks.Count > 0 ? _session.VesselLinks[0].Tether.RestLength : double.NaN;
+            var apart = Separation();
+            var holds = _session.VesselLinks.Count > 0 && Math.Abs(apart - rest) < 0.75; // the link measures between its anchors, the separation between the craft's centres
+            _log($"[Periapsis.Godot] kas-strut: {(holds ? "HOLDS" : "FAILS")}: apart {apart.ToString("F3", CultureInfo.InvariantCulture)} m, link rest {rest.ToString("F3", CultureInfo.InvariantCulture)} m, yanked to {StrutYankMetres:F1} m, links {_session.VesselLinks.Count}");
+        }
+        if (!WindowMode && !StrutMode && _linked && !_released && simSeconds >= ReleaseAtSeconds)
+        {
+            _released = true;
+            WinchCall("ReleaseCable");
+        }
+        // Two seconds after the release, so the longer rest has taken effect (run 5 pulled the port out in the same tick and the old rest pulled it back).
+        if (!WindowMode && !StrutMode && _released && !_secondYanked && simSeconds >= SecondYankAtSeconds)
+        {
+            _secondYanked = true;
+            MovePort(SecondYankMetres);
+        }
+        if (!WindowMode && !StrutMode && _linked && !_retracted && simSeconds >= RetractAtSeconds)
+        {
+            _retracted = true;
+            WinchCall("StretchCable");
+        }
+        // Plan 1877 trace (PERIAPSIS_KAS_TRACE=1): every 0.25 s, the primary's mode, its physics speed, held flags and the separation.
+        if (_linked && !_shot && Environment.GetEnvironmentVariable("PERIAPSIS_KAS_TRACE") == "1" && simSeconds >= _nextTrace)
+        {
+            _nextTrace = simSeconds + 0.25;
+            var phys = _session.PrimaryPhysics;
+            _log($"[Periapsis.Godot] kas-trace: t {simSeconds:F2} s, primary {(phys is null ? "rails" : "physics")}, speed {(phys is { } p ? p.Velocity.Magnitude.ToString("F4", CultureInfo.InvariantCulture) : "-")} m/s"
+                + $", landed {(_session.IsLanded ? 1 : 0)}, held {(_session.World.Vessels[0].LandedBodyFixed is not null ? 1 : 0)}{(_session.World.Vessels[1].LandedBodyFixed is not null ? 1 : 0)}"
+                + $", rest {(_session.VesselLinks.Count > 0 ? _session.VesselLinks[0].Tether.RestLength.ToString("F4", CultureInfo.InvariantCulture) : "NaN")}, apart {Separation():F4} m");
+        }
+        if (_linked && !_idleMarked && simSeconds >= ShotAtSeconds - 1.0)
+        {
+            _idleMarked = true;
+            _idleStart = _heads?.Invoke() ?? (-1, -1);
+            _idleRecomputes = (ExternalModules.Provider as NativeModuleProvider)?.RenderRecomputes ?? -1;
+        }
+        // Plan 1770: the provider's recomputes and the head's builds per second of the link (at rest and while moving).
+        if (_linked && !_shot && ExternalModules.Provider is NativeModuleProvider perSecond && simSeconds >= _lastSecondMark + 1.0)
+        {
+            var total = perSecond.RenderRecomputes;
+            // Plan 1785: the link's count and rest length, how far each craft moved in the second, their separation and which craft is held on the surface.
+            var moved0 = MovedSince(0);
+            var moved1 = MovedSince(1);
+            if (HookMode && _lastSecondMark >= 0)
+                _log($"[Periapsis.Godot] kas-hook: t {simSeconds:F1} s, vessels {_session.World.Vessels.Count}, session links {_session.VesselLinks.Count}, rest "
+                    + (_session.VesselLinks.Count > 0 ? _session.VesselLinks[0].Tether.RestLength.ToString("F3", CultureInfo.InvariantCulture) : "NaN")
+                    + $" m, hook {(_session.World.Vessels.Count > 1 ? Separation().ToString("F3", CultureInfo.InvariantCulture) : "-")} m from the winch craft");
+            else if (_lastSecondMark >= 0 && _session.World.Vessels.Count > 1)
+                _log($"[Periapsis.Godot] kas-cable: t {simSeconds:F1} s, recomputes in the last second {total - _lastSecondRecomputes}, head builds {_heads?.Invoke().Builds ?? -1}"
+                    + $", session links {_session.VesselLinks.Count}, rest "
+                    + (_session.VesselLinks.Count > 0 ? _session.VesselLinks[0].Tether.RestLength.ToString("F4", CultureInfo.InvariantCulture) : "NaN")
+                    + $" m, vessel 0 moved {moved0:F4} m, vessel 1 moved {moved1:F4} m, apart {Separation():F3} m"
+                    + $", held {(_session.World.Vessels[0].LandedBodyFixed is not null ? 1 : 0)}{(_session.World.Vessels[1].LandedBodyFixed is not null ? 1 : 0)}");
+            _lastSecondMark = Math.Floor(simSeconds);
+            _lastSecondRecomputes = total;
+        }
+        if (_linked && !_shot && simSeconds >= ShotAtSeconds)
+        {
+            _shot = true;
+            Directory.CreateDirectory(_outDir);
+            _saveShot(Path.Combine(_outDir, WindowMode ? "kas-winch-window.png" : "kas-cable.png"));
+            _log($"[Periapsis.Godot] kas-cable: picture taken, vessels {_session.World.Vessels.Count}, session links {_session.VesselLinks.Count}");
+            LogRenderObjects();
+            _finish();
+        }
+    }
+
+    /// <summary>Writes the port craft and puts it on the ground beside the controlled one (the session's own loader, by reflection).</summary>
+    private void AddPort(double? metres = null)
+    {
+        if (_catalogue is null)
+        {
+            _log("[Periapsis.Godot] kas-cable: no part catalogue; the port craft is not added");
+            return;
+        }
+        Directory.CreateDirectory(_outDir);
+        var path = Path.Combine(_outDir, "kas-port.craft");
+        var text = new StringBuilder("ship = KAS Port\nversion = periapsis-kas-cable\ntype = VAB\n\n");
+        foreach (var (part, pos) in new[] { ("probeCoreCube_200", "0,0,0"), (EvaMode && Environment.GetEnvironmentVariable("PERIAPSIS_KAS_EVA_PART") == "KAS_RTS1" ? "KAS_PortPylon_201" : "KAS_JS1_201", "0,-1,0") })
+            text.Append("PART\n{\n\tpart = " + part + "\n\tpos = " + pos + "\n\trot = 0,0,0,1\n\tistg = 0\n}\n\n");
+        File.WriteAllText(path, text.ToString());
+
+        var beside = PointEast(metres ?? (StrutMode ? StrutPortMetres : PortMetres));
+        var body = _session.World.Bodies.First(b => b.Id == _session.PadBodyId);
+        var load = typeof(DemoFreePlaySession).GetMethod("TryAddCraftFromFile", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object?[] args = { _session.World, body, beside, true, 0.0, path, _catalogue, _densities, null, 0.0, null, _session.Localization, null, null };
+        var added = (bool)load.Invoke(null, args)!;
+        if (added)
+        {
+            _portIndex = _session.World.Vessels.Count - 1;
+            _session.World.SetLandedBodyFixed(_portIndex, beside);
+        }
+        _log($"[Periapsis.Godot] kas-cable: port craft added on the ground: {added}; vessels {_session.World.Vessels.Count}");
+    }
+
+    /// <summary>Plan 1765: the render objects the provider holds (count, owner, shape, extent) and the head's draw counts, with the idle second's counts.</summary>
+    private void LogRenderObjects()
+    {
+        if (ExternalModules.Provider is not NativeModuleProvider provider)
+            return;
+        var objects = provider.RenderObjects();
+        _log($"[Periapsis.Godot] kas-cable: render objects {objects.Count}, recomputes {provider.RenderRecomputes}"
+            + (_idleMarked ? $" (idle second: recomputes {_idleRecomputes} -> {provider.RenderRecomputes}, head builds/drawn {_idleStart.Builds}/{_idleStart.Drawn} -> "
+                + (_heads?.Invoke() is { } now ? $"{now.Builds}/{now.Drawn}" : "n/a") + ")" : ""));
+        foreach (var o in objects) // Plan 1783: every object (it was the first eight), so a count can be explained record by record
+        {
+            var n = o.Vertices.Length / 3;
+            var min = new double[] { double.MaxValue, double.MaxValue, double.MaxValue };
+            var max = new double[] { double.MinValue, double.MinValue, double.MinValue };
+            for (var i = 0; i < n; i++)
+                for (var k = 0; k < 3; k++)
+                {
+                    min[k] = Math.Min(min[k], o.Vertices[3 * i + k]);
+                    max[k] = Math.Max(max[k], o.Vertices[3 * i + k]);
+                }
+            if (!o.IsLine && n > 1)
+            {
+                // Plan 2124: the drawn mesh's cross-section: the farthest pair of vertices is its axis, the farthest vertex from that axis its radius. A
+                // KAS cable is 35 mm across; a primitive cube (KAS's invisible interaction collider) is about 0.8 m by the same measure.
+                var (thickness, length) = CrossSection(o.Vertices);
+                // A long mesh is a cable (35 mm); a short one is KAS's head model or a joint sphere (up to the head's 0.15 m, which no cube of 1 m is).
+                var (limit, what) = length > 0.5 ? (KasCableDiameterMetres, "cable") : (KasConnectorHeadMetres, "connector head");
+                _log($"[Periapsis.Godot] kas-cable: mesh {length:F3} m long, cross-section {thickness:F3} m across (KAS's {what}: at most {limit * 1.1:F3} m) -> "
+                    + (thickness <= limit * 1.1 ? "ok" : $"FAIL: a drawn mod mesh is thicker than KAS's {what}"));
+            }
+            _log($"[Periapsis.Godot] kas-cable:   {(o.IsLine ? "line" : "mesh")} part {o.PartId} active {o.Active} points {n} triangles {(o.Triangles?.Length ?? 0) / 3} "
+                + $"box ({min[0]:F2},{min[1]:F2},{min[2]:F2})..({max[0]:F2},{max[1]:F2},{max[2]:F2}) colour {o.Colour[0]:F2},{o.Colour[1]:F2},{o.Colour[2]:F2} "
+                + $"texture {o.TexturePath ?? "none"} uvs {o.Uvs?.Length / 2 ?? 0}");
+        }
+    }
+
+    /// <summary>Plan 1785: the inertial position of vessel <paramref name="index"/> now (zero when it is not there).</summary>
+    private Vec3 PositionOf(int index) => _session.TryVesselInertialPosition(index, out var p) ? p : Vec3.Zero;
+
+    private readonly Vec3[] _markPositions = { Vec3.Zero, Vec3.Zero };
+
+    /// <summary>Plan 1785: how far vessel <paramref name="index"/> moved since the last mark (metres); the mark moves to now.</summary>
+    private double MovedSince(int index)
+    {
+        var now = PositionOf(index);
+        var moved = (now - _markPositions[index]).Magnitude;
+        _markPositions[index] = now;
+        return moved;
+    }
+
+    /// <summary>Plan 1785: the distance between the two craft now (metres).</summary>
+    private double Separation() => (PositionOf(0) - PositionOf(1)).Magnitude;
+
+    /// <summary>Links the winch's cable to the port's cable target through KAS's API (LinkToTarget with the API actor).</summary>
+    private void Link()
+    {
+        if (ExternalModules.Provider is not NativeModuleProvider provider)
+        {
+            _log("[Periapsis.Godot] kas-cable: no native module provider (set PERIAPSIS_MODHOST_NATIVE=1 and PERIAPSIS_MODHOST_NATIVE_MODS=KAS)");
+            return;
+        }
+        // The winch is the KAS winch module; the port is the target module that takes a cable (its link type is the cable one).
+        var winch = provider.FlightModules("KASLinkWinch").FirstOrDefault();
+        var port = provider.FlightModules("KASLinkTargetBase").Where(m => LinkTypeOf(m.Module) == "MdCable").FirstOrDefault();
+        if (winch.Module is null || port.Module is null)
+        {
+            _log($"[Periapsis.Godot] kas-cable: winch {(winch.Module is null ? "missing" : "found")}, cable port {(port.Module is null ? "missing" : "found")}");
+            return;
+        }
+        _winch = winch.Module;
+        var source = Iface(winch.Module, "ILinkSource");
+        var target = Iface(port.Module, "ILinkTarget");
+        var actorType = source.Assembly.GetType("KASAPIv2.LinkActorType")!;
+        var api = Enum.Parse(actorType, "API");
+        var linked = source.GetMethod("LinkToTarget", new[] { actorType, target })!.Invoke(winch.Module, new[] { api, port.Module });
+        // Plan 1785: the session makes the link from the joint in its next physics step (SyncVesselLinks), so the count here is 0 by design; the
+        // per-second lines after the link show the link (plan 1785 run: one link, rest 4.22 m, from the first second).
+        _log("[Periapsis.Godot] kas-cable: LinkToTarget returned " + Convert.ToString(linked, CultureInfo.InvariantCulture)
+            + "; session links before the next step " + _session.VesselLinks.Count);
+    }
+
+    /// <summary>Plan 1877: the body-fixed point <paramref name="metres"/> east of the pad, raised by the controlled craft's aft clearance as the session raises its own pad craft.</summary>
+    private Vec3 PointEast(double metres)
+    {
+        var pad = _session.PadBodyFixedPosition;
+        var east = Vec3.Cross(Vec3.UnitZ, pad).Normalized;
+        return (pad + east * metres).Normalized * (pad.Magnitude + _session.AftClearance);
+    }
+
+    /// <summary>Plan 1877: moves the port's held point to <paramref name="metres"/> east of the pad (a pull on the port, as a drift would do).</summary>
+    private void MovePort(double metres)
+    {
+        if (_portIndex < 0)
+            return;
+        _session.World.SetLandedBodyFixed(_portIndex, PointEast(metres));
+        _log($"[Periapsis.Godot] kas-cable: port moved to {metres:F1} m east of the pad; rest {(_session.VesselLinks.Count > 0 ? _session.VesselLinks[0].Tether.RestLength.ToString("F4", CultureInfo.InvariantCulture) : "NaN")} m");
+    }
+
+    /// <summary>Plan 2109: the part menu's "Open winches GUI", then a click on the window's "Release" button, and a log line for each step.</summary>
+    private void DriveWindow(double simSeconds)
+    {
+        if (_winch is null || ExternalModules.Provider is not NativeModuleProvider provider)
+            return;
+        if (!_windowOpened && simSeconds >= OpenWindowAtSeconds)
+        {
+            _windowOpened = true;
+            // The part module's event list and the event by name, by reflection (the module is the native layer's own object).
+            var events = _winch.GetType().GetField("Events")?.GetValue(_winch) ?? _winch.GetType().GetProperty("Events")?.GetValue(_winch);
+            var item = events?.GetType().GetProperty("Item", new[] { typeof(string) })?.GetValue(events, new object[] { "OpenGuiEvent" });
+            item?.GetType().GetMethod("Invoke", Type.EmptyTypes)?.Invoke(item, null);
+            _log($"[Periapsis.Godot] kas-window: OpenGuiEvent pressed ({(item is null ? "event not found" : "found")})");
+        }
+        if (_windowOpened && !_windowReleased && simSeconds >= WindowReleaseAtSeconds)
+        {
+            _windowReleased = true;
+            var window = provider.GuiWindows().FirstOrDefault(w => w.Owner.Contains("ControllerWinchRemote", StringComparison.Ordinal));
+            _log($"[Periapsis.Godot] kas-window: window {(window is null ? "not drawn" : "drawn: '" + window.Title + "', " + window.Elements.Count + " elements")}");
+            var release = window?.Elements.FirstOrDefault(e => e.Text == "Release");
+            if (release is not null)
+            {
+                provider.GuiInput(new ExternalGuiInput(ExternalGuiInputKind.Click, release.Key));
+                _log("[Periapsis.Godot] kas-window: Release clicked in the window");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Plan 2120 (<c>PERIAPSIS_KAS_EXTEND=1</c>, with the hook mode): after the Release the winch reels in to nothing (part-menu "Retract cable"), then pays out
+    /// again ("Extend cable"). Pictures at the stops (<c>kas-hook-*.png</c>); the log gives the vessel count, the hook's distance and the cable length each second.
+    /// </summary>
+    public static readonly bool ExtendMode = Environment.GetEnvironmentVariable("PERIAPSIS_KAS_EXTEND") == "1";
+    private int _extendStep;
+
+    private void DriveExtend(double simSeconds)
+    {
+        if (_winch is null)
+            return;
+        var steps = new (double At, string Event, string Shot)[]
+        {
+            (8.0, "ToggleRetractCableEvent", "kas-hook-released.png"),
+            (20.0, "", "kas-hook-mid.png"),
+            (32.0, "", "kas-hook-retracted.png"), // 50 m at about 2 m/s ends before this
+            (32.5, "ToggleExtendCableEvent", ""),
+            (35.5, "", "kas-hook-extended.png"),
+        };
+        if (_extendStep >= steps.Length || simSeconds < steps[_extendStep].At)
+            return;
+        var (_, ev, shot) = steps[_extendStep++];
+        if (shot != "")
+        {
+            Directory.CreateDirectory(_outDir);
+            _saveShot(Path.Combine(_outDir, shot));
+            _log($"[Periapsis.Godot] kas-hook: picture {shot}, vessels {_session.World.Vessels.Count}, hook {(_session.World.Vessels.Count > 1 ? Separation().ToString("F3", CultureInfo.InvariantCulture) : "-")} m from the winch craft");
+        }
+        if (ev != "")
+        {
+            var events = _winch.GetType().GetField("Events")?.GetValue(_winch) ?? _winch.GetType().GetProperty("Events")?.GetValue(_winch);
+            var item = events?.GetType().GetProperty("Item", new[] { typeof(string) })?.GetValue(events, new object[] { ev });
+            item?.GetType().GetMethod("Invoke", Type.EmptyTypes)?.Invoke(item, null);
+            _log($"[Periapsis.Godot] kas-hook: {ev} pressed ({(item is null ? "event not found" : "found")})");
+        }
+    }
+
+    /// <summary>Plan 1877: one KAS winch call (<c>IWinchControl</c>, by reflection), logged with the rest length it leaves.</summary>
+    private void WinchCall(string method)
+    {
+        if (_winch is null)
+            return;
+        Iface(_winch, "IWinchControl").GetMethod(method)!.Invoke(_winch, null);
+        _log($"[Periapsis.Godot] kas-cable: winch {method} called; rest {(_session.VesselLinks.Count > 0 ? _session.VesselLinks[0].Tether.RestLength.ToString("F4", CultureInfo.InvariantCulture) : "NaN")} m");
+    }
+
+    /// <summary>The link type a KAS peer is configured for (<c>MdCable</c>, <c>MdHose</c>, ...), read through its interface.</summary>
+    private static string? LinkTypeOf(object module) => (string?)Iface(module, "ILinkPeer").GetProperty("cfgLinkType")!.GetValue(module);
+
+    private static Type Iface(object module, string name) => module.GetType().GetInterfaces().First(i => i.Name == name);
+}

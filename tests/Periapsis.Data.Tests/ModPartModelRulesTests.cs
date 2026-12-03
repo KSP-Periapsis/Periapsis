@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Data.Parts;
-using Periapsis.Mod.ReStock;
 
 namespace Periapsis.Data.Tests;
 
 /// <summary>
-/// The rules that decide what a third-party part model shows (plan 1472): which file a part with no model key uses, and which object a depth-mask module names. Synthetic folders in a
-/// temp directory, so they run without an install.
+/// The rules that decide what a third-party part model shows (plan 1472): which file a part with no model key uses. Synthetic folders in a
+/// temp directory, so they run without an install. (Plan 1728: the depth-mask cases went with the ReStock port.)
 /// </summary>
 public class ModPartModelRulesTests : IDisposable
 {
@@ -66,17 +65,4 @@ public class ModPartModelRulesTests : IDisposable
         Assert.Null(PartModelPathResolver.Resolve(part, Path.Combine(_root, "GameData")));
     }
 
-    [Fact]
-    public void The_depth_mask_module_names_the_object_that_is_not_drawn()
-    {
-        var part = WritePart("Intake", "    MODULE\n    {\n        name = ModuleRestockDepthMask\n        maskTransform = fanintake_mask\n    }\n", "model.mu");
-        Assert.Equal(new[] { "fanintake_mask" }, DepthMaskData.MaskTransforms(part));
-    }
-
-    [Fact]
-    public void A_part_without_the_depth_mask_module_names_none()
-    {
-        var part = WritePart("Plain", "    MODULE\n    {\n        name = ModuleEngines\n        maskTransform = not_a_mask\n    }\n", "model.mu");
-        Assert.Empty(DepthMaskData.MaskTransforms(part));
-    }
 }

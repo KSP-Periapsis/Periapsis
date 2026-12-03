@@ -43,9 +43,13 @@ public sealed partial class DemoFreePlaySession
     }
 
     /// <summary>Starts the part's open (or close) animation after its experiment ran (or was reset); a part with no animation of its own is left alone.</summary>
-    private void PlayExperimentAnimation(int vesselIndex, string partId, string? partName, bool open)
+    /// <param name="clipOwner">
+    /// Plan 1981: the experiment is a DLL module that plays the part's deploy clip itself (DMagic's laser: <c>DMModuleScienceAnimate</c>, which is no stock
+    /// animation family, so the port's config check does not see its clip). Its own state opens the part; the one-shot rule still applies.
+    /// </param>
+    private void PlayExperimentAnimation(int vesselIndex, string partId, string? partName, bool open, bool clipOwner = false)
     {
-        if (!ExperimentOpensPart(partName))
+        if (!clipOwner && !ExperimentOpensPart(partName))
             return;
         // Plan 1571: a one-shot clip (a SIGINT dish: "cannot be retracted") stays out when its experiment is reset.
         if (!open && partName is not null && IsAnimateGenericOneShotName(partName))

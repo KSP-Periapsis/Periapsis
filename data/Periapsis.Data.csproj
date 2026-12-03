@@ -29,6 +29,11 @@
     <EmbeddedResource Include="Strings\*.cfg" LogicalName="strings/%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- Plan 2008: the default placement rules of the mod load order (data/Content/ModLoadOrderDefaults.cs). -->
+  <ItemGroup>
+    <EmbeddedResource Include="Mods\mod-load-order-defaults.txt" LogicalName="mod-load-order-defaults.txt" />
+  </ItemGroup>
+
   <ItemGroup>
     <Compile Include="..\sim\Curves\**\*.cs" LinkBase="Curves" />
   </ItemGroup>

@@ -18,6 +18,13 @@ public static class BundledModsSettings
         return Parse(text);
     }
 
+    /// <summary>
+    /// Plan 2048: true when a bundled mod of <paramref name="ids"/> is switched off in one of the two sets and on in the other. <paramref name="loadedOff"/> is what this process
+    /// started with, <paramref name="shownOff"/> the page's ticks. Ids are compared without case; a mod in neither set is on in both.
+    /// </summary>
+    public static bool Differs(IEnumerable<string> ids, IReadOnlySet<string>? loadedOff, IReadOnlySet<string> shownOff) =>
+        ids.Any(id => (loadedOff is not null && loadedOff.Contains(id)) != shownOff.Contains(id));
+
     /// <summary>A copy of <paramref name="file"/> with <paramref name="disabled"/> saved (an empty list is saved too, so the key stays and says so).</summary>
     public static GameSettingsFile Write(GameSettingsFile file, IEnumerable<string> disabled)
     {

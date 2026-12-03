@@ -119,7 +119,7 @@ public sealed partial class DemoFreePlaySession
     }
 
     private int StructureLevelOf(string building) =>
-        Facilities is { Leveled: true } levels ? levels.LevelOf(building) : Periapsis.Sim.Career.FacilityBuildings.MaxLevel;
+        Facilities is { Leveled: true } levels ? levels.StockLevelOf(building) : Periapsis.Sim.Career.FacilityBuildings.MaxLevel;
 
     /// <summary>True while the controlled vessel is landed on the launch pad's deck (the sim-side pad rest).</summary>
     public bool StandingOnPadDeck => SpawnedOnPad && IsLanded && !IsCrashed && _standingOnPadDeck;

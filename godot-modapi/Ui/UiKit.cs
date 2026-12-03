@@ -558,6 +558,16 @@ public static class UiKit
         icon.DrawColoredPolygon(new[] { new Vector2(x - s * 0.3f, tip + dir * s * 0.38f), new Vector2(x + s * 0.3f, tip + dir * s * 0.38f), new Vector2(x, tip) }, tint);
     }
 
+    /// <summary>Plan 2111: draws a chevron pointing left or right (the step arrows of an option chooser) into the square <paramref name="s"/>.</summary>
+    public static void DrawChevron(Control icon, float s, Color tint, bool left)
+    {
+        var line = Mathf.Max(1.5f, s * 0.14f);
+        var tip = left ? s * 0.3f : s * 0.7f;
+        var back = left ? s * 0.7f : s * 0.3f;
+        icon.DrawLine(new Vector2(back, s * 0.15f), new Vector2(tip, s * 0.5f), tint, line, true);
+        icon.DrawLine(new Vector2(tip, s * 0.5f), new Vector2(back, s * 0.85f), tint, line, true);
+    }
+
     /// <summary>Plan 2021: draws a cross (the close X of a title bar) into the square <paramref name="s"/>.</summary>
     public static void DrawCross(Control icon, float s, Color tint)
     {

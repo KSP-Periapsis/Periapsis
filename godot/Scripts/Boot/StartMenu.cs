@@ -7,6 +7,7 @@ using System.Linq;
 using Godot;
 using Txt =Periapsis.Data.Localization.OwnText;
 using Periapsis.Data.Content;
+using Periapsis.Data.Settings;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Save;
@@ -101,6 +102,15 @@ public sealed partial class StartMenu : Control
     /// <summary>Plan 1746: raised when the main menu's mods page changes the ticks; the set is kept so the next start loads it.</summary>
     public event Action<ModSet>? EnabledModsChanged;
 
+    /// <summary>Plan 2008: the order the mods page's arrows made; the head saves it (the next start loads it).</summary>
+    public event Action<IReadOnlyList<string>>? ModOrderChanged;
+
+    /// <summary>Plan 2008: the mods page's reset glyph; the head drops the saved order.</summary>
+    public event Action? ModOrderReset;
+
+    /// <summary>Plan 2008: the order the mods page starts from (the saved order and the default rules, as the head resolves them now).</summary>
+    public Func<ModOrderPlan?>? OrderPlan { get; set; }
+
     /// <summary>Plan 1746: the main menu's Mods button (its text carries the count, harness).</summary>
     public Button MainModsButton => _mainModsButton!;
 
@@ -149,7 +159,8 @@ public sealed partial class StartMenu : Control
         _modsFromNewGame = fromNewGame;
         var loaded = ModInfo?.Loaded ?? new ModSet(Array.Empty<string>());
         // Plan 1802: the main page shows the enabled set (the ticks it last saved), not this process's loaded set.
-        _modPanel.Show(ModInfo?.Installed ?? Array.Empty<ModFolderInfo>(), fromNewGame ? NewGameMods : _mainEnabled ?? SavedEnabledMods ?? loaded,
+        // Plan 2029: the bundled mods' ticks are the saved switch (the start's own view is ModInfo.DisabledBundled).
+        _modPanel.Show(ModInfo?.Installed ?? Array.Empty<ModFolderInfo>(), fromNewGame ? NewGameMods : _mainEnabled ?? SavedEnabledMods ?? loaded, OrderPlan?.Invoke(),
             ModInfo?.Bundled, SavedDisabledBundled);
         _modsBack.Text = fromNewGame ? Txt.Get("#PERI_menu_done") : Txt.Get("#PERI_menu_back");
         UpdateModsNote();
@@ -203,12 +214,24 @@ public sealed partial class StartMenu : Control
         {
             _mainEnabled = selected;
             RefreshMainModsButton();
-            _modsRestart.Visible = !selected.Equals(loaded);
-            _modsNote.Text = selected.Equals(loaded)
+            // Plan 2008: an order that differs from the loaded one needs the same restart as a change of the ticks.
+            // Plan 2048: a bundled switch that differs from the one this process started with needs the restart too (the head reads it at start only).
+            var bundledDiffers = BundledModsSettings.Differs(ModInfo?.Bundled?.Select(m => m.Id) ?? Array.Empty<string>(), ModInfo?.DisabledBundled, _modPanel.BundledDisabled);
+            var same = selected.Equals(loaded) && !OrderDiffers(loaded) && !bundledDiffers;
+            _modsRestart.Visible = !same;
+            _modsNote.Text = same
                 ? Txt.Get("#PERI_menu_mods_loaded_info")
                 : Txt.Get("#PERI_menu_mods_restart_info");
         }
         RefreshModsButton();
+    }
+
+    /// <summary>Plan 2008: true when the mods page's order, restricted to the loaded set, is not the order this process loaded.</summary>
+    private bool OrderDiffers(ModSet loaded)
+    {
+        var loadedOrder = ModInfo?.LoadedOrder ?? Array.Empty<string>();
+        var shown = _modPanel.Order.Where(loaded.Includes).ToList();
+        return !shown.SequenceEqual(loadedOrder, StringComparer.OrdinalIgnoreCase);
     }
 
     private void RefreshModsButton()
@@ -304,6 +327,7 @@ public sealed partial class StartMenu : Control
         {
             SavedDisabledBundled = disabled;
             BundledModsChanged?.Invoke(disabled);
+            UpdateModsNote(); // Plan 2048: a bundled switch that differs from this process's start needs the same restart as a ticked mod
         };
         _modPanel.SelectionChanged += () =>
         {
@@ -314,10 +338,21 @@ public sealed partial class StartMenu : Control
             RefreshMainModsButton();
             EnabledModsChanged?.Invoke(_mainEnabled);
         };
+        // Plan 2008: the arrows save the order at once; the restart question follows (UpdateModsNote), as for a change of the ticks.
+        _modPanel.OrderChanged += order =>
+        {
+            ModOrderChanged?.Invoke(order);
+            UpdateModsNote();
+        };
+        _modPanel.OrderResetRequested += () =>
+        {
+            ModOrderReset?.Invoke();
+            OpenMods(_modsFromNewGame);
+        };
         _modsPage.AddChild(_modPanel);
         _modsNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _modsPage.AddChild(_modsNote);
-        _modsRestart = MenuButton(Txt.Get("#PERI_menu_mods_restart"), () => RestartWithModsRequested?.Invoke(_modPanel.Selected));
+        _modsRestart = MenuButton(Txt.Get("#PERI_menu_mods_apply_restart"), () => RestartWithModsRequested?.Invoke(_modPanel.Selected));
         _modsRestart.Name = "ModsRestart";
         _modsPage.AddChild(_modsRestart);
         _modsBack = MenuButton(Txt.Get("#PERI_menu_back"), () => ShowPage(_modsFromNewGame ? _newPage : _mainPage));

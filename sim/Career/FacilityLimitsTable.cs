@@ -24,6 +24,7 @@ public sealed record FacilityLimitRow(string Building, int Level, string Key, do
 public sealed class FacilityLimitsTable
 {
     private readonly Dictionary<(string Building, int Level), FacilityLimits> _byLevel = new();
+    private readonly Dictionary<string, int> _topLevel = new();
 
     /// <summary>Every row, including the ones with no value (the owner-observation list).</summary>
     public IReadOnlyList<FacilityLimitRow> Rows { get; }
@@ -35,6 +36,9 @@ public sealed class FacilityLimitsTable
         Rows = all;
         foreach (var row in all)
         {
+            // Plan 1666: a building's rows may run past level 3 (a facility-level mod's extra levels).
+            if (!_topLevel.TryGetValue(row.Building, out var top) || row.Level > top)
+                _topLevel[row.Building] = row.Level;
             if (row.Value is not { } value)
                 continue;
             var key = (row.Building, row.Level);
@@ -42,10 +46,11 @@ public sealed class FacilityLimitsTable
         }
     }
 
-    /// <summary>The limits of a building at a level (levels outside 1 to 3 are clamped); <see cref="FacilityLimits.None"/> when no figure is recorded.</summary>
+    /// <summary>The limits of a building at a level (levels outside 1 to the building's highest row are clamped); <see cref="FacilityLimits.None"/> when no figure is recorded.</summary>
     public FacilityLimits For(string building, int level)
     {
-        var clamped = System.Math.Clamp(level, FacilityBuildings.MinLevel, FacilityBuildings.MaxLevel);
+        var top = _topLevel.TryGetValue(building, out var t) ? t : FacilityBuildings.MaxLevel;
+        var clamped = System.Math.Clamp(level, FacilityBuildings.MinLevel, top);
         return _byLevel.TryGetValue((building, clamped), out var limits) ? limits : FacilityLimits.None;
     }
 
@@ -230,8 +235,23 @@ public sealed class FacilityLimitsTable
 public sealed class FacilityPrices
 {
     private readonly Dictionary<string, double[]> _costs;
+    private readonly Dictionary<string, int> _levelCounts;
 
-    private FacilityPrices(Dictionary<string, double[]> costs) => _costs = costs;
+    private FacilityPrices(Dictionary<string, double[]> costs, Dictionary<string, int>? levelCounts = null)
+    {
+        _costs = costs;
+        _levelCounts = levelCounts ?? new Dictionary<string, int>();
+    }
+
+    /// <summary>
+    /// Plan 1666: how many levels <paramref name="building"/> has (a facility-level mod may give a building more or fewer than the stock three): the count given
+    /// to <see cref="Of"/>, else <see cref="FacilityBuildings.MaxLevel"/>.
+    /// </summary>
+    public int LevelCount(string building) =>
+        _levelCounts.TryGetValue(building, out var n) && n >= FacilityBuildings.MinLevel ? n : FacilityBuildings.MaxLevel;
+
+    /// <summary>The level counts given explicitly (plan 1666), by building.</summary>
+    public IReadOnlyDictionary<string, int> LevelCounts => _levelCounts;
 
     /// <summary>No prices: an upgrade has no known cost, so it is not offered.</summary>
     public static readonly FacilityPrices None = new(new Dictionary<string, double[]>());
@@ -253,12 +273,35 @@ public sealed class FacilityPrices
     }
 
     /// <summary>Prices from plain numbers (tests): the cost of levels 1, 2 and 3 of each named building.</summary>
-    public static FacilityPrices Of(IReadOnlyDictionary<string, double[]> costs)
+    public static FacilityPrices Of(IReadOnlyDictionary<string, double[]> costs, IReadOnlyDictionary<string, int>? levelCounts = null)
     {
         var copy = new Dictionary<string, double[]>();
         foreach (var pair in costs)
             copy[pair.Key] = (double[])pair.Value.Clone();
-        return new FacilityPrices(copy);
+        var counts = new Dictionary<string, int>();
+        if (levelCounts is not null)
+            foreach (var pair in levelCounts)
+                counts[pair.Key] = pair.Value;
+        return new FacilityPrices(copy, counts);
+    }
+
+    /// <summary>
+    /// Plan 1666: the level of a building with <paramref name="count"/> levels at the same fraction of its range as stock level <paramref name="stockLevel"/>
+    /// (1 to 3) of three, rounded half to even (the facility-level mod's own reading). Identity for a three-level building.
+    /// </summary>
+    public static int FromStockLevel(int stockLevel, int count)
+    {
+        var s = System.Math.Clamp(stockLevel, FacilityBuildings.MinLevel, FacilityBuildings.MaxLevel);
+        return 1 + (int)System.Math.Round((s - 1) * (count - 1) / (double)(FacilityBuildings.MaxLevel - 1), System.MidpointRounding.ToEven);
+    }
+
+    /// <summary>Plan 1666: the stock level (1 to 3, e.g. the building model drawn) at the same fraction of the range as <paramref name="level"/> of <paramref name="count"/>.</summary>
+    public static int ToStockLevel(int level, int count)
+    {
+        if (count <= 1)
+            return FacilityBuildings.MaxLevel;
+        var l = System.Math.Clamp(level, FacilityBuildings.MinLevel, count);
+        return 1 + (int)System.Math.Round((l - 1) * (FacilityBuildings.MaxLevel - 1) / (double)(count - 1), System.MidpointRounding.ToEven);
     }
 
     /// <summary>What an upgrade to <paramref name="level"/> costs, or null for level 1, a level the building does not have, or a building with no price.</summary>
@@ -267,4 +310,20 @@ public sealed class FacilityPrices
 
     /// <summary>True when any price is known.</summary>
     public bool Any => _costs.Count > 0;
+
+    /// <summary>
+    /// Plan 1898: these prices with the given buildings' costs replaced (and their level counts set to the lengths given); every other building keeps its own.
+    /// A host's mod that re-prices a building supplies its list this way (<see cref="IExternalFacilityLevels"/>).
+    /// </summary>
+    public FacilityPrices WithCosts(IReadOnlyDictionary<string, double[]> costs)
+    {
+        var copy = new Dictionary<string, double[]>(_costs, System.StringComparer.Ordinal);
+        var counts = new Dictionary<string, int>(_levelCounts, System.StringComparer.Ordinal);
+        foreach (var pair in costs)
+        {
+            copy[pair.Key] = (double[])pair.Value.Clone();
+            counts[pair.Key] = pair.Value.Length;
+        }
+        return new FacilityPrices(copy, counts);
+    }
 }

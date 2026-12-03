@@ -293,7 +293,8 @@ public class ProceduralTerrainTests
             else if (line.StartsWith("rotPeriod = ", StringComparison.Ordinal) && name != null)
                 periods[name] = double.Parse(line[12..], CultureInfo.InvariantCulture);
         }
-        Assert.Equal(16, periods.Count); // every body but the star
+        Assert.Equal(17, periods.Count); // every body; plan 1688: the star too, with its stored period (docs/15 11.1)
+        Assert.InRange(periods["Sun"], 432_000 - 1e-6, 432_000 + 1e-6);
         // Plan 667: the home body stores its solar day (21,600 s); the sidereal day written is shorter (docs/15 11.2b).
         Assert.InRange(periods["Kerbin"], 21_549.425 - 1e-3, 21_549.425 + 1e-3);
         Assert.DoesNotContain(100.0, periods.Values); // the placeholder never reaches the config

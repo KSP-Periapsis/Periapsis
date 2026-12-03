@@ -328,6 +328,8 @@ public class PlaneHandling355Tests
             if (step > 5 && b * first < 0) opposite = System.Math.Max(opposite, System.Math.Abs(b));
         }
         _out.WriteLine($"assist on: sideslip first {first:F1}, largest on the other side {opposite:F2} deg");
-        Assert.True(opposite < 0.3, $"overshoot through the airflow {opposite:F2} deg");
+        // About a degree past the airflow is accepted (owner, 2026-11-29): the stiffer hold of plan 2062 swings a plane
+        // 1.09 degrees through; 0.3 was the aim before it. 1.25 keeps a margin and still catches a real swing.
+        Assert.True(opposite < 1.25, $"overshoot through the airflow {opposite:F2} deg");
     }
 }

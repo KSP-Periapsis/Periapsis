@@ -118,6 +118,16 @@ public sealed class RailFitCheck
             ["buttonHeightPx"] = rail.ButtonHeight,
             ["buttonRects"] = buttonRects,
         };
+        // Plan 2015: the mod launcher buttons of the rail against its stock buttons and the window.
+        var mods = new List<Button>();
+        foreach (var (_, modButton) in rail.ExternalButtons)
+            mods.Add(modButton);
+        var stock = new List<Button>();
+        foreach (var button in rail.Buttons)
+            if (!mods.Contains(button))
+                stock.Add(button);
+        foreach (var failure in RailOverlap.Check(label, mods, stock, new Rect2(Vector2.Zero, view), entry))
+            Fail(failure);
         _report[label] = entry;
         _saveShot(System.IO.Path.Combine(_outDir, shot));
         if (railShown && offScreen.Count > 0)
@@ -145,4 +155,59 @@ public sealed class RailFitCheck
 
     /// <summary>The measurements, for the harness JSON.</summary>
     public object Report() => _report;
+}
+
+/// <summary>
+/// Plan 2015: the layout check of the mod launcher buttons (the tool rail's external buttons, the hub's and the editor's mod layer) against the stock buttons
+/// of the same window: no mod button overlaps another visible button, and each lies wholly inside the window. Used by <see cref="RailFitCheck"/> (the flight rail)
+/// and by the editor's mod-scene check (the space centre and the editor).
+/// </summary>
+public static class RailOverlap
+{
+    /// <summary>Adds every visible button under <paramref name="node"/> (with an area on the screen) to <paramref name="into"/>.</summary>
+    public static void CollectVisible(Node node, List<Button> into)
+    {
+        if (node is Button button && button.IsVisibleInTree() && button.Size.X > 1f && button.Size.Y > 1f)
+            into.Add(button);
+        foreach (var child in node.GetChildren())
+            CollectVisible(child, into);
+    }
+
+    /// <summary>A button's rect on the screen, as the layout places it.</summary>
+    public static Rect2 RectOf(Control c) => new(c.GlobalPosition, c.Size * c.Scale);
+
+    /// <summary>
+    /// Checks <paramref name="mods"/> against <paramref name="stock"/> and <paramref name="window"/>, writes the rects and the failures under <paramref name="into"/>
+    /// (key <c>modLayout</c>) and returns the failures (empty when the layout is clean).
+    /// </summary>
+    public static List<string> Check(string label, IReadOnlyList<Button> mods, IReadOnlyList<Button> stock, Rect2 window, Dictionary<string, object?> into)
+    {
+        var failures = new List<string>();
+        var rects = new List<string>();
+        foreach (var mod in mods)
+        {
+            var r = RectOf(mod);
+            rects.Add($"{mod.Name} {Describe(r)}");
+            if (!window.Encloses(r))
+                failures.Add($"{label}: {mod.Name} {Describe(r)} is not wholly in the window {Describe(window)}");
+            foreach (var other in stock)
+            {
+                if (ReferenceEquals(other, mod))
+                    continue;
+                var common = r.Intersection(RectOf(other));
+                if (common.HasArea())
+                    failures.Add($"{label}: {mod.Name} overlaps {other.Name} ({Describe(common)})");
+            }
+        }
+        into["modLayout"] = new Dictionary<string, object?>
+        {
+            ["mods"] = rects,
+            ["stockButtons"] = stock.Count,
+            ["failures"] = failures,
+        };
+        return failures;
+    }
+
+    /// <summary>The rect as the harness prints it (x and y ranges).</summary>
+    public static string Describe(Rect2 r) => $"x {r.Position.X:0}..{r.End.X:0}, y {r.Position.Y:0}..{r.End.Y:0}";
 }

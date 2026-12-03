@@ -158,6 +158,8 @@ public sealed partial class DemoFreePlaySession
         {
             AddEvaActions(actions);
             AddScienceActions(actions, vesselIndex, entry, partInstanceId, partName);
+            // The person's own module events from the mods (KAS's "Pickup connector" while a cable connector is within reach of them).
+            AddExternalActions(actions, vesselIndex, partInstanceId, true);
             return actions;
         }
 
@@ -508,6 +510,8 @@ public sealed partial class DemoFreePlaySession
         AddB9SwitchActions(actions, part, isControlled);
         // Plan 1397: the actions of the registered plugin modules of this part.
         AddModuleActions(actions, vesselIndex, partInstanceId, isControlled);
+        // Plan 1612: the events of modules supplied from outside the sim (nothing without a provider).
+        AddExternalActions(actions, vesselIndex, partInstanceId, isControlled);
 
         // Plan 581: what needs the craft itself under control (staging, engines, lights, converters, ...) says so plainly to a person outside.
         if (evaOutside)
@@ -589,6 +593,12 @@ public sealed partial class DemoFreePlaySession
                 case ActionEvaHelmet: return ToggleEvaHelmet();
             }
         }
+        // Plan 1612: an event of a module supplied from outside the sim decides for itself who may press it.
+        if (actionId.StartsWith(ActionExternalPrefix, StringComparison.Ordinal) && !string.IsNullOrEmpty(partInstanceId))
+            return ExecuteExternalAction(vesselIndex, partInstanceId, actionId);
+        // Plan 1614: a slider or switch of such a module.
+        if (actionId.StartsWith(ActionExternalFieldPrefix, StringComparison.Ordinal) && !string.IsNullOrEmpty(partInstanceId))
+            return ExecuteExternalField(vesselIndex, partInstanceId, actionId, value);
         // Plan 1460: EVA construction on a part of another craft.
         if (actionId.StartsWith(ActionConstructPrefix, StringComparison.Ordinal) && !string.IsNullOrEmpty(partInstanceId))
             return ExecuteConstructionAction(vesselIndex, partInstanceId, actionId);
@@ -1220,7 +1230,7 @@ public sealed partial class DemoFreePlaySession
         }
 
         // Plan 1070: a capsule whose decoupler lets go of what hangs under it sheds its cradle as a debris vessel of its own, before the split reads the masses.
-        World.SetAttitude(vesselIndex, EffectiveAttitude);
+        SyncSplitAttitude(vesselIndex);
         var cradleIndex = cuts is not null ? ReleaseCradles(vesselIndex, cuts) : -1;
 
         var lapSp = Periapsis.Sim.Diagnostics.FrameProfiler.Mark();
@@ -1229,7 +1239,7 @@ public sealed partial class DemoFreePlaySession
 
         // The split places both pieces, and gives the debris its attitude, from the world
         // record's attitude. Sync the live attitude first, as TryDockWithTarget does.
-        World.SetAttitude(vesselIndex, EffectiveAttitude);
+        SyncSplitAttitude(vesselIndex);
         SyncThrottleToWorld(vesselIndex); // plan 677: a piece with a lit engine keeps burning at the throttle it was left at
         var pieces = World.DecouplerSplit(vesselIndex, cutPartIds,
             ejectionImpulseByDecouplerId: ejection,
@@ -1273,6 +1283,22 @@ public sealed partial class DemoFreePlaySession
         RecomputeThrusterFromActivated();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("split.recompute-thruster", ref lapSp);
         return null;
+    }
+
+    /// <summary>
+    /// Plan 2149: writes the attitude the split reads into the vessel's world record. The controlled vessel's is the live one; any other vessel (a landed craft
+    /// a mod's detach cuts a part from, while a person on foot is the controlled one) keeps its own, where it stands now. Before this every split wrote the
+    /// controlled vessel's attitude into the vessel it cut, so a craft turned to the person's attitude (89.7 degrees on its side, measured) and its debris with it.
+    /// </summary>
+    private void SyncSplitAttitude(int vesselIndex)
+    {
+        if (vesselIndex == PrimaryVesselIndex)
+        {
+            World.SetAttitude(vesselIndex, EffectiveAttitude);
+            return;
+        }
+        var entry = World.Vessels[vesselIndex];
+        World.SetAttitude(vesselIndex, PoseNow(vesselIndex, FindBody(World, entry.Vessel.DominantBodyId)).Attitude);
     }
 
     /// <summary>

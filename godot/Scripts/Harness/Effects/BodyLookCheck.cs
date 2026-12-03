@@ -21,7 +21,13 @@ public sealed class BodyLookCheck
     /// <summary>Plan 347: <c>-look-heights a,b,c</c> replaces <see cref="HeightsMetres"/> (and is not held to 15 % of the radius): a height past the terrain distance draws the far globe, which is not waited for.</summary>
     public double[]? CustomHeights { get; set; }
 
-    private double[] Heights => CustomHeights ?? HeightsMetres;
+    private double[] Heights => CustomHeights ?? (NoTerrain ? GlobeHeightsRadii.Select(r => Math.Round(r * _radius)).ToArray() : HeightsMetres);
+
+    /// <summary>Plan 1662: a body with no terrain (a gas giant) has no ground to stand on; its pictures are of the globe from these heights (times the radius): close over the
+    /// cloud tops, low orbit with the limb, and far enough out to show rings. The camera looks at the centre, so these are always far-globe pictures.</summary>
+    public static readonly double[] GlobeHeightsRadii = { 0.05, 0.4, 2.5 };
+
+    private bool NoTerrain => !_sampler.HasTerrain(_bodyId);
     private static readonly double[] DefaultPitchDegrees = { 20.0, 25.0, 40.0 };
 
     /// <summary>Plan 351: <c>-look-pitches a,b,c</c> replaces the camera's downward pitch per picture (degrees; a small one looks toward the horizon, a negative one above it).</summary>
@@ -317,10 +323,10 @@ public sealed class BodyLookCheck
     private Vector3 Up => _ground.Normalized();
 
     /// <summary>Plan 347: the picture heights above the ground, held to 15 % of the body's radius so a small body's terrain is still drawn there (it is drawn out to 1.17 radii).</summary>
-    private double HeightAbove() => CustomHeights is null ? Math.Min(HeightsMetres[_height], 0.15 * _radius) : Heights[_height];
+    private double HeightAbove() => NoTerrain ? Heights[_height] : CustomHeights is null ? Math.Min(HeightsMetres[_height], 0.15 * _radius) : Heights[_height];
 
     /// <summary>True when the camera at this height is past the distance terrain is drawn at, so the far globe is what the picture shows.</summary>
-    private bool FarGlobe() => HeightAbove() > 0.17 * _radius + 1.17 * _sampler.MaximumProceduralElevationMetres(_bodyId) + 1.0;
+    private bool FarGlobe() => NoTerrain || HeightAbove() > 0.17 * _radius + 1.17 * _sampler.MaximumProceduralElevationMetres(_bodyId) + 1.0;
 
     /// <summary>A point given by -look-lat / -look-lon (plan 343): the sun is placed from the point itself, <c>_sunElevation</c> degrees over the horizon toward the east, so the picture does not depend on the time of day.</summary>
     private Vector3 CustomSun()
@@ -329,6 +335,25 @@ public sealed class BodyLookCheck
         var east = up.Cross(Vector3.Up).Normalized();
         var e = _sunElevation * Math.PI / 180.0;
         return up * (float)Math.Sin(e) + east * (float)Math.Cos(e);
+    }
+
+    /// <summary>
+    /// Plan 1662: the default pitch made to see the ground on a small, rough body. The ground's own slope along the heading (over 2 % of the height, at least 20 m) is added (ground
+    /// falling away ahead tilts the camera down by as much), and the pitch is kept 8 degrees below the horizon's dip at this height. On a large body both are a fraction of a degree;
+    /// on Hale (6 km radius, 0 to 7.5 km of relief from its config) the fixed 20 to 40 degrees looked past the ground into space.
+    /// </summary>
+    private double GroundPitch(Vector3 up, Vector3 side, double pitch)
+    {
+        var height = HeightAbove();
+        var groundRadius = (double)_ground.Length();
+        var dip = Math.Acos(Math.Clamp(groundRadius / (groundRadius + height), -1.0, 1.0));
+        var step = Math.Max(20.0, 0.02 * height);
+        var ahead = (up * (float)groundRadius + side * (float)step).Normalized();
+        var (lat, lon) = LatLon(ahead);
+        var (lat0, lon0) = LatLon(up);
+        if (_sampler.TryGetRenderElevationMetres(_bodyId, lat, lon, out var eAhead) && _sampler.TryGetRenderElevationMetres(_bodyId, lat0, lon0, out var eHere))
+            pitch -= Math.Atan2(eAhead - eHere, step);
+        return Math.Clamp(Math.Max(pitch, dip + 8.0 * Math.PI / 180.0), -80.0 * Math.PI / 180.0, 85.0 * Math.PI / 180.0);
     }
 
     private void Place(Node3D root)
@@ -345,6 +370,8 @@ public sealed class BodyLookCheck
             side = north * (float)Math.Cos(heading * Math.PI / 180.0) + east * (float)Math.Sin(heading * Math.PI / 180.0);
         }
         var pitch = PitchDegrees[Math.Min(_height, PitchDegrees.Length - 1)] * Math.PI / 180.0;
+        if (CustomPitches is null)
+            pitch = GroundPitch(up, side, pitch);
         var camLocal = _ground + up * (float)HeightAbove();
         var direction = side * (float)Math.Cos(pitch) - up * (float)Math.Sin(pitch);
         _bodies.TerrainCameraOverrideBodyLocal = camLocal;
@@ -424,7 +451,9 @@ public sealed class BodyLookCheck
         {
             // Snap the ground to the drawn surface (a ray down through the triangles), then settle at the first height.
             var up = Up;
-            if (terrain.TryRayCast(up * (float)(_radius + 12_000.0), -up, out var hit, out _))
+            var snapped = terrain.TryRayCast(up * (float)(_radius + 12_000.0), -up, out var hit, out _);
+            _log($"[Periapsis.Godot] bodylook: ground snap {(snapped ? $"hit at {hit.Length() - _radius:F0} m" : "missed")}, sampled {_ground.Length() - _radius:F0} m");
+            if (snapped)
                 _ground = hit;
             _phase = Phase.Settle;
             _phaseFrames = 0;

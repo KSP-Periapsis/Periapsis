@@ -116,6 +116,17 @@ public class LocalizationDictionaryTests
     }
 
     [Fact]
+    public void Corner_brackets_in_a_value_come_back_as_braces()
+    {
+        // A mod's file cannot hold braces, so it writes a composite-format placeholder with corner brackets (U+FF62, U+FF63) and formats the text it is given.
+        var dict = LocalizationDictionary.Load("Localization { en-us { #tag_re = Reynolds: ｢0:E2｣ \n #tag_plain = Mach: <<1>> } }");
+        var text = dict.Resolve("en-us", "#tag_re");
+        Assert.Equal("Reynolds: {0:E2}", text);
+        Assert.Equal("Reynolds: 2.14E+001", string.Format(System.Globalization.CultureInfo.InvariantCulture, text, 21.4));
+        Assert.Equal("Mach: 2", dict.Resolve("en-us", "#tag_plain", "2")); // a value without them is unchanged
+    }
+
+    [Fact]
     public void Unescape_unicode()
     {
         Assert.Equal("A", LocalizationDictionary.Unescape("\\u0041"));

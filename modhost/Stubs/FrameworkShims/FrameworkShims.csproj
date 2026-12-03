@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\StandIn.props" />
+  <!--
+    Plan 1635: framework types a mod binds to that this runtime no longer provides as the mod expects (System.AppDomain's dynamic assemblies). A type here
+    has a framework name, so no project may see it at compile time (it would be ambiguous with the framework's): the game stand-in forwards the name here
+    (TypeForwardedTo, under an extern alias, not passed on), the mod's reference is pointed at the game stand-in by ModAssemblyRewriter, and the runtime
+    copies this DLL as content and resolves it by name (NativeModLoadContext).
+  -->
+  <PropertyGroup>
+    <AssemblyName>Periapsis.ModHost.FrameworkShims</AssemblyName>
+    <RootNamespace>System</RootNamespace>
+    <!-- A shim has the framework's type name by design. -->
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
+  </PropertyGroup>
+</Project>

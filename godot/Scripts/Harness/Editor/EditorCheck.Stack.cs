@@ -274,7 +274,8 @@ public sealed partial class EditorCheck
                 return true;
             if (presses > 40)
             {
-                Fail("the fairing did not deploy in 40 stage presses");
+                // Plan 1844: a fairing deploys in the sim with its stage; its readouts (this check's only view) need a drag cube for its part, which the install's PartDatabase.cfg gives.
+                Fail($"the fairing did not deploy in 40 stage presses (stage {Flight!.Session!.CurrentStage}, {Flight.Session.FairingReadouts().Count} fairing readouts)");
                 return true;
             }
             if (keyDown)

@@ -11,6 +11,7 @@ using Periapsis.Data.Content;
 using Periapsis.Data.Craft;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Craft;
+using Periapsis.Sim.Diagnostics;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Save;
 
@@ -41,6 +42,17 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
 
     private const int GapFrames = 3;
     private const double TimeoutSeconds = 600.0;
+    /// <summary>Plan 1693: the wall-clock budget of the whole scenario (boot included); the autopilot ascent sets its own, longer one.</summary>
+    private double _timeoutSeconds = TimeoutSeconds;
+
+    // Plan 1821: a scenario whose frames stop (the main loop blocked inside a step's action, a launch that never returns) never reached its own
+    // timeout, which counts frames. A watchdog thread notices no frame for StallSeconds of wall time, says which step stopped, and ends the process.
+    // Plan 1924: the limit is 90 s unless -harness-stall <seconds> or PERIAPSIS_HARNESS_STALL_S says otherwise (a Kopernicus body load under load).
+    private static readonly double StallSeconds = HarnessStallSetting.Resolve(OS.GetCmdlineUserArgs(), System.Environment.GetEnvironmentVariable(HarnessStallSetting.EnvironmentName));
+    private long _lastTickTimestamp;
+    private System.Threading.Timer? _stallWatchdog;
+    // Plan 1706: the part sweep's presses wait for their effects (see EditorCheck.ModParts.cs), so it sets this longer budget.
+    private const double PartSweepTimeoutSeconds = 1500.0;
     private const double AimDistance = 7.0;
     private const double Tolerance = 1e-4;
     private const string GameName = "Editor harness game";
@@ -71,7 +83,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     private PartCatalogue _catalogue = null!;
 
     /// <summary>Builds the check; null (with the reason printed) when an argument it needs is missing or the install is not valid.</summary>
-    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false, bool gizmo = false, bool plane = false, bool nodes = false, bool catalogue = false, bool light = false, bool symmetry = false, bool links = false, bool flags = false, bool fixes = false, bool actionGroups = false, bool variants = false, bool stack = false, bool tools = false, bool tech = false, bool perf = false, bool robotics = false, bool inventory = false, bool fairing = false, bool attach = false, bool ambient = false, bool camera = false, bool partMods = false, bool missingParts = false, bool subassembly = false, bool toolbar = false, bool looseParts = false, bool seeThrough = false, bool unsaved = false)
+    public static EditorCheck? Create(BootFlow flow, string[] args, bool staging = false, bool gizmo = false, bool plane = false, bool nodes = false, bool catalogue = false, bool light = false, bool symmetry = false, bool links = false, bool flags = false, bool fixes = false, bool actionGroups = false, bool variants = false, bool stack = false, bool tools = false, bool tech = false, bool perf = false, bool robotics = false, bool inventory = false, bool fairing = false, bool attach = false, bool ambient = false, bool camera = false, bool partMods = false, bool missingParts = false, bool subassembly = false, bool toolbar = false, bool looseParts = false, bool seeThrough = false, bool unsaved = false, bool railPlacement = false)
     {
         var install = FlowCheckInput.Arg(args, "-install");
         var settings = FlowCheckInput.Arg(args, "-content-settings");
@@ -131,6 +143,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _toolbarMode = toolbar,
             _looseMode = looseParts,
             _unsavedMode = unsaved,
+            _railPlacementMode = railPlacement,
             _partModsStack = FlowCheckInput.Arg(args, "-mods-stack"),
             _partModsB9 = FlowCheckInput.Arg(args, "-mods-b9") is not null,
             _partModsLimit = int.TryParse(FlowCheckInput.Arg(args, "-mods-parts"), out var modsParts) ? modsParts : int.MaxValue,
@@ -174,16 +187,31 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     {
         if (_finished)
             return;
+        System.Threading.Interlocked.Exchange(ref _lastTickTimestamp, System.Diagnostics.Stopwatch.GetTimestamp());
+        _stallWatchdog ??= new System.Threading.Timer(_ => StallCheck(), null, 15000, 15000);
         _frames++;
         _seconds += delta;
         _stepSeconds += delta;
         CatalogueFrame(delta);
         LightFrame(delta);
         PerfFrame(delta);
+        if (PartSweepLostCraft()) // Plan 1727: the part sweep fails at once when its craft is destroyed or loses its command part
+            return;
         if (_script.Count == 0)
         {
             // Plan 350: the flags scenario starts at the New Game page's flag picker; the game is created once it is done.
             if (_flagsMode && FlagsMenuStep())
+                return;
+            // Plan 1644: -mods-roundtrip resume continues the game the play run made instead of making one.
+            if (RoundTripPhase == "resume")
+            {
+                if (!RoundTripResumeMenuStep())
+                    BuildScript();
+                return;
+            }
+            // Plan 1639: -mods-career makes a career game (EditorCheck.ModCareer.cs). Plan 2055: -mods-tweakscale-career makes one for the TweakScale check alone.
+            if ((FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-career") is not null || FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-tweakscale-career") is not null)
+                && ModsCareerMenuStep())
                 return;
             if (_menu is not null && _frames >= 6)
             {
@@ -193,9 +221,11 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             }
             return;
         }
-        if (_seconds > TimeoutSeconds)
+        if (_seconds > _timeoutSeconds)
         {
-            Fail("the scenario did not finish in time");
+            // Plan 1821: a stalled step says which step it is and leaves a picture of the screen.
+            Shot("harness-timeout.png");
+            Fail($"the scenario did not finish in time (stopped at step {_step + 1} of {_script.Count}, source {StepSource(_step)}, {_stepSeconds:F0} s in that step)");
             return;
         }
         if (_wait > 0)
@@ -221,13 +251,23 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     private Boot? Flight => _flow.Flight;
     private VesselEditor Editor => Flight!.ActiveEditor!;
 
-    private void Add(Func<bool> step) => _script.Add(step);
+    // Plan 1974: each step remembers the source line that added it, so a stall or timeout names the step (file:line), not only its number.
+    private readonly List<string> _scriptSources = new();
 
-    private void Do(Action action) => _script.Add(() =>
+    private void Add(Func<bool> step, [System.Runtime.CompilerServices.CallerFilePath] string file = "", [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    {
+        _script.Add(step);
+        _scriptSources.Add(Path.GetFileName(file) + ":" + line);
+    }
+
+    private void Do(Action action, [System.Runtime.CompilerServices.CallerFilePath] string file = "", [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => Add(() =>
     {
         action();
         return true;
-    });
+    }, file, line);
+
+    /// <summary>The source line (file:line) of the step at <paramref name="index"/>, or "?" past the script's end.</summary>
+    private string StepSource(int index) => index >= 0 && index < _scriptSources.Count ? _scriptSources[index] : "?";
 
     private void BuildScript()
     {
@@ -316,6 +356,12 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         if (_unsavedMode)
         {
             AddUnsavedScript();
+            return;
+        }
+
+        if (_railPlacementMode)
+        {
+            AddRailPlacementScript();
             return;
         }
 
@@ -457,6 +503,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
             _report["vabCatalogueCounts"] = counts;
             _report["vabCatalogueParts"] = counts.Values.Sum();
             Shot("editor-empty.png");
+            ReadCorner("editor-empty"); // Plan 2041: what is drawn in the top-left corner (the blue pixel)
         });
         AddBuild();
         Do(() => SaveBuilt());
@@ -591,7 +638,8 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
     private Vec3 NodeWorld(int entryIndex, string nodeKey)
     {
         var entry = Entry(entryIndex);
-        var node = Editor.Models.Definition(entry.PartName)!.GetAttachmentNodes().First(n => n.Key == nodeKey);
+        // Plan 1804: the node as the entry's kept nodes bind it (a rescaled part's moved node; the stock node for any other part).
+        var node = EditorPlacement.BoundTo(Editor.Models.Definition(entry.PartName)!, entry).GetAttachmentNodes().First(n => n.Key == nodeKey);
         return entry.AssemblyPose.TransformPoint(EditorPlacement.Position(node));
     }
 
@@ -1063,6 +1111,27 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         Finish();
     }
 
+    /// <summary>Plan 1821: runs on the watchdog's thread; ends the process when no frame of the scenario ran for <see cref="StallSeconds"/>.</summary>
+    private void StallCheck()
+    {
+        if (_finished)
+            return;
+        var idle = System.Diagnostics.Stopwatch.GetElapsedTime(System.Threading.Interlocked.Read(ref _lastTickTimestamp)).TotalSeconds;
+        if (idle < StallSeconds)
+            return;
+        var text = $"no frame of the scenario for {idle:F0} s; stopped at step {_step + 1} of {_script.Count}, source {StepSource(_step)}, {_stepSeconds:F0} s into that step";
+        try
+        {
+            File.WriteAllText(Path.Combine(_outDir, "harness-stalled.txt"), text + System.Environment.NewLine);
+        }
+        catch (Exception)
+        {
+            // the process is ended below either way
+        }
+        GD.Print("[Periapsis.Godot] editor scenario stalled: " + text);
+        System.Environment.Exit(3);
+    }
+
     private void Finish()
     {
         if (_finished)
@@ -1072,7 +1141,7 @@ public sealed partial class EditorCheck : Node, IBootFlowCheck
         _report["totalSeconds"] = Math.Round(_seconds, 1);
         _report["failures"] = _failures.ToArray();
         _report["passed"] = _failures.Count == 0;
-        var name = _unsavedMode ? UnsavedScenario : _looseMode ? LooseScenario : _toolbarMode ? ToolbarScenario :_subassemblyMode ? SubassemblyScenario : _missingPartsMode ? MissingPartsScenario : _partModsMode ? PartModsScenario : _cameraMode ? CameraScenario : _ambientMode ? AmbientScenario : _seeThroughMode ? SeeThroughScenario : _fairingMode ? FairingScenario : _perfMode ? PerfScenario : _techMode ? TechScenario : _toolsMode ? ToolsScenario : _stackMode ? StackScenario : _inventoryMode ? InventoryScenario : _roboticsMode ? RoboticsScenario : _variantsMode ? VariantsScenario : _actionGroupsMode ? ActionGroupsScenario : _fixesMode ? FixesScenario : _flagsMode ? FlagsScenario : _linksMode ? LinksScenario : _symmetryMode ? SymmetryScenario : _lightMode ? LightScenario : _catalogueMode ? CatalogueScenario : _nodesMode ? NodesScenario : _gizmoMode ? GizmoScenario : _stagingMode ? StagingScenario : Scenario;
+        var name = _unsavedMode ? UnsavedScenario : _looseMode ? LooseScenario : _railPlacementMode ? RailPlacementScenario : _toolbarMode ? ToolbarScenario :_subassemblyMode ? SubassemblyScenario : _missingPartsMode ? MissingPartsScenario : _partModsMode ? PartModsScenario : _cameraMode ? CameraScenario : _ambientMode ? AmbientScenario : _seeThroughMode ? SeeThroughScenario : _fairingMode ? FairingScenario : _perfMode ? PerfScenario : _techMode ? TechScenario : _toolsMode ? ToolsScenario : _stackMode ? StackScenario : _inventoryMode ? InventoryScenario : _roboticsMode ? RoboticsScenario : _variantsMode ? VariantsScenario : _actionGroupsMode ? ActionGroupsScenario : _fixesMode ? FixesScenario : _flagsMode ? FlagsScenario : _linksMode ? LinksScenario : _symmetryMode ? SymmetryScenario : _lightMode ? LightScenario : _catalogueMode ? CatalogueScenario : _nodesMode ? NodesScenario : _gizmoMode ? GizmoScenario : _stagingMode ? StagingScenario : Scenario;
         try
         {
             File.WriteAllText(Path.Combine(_outDir, $"harness-{name}.json"), HarnessJson.Serialize(_report, new JsonSerializerOptions { WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals }));

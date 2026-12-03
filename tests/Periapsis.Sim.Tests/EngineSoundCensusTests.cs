@@ -171,13 +171,11 @@ public class EngineSoundCensusTests
         }
     }
 
-    [Fact]
+    [ModFact("ReStock")]
     [Trait("Tier", "Install")]
     public void ModdedCensus_B9PodsAndTheDualModeEnginesAreHeardByMode()
     {
-        var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS");
-        if (root is null || !Directory.Exists(Path.Combine(root, "GameData", "ReStock")))
-            return;
+        var root = ModTier.RootRequired("ReStock");
         var catalogue = Census(root);
         var va1 = Spec(catalogue, "B9_Engine_VA1");
         Assert.NotEmpty(va1.OfRole(SoundRole.Running));

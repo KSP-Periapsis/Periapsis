@@ -81,6 +81,24 @@ public static class PartInfoLines
     {
         switch (First(module, "name"))
         {
+            case "ModuleCargoPart":
+                // A storable part: the room it takes in a container (the config's volume, litres) and, when it stacks, how many fit one slot.
+                if (CargoPartData.TryRead(module) is { IsStorable: true } cargo)
+                {
+                    rows.Add(new(T("#PERI_pi_packed"), F(cargo.PackedVolume, 2) + " L"));
+                    if (cargo.StackableQuantity > 1)
+                        rows.Add(new(T("#PERI_pi_stackable"), F(cargo.StackableQuantity, 0)));
+                }
+                break;
+            case "ModuleInventoryPart":
+                if (InventoryModuleData.TryRead(module) is { } box)
+                {
+                    rows.Add(new(T("#PERI_pi_slots"), F(box.Slots, 0)));
+                    rows.Add(new(T("#PERI_pi_vol_limit"), F(box.PackedVolumeLimit, 2) + " L"));
+                    if (box.MassLimit is { } massLimit)
+                        rows.Add(new(T("#PERI_pi_mass_limit"), F(massLimit, 3) + " t"));
+                }
+                break;
             case "ModuleEngines":
             case "ModuleEnginesFX":
                 if (Number(module, "maxThrust") is { } thrust)

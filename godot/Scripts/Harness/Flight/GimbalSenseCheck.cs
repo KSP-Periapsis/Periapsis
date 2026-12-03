@@ -69,6 +69,13 @@ public sealed class GimbalSenseCheck
         public string Part = "";
         public PartPoseNodes.Constraint Constraint;
         public Vector3 MoverRest, TargetRest;
+        public Basis TargetRestBasis;
+
+        /// <summary>Plan 2112: how far the target has turned from its rest pose (degrees), for a constraint that matches rotation (B9's F119 nozzle plates).</summary>
+        public double TargetTurnedDegrees => Math.Acos(Math.Clamp((TargetRestBasis.Inverse() * Constraint.Target.GlobalBasis).GetRotationQuaternion().W, -1.0, 1.0)) * 2.0 * 180.0 / Math.PI;
+
+        /// <summary>The angle between the mover's and the target's world rotations, degrees.</summary>
+        public double RotationErrorDegrees => Math.Acos(Math.Clamp((Constraint.Mover.GlobalBasis.Orthonormalized().Inverse() * Constraint.Target.GlobalBasis.Orthonormalized()).GetRotationQuaternion().W, -1.0, 1.0)) * 2.0 * 180.0 / Math.PI;
     }
 
     private readonly List<ConstraintRest> _constraints = new();
@@ -78,11 +85,16 @@ public sealed class GimbalSenseCheck
 
     /// <summary>... and the target must have been carried at least this far (metres) by the gimbal, or the reading proves nothing.</summary>
     public const double ConstraintMinTargetMoveMetres = 0.01;
+
+    /// <summary>A rotation-matching constraint's node must sit within this angle (degrees) of its target.</summary>
+    public const double ConstraintToleranceDegrees = 0.5;
     private readonly Dictionary<string, object> _rows = new();
     private readonly Dictionary<string, bool> _pass = new();
     private Vec3 _gimbalTorqueBody;
     private double _gimbalPitch, _gimbalYaw;
     private readonly HashSet<int> _burning = new();
+    private readonly Dictionary<int, PartControlAxes> _axesByPart = new();
+    private readonly List<object> _trace = new();
 
     /// <summary>True when a measurement failed (the exit code is then 1).</summary>
     public bool Failed { get; private set; }
@@ -165,8 +177,11 @@ public sealed class GimbalSenseCheck
             _burning.Clear();
             if (vessel.Parts is { } parts)
                 for (var i = 0; i < parts.Count; i++)
+                {
+                    _axesByPart[i] = parts[i].ControlAxes;
                     if (parts[i].EngineRunning)
                         _burning.Add(i);
+                }
         }
         if (!_restTaken && t >= 0.5)
         {
@@ -185,6 +200,16 @@ public sealed class GimbalSenseCheck
             _constraints.Clear();
             TakeRest();
         }
+        if (_restTaken && _constraints.Count > 0 && ((int)Math.Round(t / Harness.FixedStepSeconds)) % 8 == 0)
+        {
+            var c = _constraints[0];
+            if (GodotObject.IsInstanceValid(c.Constraint.Mover) && GodotObject.IsInstanceValid(c.Constraint.Target))
+            {
+                var m = Origin(c.Constraint.Mover) - c.MoverRest;
+                var g = Origin(c.Constraint.Target) - c.TargetRest;
+                _trace.Add(new { followErr = Math.Round(c.Constraint.Mover.GlobalPosition.DistanceTo(c.Constraint.Target.GlobalPosition), 4), moverPath = c.Constraint.Mover.GetPath().ToString(), targetPath = c.Constraint.Target.GetPath().ToString(), t = Math.Round(t, 2), running = _burning.Contains(c.Index), yawDeg = Math.Round(_gimbalYaw * 180 / Math.PI, 2), pitchDeg = Math.Round(_gimbalPitch * 180 / Math.PI, 2), mover = new[] { Math.Round(m.X, 3), Math.Round(m.Y, 3), Math.Round(m.Z, 3) }, target = new[] { Math.Round(g.X, 3), Math.Round(g.Y, 3), Math.Round(g.Z, 3) } });
+            }
+        }
         foreach (var (name, start) in Phases)
             if (t >= start + ReadAfterSeconds - 1e-9 && t < start + ReadAfterSeconds + Harness.FixedStepSeconds * 0.5 && !_rows.ContainsKey(name))
                 Measure(name);
@@ -198,8 +223,8 @@ public sealed class GimbalSenseCheck
                 continue;
             // Plan 732: a constrained node's place (root space) before the gimbal moves its target.
             foreach (var c in poses.Constraints)
-                if (c.MatchPosition)
-                    _constraints.Add(new ConstraintRest { Index = i, Part = _vessel.PartNodes[i].Name.ToString(), Constraint = c, MoverRest = Origin(c.Mover), TargetRest = Origin(c.Target) });
+                if (c.MatchPosition || c.MatchRotation)
+                    _constraints.Add(new ConstraintRest { Index = i, Part = _vessel.PartNodes[i].Name.ToString(), Constraint = c, MoverRest = Origin(c.Mover), TargetRest = Origin(c.Target), TargetRestBasis = c.Target.GlobalBasis.Orthonormalized() });
             foreach (var posed in poses.GimbalNodes)
             {
                 var nozzle = new Nozzle { Index = i, Part = _vessel.PartNodes[i].Name.ToString(), Model = posed.ModelName, Posed = posed };
@@ -258,10 +283,21 @@ public sealed class GimbalSenseCheck
         var simYaw = -sim.Dot(up);
         var simPitch = sim.Dot(right);
         var (drawn, simAxis) = phase == "yaw" ? (drawnYaw, simYaw) : (drawnPitch, simPitch);
-        var agree = engines > 0 && drawn * simAxis > 0 && Math.Abs(simAxis) > MinTorque;
+        // Plan 2112: engines with no drawn bell of their own (a turbofan: the nozzle follows the gimballed point by its constraint) must show the follow: the node sits on its target
+        // (within ConstraintToleranceMetres) after the target was carried at least ConstraintMinTargetMoveMetres along the commanded axis.
+        var followed = _constraints.Where(c => _burning.Contains(c.Index)).ToList();
+        // A constraint that matches rotation (the F119's nozzle plates) must turn with its target to within ConstraintToleranceDegrees after the target turned at least a degree.
+        var followOk = followed.Count > 0 && followed.All(c => c.Constraint.MatchPosition
+            ? Origin(c.Constraint.Mover).DistanceTo(Origin(c.Constraint.Target)) < ConstraintToleranceMetres
+                && Math.Abs((Origin(c.Constraint.Target) - c.TargetRest).Dot(phase == "yaw" ? right : up)) > ConstraintMinTargetMoveMetres
+            : c.RotationErrorDegrees < ConstraintToleranceDegrees && c.TargetTurnedDegrees > 1.0);
+        // A pitch-only nozzle (range 0 in yaw) has nothing to show in the yaw phase.
+        var angleCommanded = Math.Abs(phase == "yaw" ? _gimbalYaw : _gimbalPitch) * 180 / Math.PI;
+        var notApplicable = engines == 0 && followed.Count > 0 && angleCommanded < 1.0;
+        var agree = notApplicable || (engines > 0 && drawn * simAxis > 0 && Math.Abs(simAxis) > MinTorque) || (engines == 0 && followOk && Math.Abs(simAxis) > MinTorque);
         // The sim's torque must also be the commanded one: yaw right is about minus up, nose-up about the right axis.
         var commanded = simAxis > 0;
-        var pass = agree && commanded;
+        var pass = notApplicable || (agree && commanded);
         Failed |= !pass;
         _pass[phase] = pass;
         _rows[phase] = new
@@ -272,6 +308,24 @@ public sealed class GimbalSenseCheck
                 ? "the drawn nozzles' torque about minus up has the sign of the sim's gimbal torque, and both turn the craft to the right"
                 : "the drawn nozzles' torque about the right axis has the sign of the sim's gimbal torque, and both pitch the nose up",
             enginesRead = engines,
+            burningParts = _burning.Count,
+            // Plan 2112: an engine whose gimbal transform draws nothing (the stock turbofan's) shows the swing in the node its constraint moves.
+            constrainedNodesMovedNoseUpRightMetres = _constraints.Where(c => _burning.Contains(c.Index)).Select(c =>
+            {
+                var moved = Origin(c.Constraint.Mover) - c.MoverRest;
+                var target = Origin(c.Constraint.Target) - c.TargetRest;
+                _axesByPart.TryGetValue(c.Index, out var axes);
+                return new
+                {
+                    mover = new[] { Math.Round(moved.Dot(nose), 4), Math.Round(moved.Dot(up), 4), Math.Round(moved.Dot(right), 4) },
+                    target = new[] { Math.Round(target.Dot(nose), 4), Math.Round(target.Dot(up), 4), Math.Round(target.Dot(right), 4) },
+                    node = c.Constraint.MoverName,
+                    matchRotation = c.Constraint.MatchRotation,
+                    targetTurnedDegrees = Math.Round(c.TargetTurnedDegrees, 3),
+                    rotationErrorDegrees = Math.Round(c.RotationErrorDegrees, 3),
+                    partAxesPitchYawForward = new[] { axes.Pitch.X, axes.Pitch.Y, axes.Pitch.Z, axes.Yaw.X, axes.Yaw.Y, axes.Yaw.Z, axes.Forward.X, axes.Forward.Y, axes.Forward.Z },
+                };
+            }).ToList(),
             gimbalCommandPitchYawDegrees = new[] { Math.Round(_gimbalPitch * 180 / Math.PI, 3), Math.Round(_gimbalYaw * 180 / Math.PI, 3) },
             drawnTorqueUnitsYawPitch = new[] { Math.Round(drawnYaw, 5), Math.Round(drawnPitch, 5) },
             simGimbalTorqueNewtonMetresYawPitch = new[] { Math.Round(simYaw, 1), Math.Round(simPitch, 1) },
@@ -294,7 +348,7 @@ public sealed class GimbalSenseCheck
             }
             phases.Add(row);
         }
-        return new { nozzleCount = _nozzles.Count, phases, forcedConstraints = _forcedRows, failed = Failed };
+        return new { nozzleCount = _nozzles.Count, phases, forcedConstraints = _forcedRows, constraintTrace = _trace, failed = Failed };
     }
 
     private readonly List<object> _forcedRows = new();
@@ -312,6 +366,8 @@ public sealed class GimbalSenseCheck
     {
         foreach (var c in _constraints)
         {
+            if (!c.Constraint.MatchPosition)
+                continue; // a rotation constraint is read in the flight phases
             if (!GodotObject.IsInstanceValid(c.Constraint.Mover) || !GodotObject.IsInstanceValid(c.Constraint.Target) || _vessel.PartPoses[c.Index] is not { } poses)
                 continue;
             poses.ApplyGimbal(ForcedPitchRadians, ForcedYawRadians, default);

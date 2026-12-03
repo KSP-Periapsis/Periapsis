@@ -196,6 +196,71 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
 
     private static string Num(double value) => value.ToString("G6", CultureInfo.InvariantCulture);
 
+    /// <summary>Plan 1641: focuses the star and frames the farthest planet's orbit from above; every body of the world has a body button.</summary>
+    private void FrameWholeSystem()
+    {
+        var bodies = S.World.Bodies;
+        var star = bodies.First(b => b.ParentId is null);
+        Press(T.View.BodyButtons[star.Id]);
+        var farthest = bodies.Where(b => b.ParentId == star.Id && b.Ephemeris is not null)
+            .Select(b => b.Ephemeris!.Value.Elements.SemiMajorAxis * (1.0 + b.Ephemeris!.Value.Elements.Eccentricity)).DefaultIfEmpty(1e10).Max();
+        if (Flight.StationMap is { } map)
+        {
+            map.Camera.OrbitMetres = farthest * 1.6;
+            map.Camera.Pitch = 1.45;
+        }
+        var missing = bodies.Where(b => !T.View.BodyButtons.ContainsKey(b.Id)).Select(b => b.Name ?? b.Id.ToString(CultureInfo.InvariantCulture)).ToList();
+        _report["wholeSystem"] = new Dictionary<string, object?>
+        {
+            ["bodies"] = bodies.Count, ["bodyButtons"] = T.View.BodyButtons.Count, ["missingButtons"] = missing, ["farthestApoapsisMetres"] = farthest,
+            ["newBodies"] = bodies.Where(b => b.MapColour is not null).Select(b => b.Name).ToList(),
+        };
+        Check(missing.Count == 0, "plan 1641: every body has a body button (" + string.Join(", ", missing) + ")");
+    }
+
+    private static Periapsis.Data.Scene.BodySurface? Ringed(int index) =>
+        Periapsis.Data.Scene.BodySurfaces.Current.Values.Where(s => s.Rings.Count > 0).OrderBy(s => s.BodyId).ElementAtOrDefault(index);
+
+    private Periapsis.Sim.Bodies.BodyRecord? ShotBody(int firstId, int index) =>
+        S.World.Bodies.Where(b => b.Id >= firstId).OrderBy(b => b.Id).Skip(index).Take(1).Cast<Periapsis.Sim.Bodies.BodyRecord?>().FirstOrDefault();
+
+    /// <summary>Plan 1661: focuses a body at <paramref name="radii"/> of its radius, a little above its equator.</summary>
+    private void FrameBody(int bodyId, double radii)
+    {
+        if (!T.View.BodyButtons.TryGetValue(bodyId, out var button))
+        {
+            Check(false, $"plan 1661: body {bodyId} has a body button");
+            return;
+        }
+        Press(button);
+        var radius = S.World.Bodies.First(b => b.Id == bodyId).EquatorialRadius ?? 1e6;
+        if (Flight.StationMap is { } map)
+        {
+            map.Camera.OrbitMetres = radius * radii;
+            map.Camera.Pitch = 0.25;
+        }
+    }
+
+    /// <summary>Plan 1645: focuses a ringed body and frames it with its rings.</summary>
+    private void FrameRinged(int bodyId)
+    {
+        if (!T.View.BodyButtons.TryGetValue(bodyId, out var button))
+        {
+            Check(false, $"plan 1645: ringed body {bodyId} has a body button");
+            return;
+        }
+        Press(button);
+        var radius = S.World.Bodies.First(b => b.Id == bodyId).EquatorialRadius ?? 1e6;
+        if (Flight.StationMap is { } map)
+        {
+            map.Camera.OrbitMetres = radius * 6.0;
+            map.Camera.Pitch = 0.35;
+        }
+        var rings = Periapsis.Data.Scene.BodySurfaces.For(bodyId)?.Rings.Count ?? 0;
+        _report["rings-" + bodyId.ToString(CultureInfo.InvariantCulture)] = rings;
+        Check(rings > 0, $"plan 1645: body {bodyId} has its rings");
+    }
+
     private void Shot(string name) => _flow.SaveShot(Path.Combine(_outDir, name + "-" + _size + ".png"));
 
     private static void Press(BaseButton? button) => button?.EmitSignal(BaseButton.SignalName.Pressed);
@@ -531,6 +596,26 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         Do(CheckTrackedCometPanel);
         Do(() => Shot("tracking-comet-tracked"));
         DoThenWait(() => Press(FilterButton(TrackingFilter.All)), 3);
+
+        // Plan 1641: the whole system from above the star (a planet pack's outer planets in view), and a body button for every body of the world.
+        DoThenWait(FrameWholeSystem, 8);
+        Do(() => Shot("tracking-system"));
+        // Plan 1645: every body with rings (a planet pack's) focused from 20 degrees above its equator at six radii.
+        // The surfaces are read with the elevation maps, after these steps are listed: the k-th ringed body is looked up when its step runs (up to 4).
+        for (var k = 0; k < 4; k++)
+        {
+            var index = k;
+            DoThenWait(() => { if (Ringed(index) is { } r) FrameRinged(r.BodyId); }, 8);
+            Do(() => { if (Ringed(index) is { } r) Shot("tracking-rings-" + r.BodyName.ToLowerInvariant()); });
+        }
+        // Plan 1661: with PERIAPSIS_TRACKING_BODY_SHOTS=<first id>, every body from that id on (a planet pack's) focused at four radii, one picture each (up to 20).
+        if (int.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_TRACKING_BODY_SHOTS"), out var firstShotId))
+            for (var k = 0; k < 20; k++)
+            {
+                var index = k;
+                DoThenWait(() => { if (ShotBody(firstShotId, index) is { } b) FrameBody(b.Id, 4.0); }, 8);
+                Do(() => { if (ShotBody(firstShotId, index) is { } b) Shot("tracking-body-" + (b.Name ?? b.Id.ToString(CultureInfo.InvariantCulture)).ToLowerInvariant()); });
+            }
 
         // Plan 755: the home body is the focus, the station is left and opened again with the asteroids in the world: it opens on the home body.
         DoThenWait(() => Press(T.View.BodyButtons[S.PadBodyId]), 3);
@@ -2041,6 +2126,13 @@ public sealed partial class TrackingCheck : Node, IBootFlowCheck
         if (_done)
             return;
         _done = true;
+        // Plan 2064: no Kerbal Engineer window opens on its own in the station (or anywhere the run ends). The section readouts are KER's own
+        // (plan 2056 item A) and are left out here.
+        var kerOpen = (Periapsis.Sim.World.ExternalModules.Provider?.GuiWindows() ?? Array.Empty<Periapsis.Sim.World.ExternalGuiWindow>())
+            .Where(w => !w.Screen && w.Owner.StartsWith("KerbalEngineer", StringComparison.Ordinal) && w.Owner != "KerbalEngineer.Flight.Sections.SectionWindow")
+            .Select(w => $"{w.Owner}|{w.Title}").ToArray();
+        _report["kerWindowsOpen"] = kerOpen;
+        Check(kerOpen.Length == 0, "plan 2064: no Kerbal Engineer window opens on its own (" + string.Join(", ", kerOpen) + ")");
         _report["window"] = _size;
         _report["totalSeconds"] = Math.Round(_seconds, 1);
         _report["failures"] = _failures.ToArray();

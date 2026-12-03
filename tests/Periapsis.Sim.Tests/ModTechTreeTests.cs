@@ -10,7 +10,7 @@ namespace Periapsis.Sim.Tests;
 
 /// <summary>
 /// Plan 1392: a tech-tree mod (Community Tech Tree, data only: ModuleManager patches of the stock <c>TechTree</c> plus the parts' own patches) on the modded copy of the install
-/// (<c>KspCorpus.RealInstallRoot</c>; returns early without a <c>CommunityTechTree</c> folder). Counts the tree, the patches gated on it and the parts' tech nodes.
+/// (<c>ModTier.Root</c>; skipped without a <c>CommunityTechTree</c> folder). Counts the tree, the patches gated on it and the parts' tech nodes.
 /// </summary>
 [Trait("Tier", "Install")]
 public class ModTechTreeTests
@@ -19,18 +19,10 @@ public class ModTechTreeTests
 
     public ModTechTreeTests(ITestOutputHelper output) => _out = output;
 
-    private static string? Root()
-    {
-        var real = KspCorpus.RealInstallRoot;
-        return real != null && Directory.Exists(Path.Combine(real, "GameData", "CommunityTechTree")) ? real : null;
-    }
-
-    [InstallFact]
+    [ModFact("CommunityTechTree")]
     public void Tech_tree_mod_extends_the_tree_and_every_part_resolves_to_a_node()
     {
-        var root = Root();
-        if (root == null)
-            return;
+        var root = ModTier.RootRequired("CommunityTechTree");
         var database = ConfigDatabase.ForInstall(root);
         var tree = TechTreeCatalogue.FromDatabase(database);
         var catalogue = PartCatalogue.FromDatabase(database).Catalogue;

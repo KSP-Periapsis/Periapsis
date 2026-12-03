@@ -19,6 +19,16 @@ namespace Periapsis.GodotHead;
 /// </summary>
 public sealed partial class EditorCheck
 {
+    /// <summary>Plan 1638: the first top-level <c>GameData</c> folder a MODEL url of the part names that the install lacks, or null.</summary>
+    private string? ModelNeedsAbsentFolder(PartDefinition part)
+    {
+        foreach (var n in part.SourceNode.Nodes.Where(n => n.Name == "MODEL"))
+            if (n.GetValues("model") is { Count: > 0 } v && v[0].Trim().Split('/')[0] is { Length: > 0 } folder
+                && !System.IO.Directory.Exists(System.IO.Path.Combine(_installPath, "GameData", folder)))
+                return folder;
+        return null;
+    }
+
     /// <summary>The third-party part pack scenario (plan 629, <c>EditorCheck.PartMods.cs</c>).</summary>
     public const string PartModsScenario = "editor-part-mods";
 
@@ -36,6 +46,10 @@ public sealed partial class EditorCheck
         public int Listed { get; set; }
         public int Hidden { get; set; }
         public int Placed { get; set; }
+        /// <summary>Plan 1638: compound parts (struts, fuel lines) a pick held instead of placing: they never start a craft.</summary>
+        public int CompoundNotRoot { get; set; }
+        /// <summary>Plan 1638: parts drawn as the placeholder because a MODEL url points into a mod folder the install does not have.</summary>
+        public int MissingDependency { get; set; }
         public int ModelsBuilt { get; set; }
         public int Placeholders { get; set; }
         public int UnresolvedTextures { get; set; }
@@ -125,6 +139,152 @@ public sealed partial class EditorCheck
             AddPartShotsScript(shotNames);
             return;
         }
+        if (RoundTripPhase == "resume")
+        {
+            AddRoundTripResumeScript(); // plan 1644 (EditorCheck.ModCareer.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-career") is not null)
+        {
+            AddModCareerScript(); // plan 1639 (EditorCheck.ModCareer.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-menu-tab") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddMechJebMenuTabScript(); // plan 2028 (EditorCheck.MechJebTab.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-flight-computers") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddFlightComputersScript(); // plan 1642 (EditorCheck.FlightComputers.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-scansat-windows") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddScansatWindowsScript(); // plan 1684 (EditorCheck.ModWindows.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-eve-config") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddEveConfigScript(); // plan 2020 (EditorCheck.ModWindows.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-kis-editor-ui") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddKisEditorUiScript(); // plan 2132 (EditorCheck.ModParts.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-part-sweep") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddModPartSweepScript(); // plan 1687 (EditorCheck.ModParts.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-part-flight") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddModPartFlightScript(); // plan 1863 (EditorCheck.ModPartFlight.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-tweakscale") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddTweakScaleScript(); // plan 1753 (EditorCheck.TweakScale.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-tweakscale-stack") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddTweakScaleStackScript(); // plan 1776 (EditorCheck.TweakScale.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-tweakscale-attach") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddTweakScaleAttachScript(); // plan 1804 (EditorCheck.TweakScale.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-tweakscale-hand") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddTweakScaleHandAttachScript(); // plan 1806 (EditorCheck.TweakScale.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-procparts") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddProcPartsScript(); // plan 1865 (EditorCheck.ProceduralParts.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-window-sweep") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddModWindowSweepScript(); // plan 1684 (EditorCheck.ModWindows.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-ugui-panels") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddUguiPanelsScript(); // docs/plans/2026-ugui-panel-size.md (EditorCheck.ModWindows.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-aero-fly") is not null)
+        {
+            OpenAndWait(CraftFacility.Sph);
+            AddAeroFlyScript(); // plan 1673 (EditorCheck.AeroWindows.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-aero-windows") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddAeroWindowsScript(); // plan 1652 (EditorCheck.AeroWindows.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-launcher-toggle") is not null)
+        {
+            AddLauncherToggleScript(); // plan 2053 (EditorCheck.ModScenes.cs): a clean hub start, real clicks only
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-button-lifecycle") is not null)
+        {
+            AddModButtonLifecycleScript(); // plan 2024 (EditorCheck.ModScenes.cs): starts in the hub; the editor and the flight are its own steps
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-scene-toolbar") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddModSceneToolbarScript(); // plan 1620 (EditorCheck.ModScenes.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-ker-windows") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddKerWindowsScript(); // plan 2069 (EditorCheck.KerWindows.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-kpbs-mesh") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddKpbsMeshScript(); // plan 1763 (EditorCheck.ModMesh.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-depthmask") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddDepthMaskScript(); // plan 1788 (EditorCheck.DepthMask.cs)
+            return;
+        }
+        if (FlowCheckInput.Arg(OS.GetCmdlineUserArgs(), "-mods-dll-slider") is not null)
+        {
+            OpenAndWait(CraftFacility.Vab);
+            AddDllSliderScript(); // plan 1619 (EditorCheck.DllFields.cs)
+            return;
+        }
         var parts = PartCatalogue.FromDatabase(ConfigDatabase.ForInstall(_installPath)).Catalogue.Parts
             .Where(p => p.SourceNode.SourceFile is { } s && s.IndexOf('/') > 0
                         && !s.StartsWith("Squad/", StringComparison.OrdinalIgnoreCase) && !s.StartsWith("SquadExpansion/", StringComparison.OrdinalIgnoreCase))
@@ -163,12 +323,19 @@ public sealed partial class EditorCheck
                 var placed = Editor.Draft.Entries.Count == 1 && Editor.Draft.Entries[0].PartName == name && !Editor.Placement.Placing;
                 if (placed)
                     count.Placed++;
+                else if (Periapsis.Sim.Craft.EditorCompoundLink.IsCompound(part))
+                    count.CompoundNotRoot++; // plan 1638: a strut or fuel line needs a part to start on (plan 336), so a pick on an empty draft holds it
                 else
                     count.Problems.Add(name + ": a pick did not place it as the root");
                 var holder = Editor.Models.Instance(name, false);
                 var placeholder = holder.FindChild("placeholder", true, false) is not null;
                 var meshes = EditorPartModels.Meshes(holder).Count();
-                if (placeholder || meshes == 0)
+                if ((placeholder || meshes == 0) && ModelNeedsAbsentFolder(part) is { } absent)
+                {
+                    count.MissingDependency++; // plan 1638: its model lives in a mod this install lacks (DMagic's storage-system parts)
+                    count.Problems.Add(name + ": its model is in the absent folder " + absent);
+                }
+                else if (placeholder || meshes == 0)
                 {
                     count.Placeholders++;
                     count.Problems.Add(name + ": " + (placeholder ? "the model is the placeholder box" : "the model has no mesh"));
@@ -188,12 +355,19 @@ public sealed partial class EditorCheck
         {
             foreach (var (folder, count) in counts)
             {
-                Check(count.Placed == count.Parts, $"{folder}: {count.Placed} of {count.Parts} parts placed");
+                Check(count.Placed + count.CompoundNotRoot == count.Parts, $"{folder}: {count.Placed} of {count.Parts} parts placed ({count.CompoundNotRoot} compound parts held, never a root)");
                 Check(count.Placeholders == 0, $"{folder}: {count.Placeholders} parts drew the placeholder");
                 Check(count.UnresolvedTextures == 0, $"{folder}: {count.UnresolvedTextures} texture references unresolved");
                 Check(count.Listed + count.Hidden == count.Parts, $"{folder}: {count.Listed} listed and {count.Hidden} unlisted (category none) of {count.Parts} parts");
             }
             _report["missingAssets"] = counts.Values.Sum(c => c.Placeholders + c.UnresolvedTextures);
+            // Plan 1638: the mod exceptions of the run, grouped by type and site (the whole trace of each group's first is in the log).
+            if (Periapsis.Sim.World.ExternalModules.Provider is Periapsis.ModHost.Native.NativeModuleProvider native)
+            {
+                _report["modLogLines"] = native.Digest.Total;
+                _report["modErrorLines"] = native.ErrorLines;
+                _report["modLogGroups"] = native.Digest.Groups.Select(g => new { g.Count, g.Type, g.Site, g.ModFrame }).ToList();
+            }
             Editor.Clear();
         });
 

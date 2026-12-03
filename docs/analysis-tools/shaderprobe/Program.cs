@@ -22,6 +22,9 @@ static class Program
         switch (args[1])
         {
             case "bundles": Modes.Bundles(root); break;
+            case "versions": Census.Versions(root); break;
+            case "meta": Census.Meta(root, args.Length > 2 ? args[2] : "-"); break;
+            case "extract": Census.Extract(root, args[2], args[3]); break;
             case "tree": Modes.Tree(root, args[2], int.Parse(args[3]), args.Length > 4 ? int.Parse(args[4]) : 99); break;
             case "roundtrip": Modes.RoundTrip(root); break;
             case "oracle": Modes.Oracle(root, args.Length > 2 ? args[2] : null); break;

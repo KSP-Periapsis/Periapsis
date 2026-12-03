@@ -290,7 +290,8 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
             _report["levelOneRunwayEnds"] = Flight.RunwayEndsSiteOffset;
             Check(Flight.RunwayEndsSiteOffset is { } ends && Math.Abs(ends.End09.X - -1153.096) < 0.5, "the level-1 site has the level-1 runway markers (End09 at x = -1153)");
             Check(Flight.Session.RunwayMarkers is not null, "a game below level 3 launches from the strip its levels have");
-            Check(Flight.Hub!.LevelLineOf?.Invoke(FacilityBuildings.TrackingStation) == "Level 1 of 3", "the hover of a building says its level");
+            // Plan 1898: the tracking station has the install's own level count (OPM's patch makes four), read from the career, not a fixed three.
+            Check(Flight.Hub!.LevelLineOf?.Invoke(FacilityBuildings.TrackingStation) == $"Level 1 of {Levels.MaxLevelOf(FacilityBuildings.TrackingStation)}", "the hover of a building says its level");
             Flight.Session.UnlockAllTech();
             Flight.Session.Funds!.SetBalance(1000.0, FundsReason.Cheat);
             FrameShot();
@@ -321,7 +322,8 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
             GD.Print($"[plan533] contractsWindowRect={wr} railRect={rr}");
             var screen = view.GetViewport().GetVisibleRect();
             Check(wr.End.X <= rr.Position.X + 1f, "the contracts window is left of the rail");
-            Check(wr.Position.Y >= rr.Position.Y - 1f, "the contracts window starts at the rail's top");
+            // The mod branch's rail starts 2 px below the window's top inset (80 against 78): the window must not start higher than that.
+            Check(wr.Position.Y >= rr.Position.Y - 4f, "the contracts window starts at the rail's top");
             Check(screen.Encloses(wr), "the contracts window is inside the screen");
             FrameShot();
         });
@@ -385,12 +387,19 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
             // Plan 1483: the part count is built over like the mass: the placement is allowed, the count shows in the danger colour, and only the launch is refused.
             var part = editor.Models.Definition("fuelTankSmall") ?? editor.Models.Definition("fuelTank");
             Check(part is not null, "a tank must be in the catalogue");
-            editor.Catalogue.SelectCategory(Periapsis.Data.Parts.PartCatalogueQuery.CategoryOf(part!));
-            Check(editor.Catalogue.Pick(part!.Name), "the tank must be pickable");
-            var committed = editor.Placement.Commit();
-            _report["placementAtLimit"] = committed is null ? "refused" : "placed";
-            Check(committed is not null && editor.Draft.Entries.Count > _partsAtStart, $"a placement past the part limit must be allowed ({editor.Draft.Entries.Count} parts, {_partsAtStart} at the limit)");
-            editor.Placement.Cancel();
+            // Since plan 1488 the limit counts the parts attached to the craft, so the extra tank is attached to the root (a loose one, as the hand's click leaves it with no target, would not count).
+            var root = editor.Draft.Entries.First(e => e.EntryId == editor.Draft.RootEntryId);
+            var tankNode = new Periapsis.Data.Parts.AttachmentNode("node_attach", 0, 0, 0, 0, 0, 1, null);
+            string? attachedId = null;
+            try
+            {
+                attachedId = editor.Draft.AttachAt(root.EntryId, tankNode, part!.Name, tankNode,
+                    new Periapsis.Sim.Math.Pose(root.AssemblyPose.Position + new Periapsis.Sim.Math.Vec3(4.0, 0, 0), Periapsis.Sim.Math.Quat.Identity), part.MassTonnes);
+            }
+            catch (InvalidOperationException) { }
+            _report["placementAtLimit"] = attachedId is null ? "refused" : "attached";
+            Check(attachedId is not null && editor.Draft.IsConnectedToRoot(attachedId) && editor.Draft.Entries.Count > _partsAtStart, $"an attached part past the part limit must be allowed ({editor.Draft.Entries.Count} parts, {_partsAtStart} at the limit)");
+            editor.Placement.DraftEdited();
             editor.RefreshLimits();
             var overLine = editor.TopBar.LimitsText;
             _report["limitsLineOverParts"] = overLine;
@@ -421,6 +430,37 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
         });
         DoThenWait(() => Flight.CloseEditor(), 3);
 
+        // C2. Plan 2100: the pad's craft picker checks before anything loads. The craft is over the fixture's pad mass (and may hold parts this game has not researched): picking it opens the
+        // launch check window with every failed check, no loading screen starts, nothing spawns.
+        DoThenWait(() => Flight.ClickFacility(FacilityBuildings.LaunchPad), 3);
+        Do(() =>
+        {
+            var picker = Flight.OpenCraftPickerWindow;
+            Check(picker is not null, "a click on the pad must open the craft picker");
+            picker?.SelectTab(CraftSource.Install);
+        });
+        DoThenWait(() => Press(Flight.OpenCraftPickerWindow?.ButtonFor("Science Jr")), 3);
+        Do(() =>
+        {
+            var window = Flight.LaunchCheck;
+            Check(window is not null, "a craft over the pad's limit must open the launch check window");
+            Check(!Flight.TransitionBusy, "no loading screen may start for a refused launch");
+            Check(Flight.Session!.VesselCount == 0, "a refused launch must spawn nothing");
+            Check(Flight.OpenCraftPickerWindow is not null, "the picker stays open under the window, to pick another craft");
+            var rows = window?.RowTexts.ToArray() ?? Array.Empty<string>();
+            _report["launchCheckRows"] = rows;
+            Check(rows.Any(r => r.Contains("Mass", StringComparison.Ordinal) && r.Contains("Launch Pad (level 1)", StringComparison.Ordinal)), "the window lists the mass against the pad's limit");
+            Check(rows.Any(r => r.Contains("Part count", StringComparison.Ordinal)) == (Flight.Session.LaunchFacilityRefusalForCraftFile(InstallCraft("VAB", "Science Jr"), CraftFacility.Vab, SpawnSite.Pad)?.Contains(" parts: ", StringComparison.Ordinal) ?? false), "the window lists the part count exactly when the part limit is over");
+            Check(Flight.Session.Messages.NewestFirst().Any(m => m.Title.Contains("Science Jr", StringComparison.Ordinal)), "the refusal is posted to the message log");
+            Shot("facilities-launch-check.png");
+        });
+        DoThenWait(() => Press(Flight.LaunchCheck?.CloseButton), 3);
+        Do(() =>
+        {
+            Check(Flight.LaunchCheck is null, "Close must close the launch check window");
+            Flight.CloseCraftPickerForHarness();
+        });
+
         // D. The info panel: with the funds short the button is off and says why.
         DoThenWait(() =>
         {
@@ -447,6 +487,23 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
             Check(panel.NowLines.Count == 3 && panel.NextLines.Count == 3, "the panel lists this level's limits and the next one's");
             Check(panel.UpgradeButton.Disabled && panel.StatusText.StartsWith("Not enough funds to upgrade Vehicle Assembly Building", StringComparison.Ordinal), $"with the funds short the button is off and says why (read '{panel.StatusText}')");
             Shot("facilities-panel-poor.png");
+        });
+        // Plan 1898: the prices and level counts the career holds (the install's, or a host's mod's where it re-prices a building). Each building's
+        // upgrade to level n is the price of level n (index n - 1), as the install stores it; level 1's base value is never charged.
+        Do(() =>
+        {
+            var table = new Dictionary<string, object?>();
+            foreach (var building in FacilityBuildings.All)
+            {
+                var count = Levels.Prices.LevelCount(building);
+                var upgrades = new List<double?>();
+                for (var level = 2; level <= count; level++)
+                    upgrades.Add(Levels.Prices.UpgradeCost(building, level));
+                table[building] = new Dictionary<string, object?> { ["levels"] = count, ["upgradeToLevel"] = upgrades };
+            }
+            _report["facilityPrices"] = table;
+            _report["facilityPriceSource"] = Levels.Prices.LevelCounts.Count == 0 ? "install (stock)" : "install with a host's re-pricing";
+            Check(Levels.Prices.UpgradeCost(FacilityBuildings.Vab, 2) is > 0, "the assembly building's upgrade to level 2 must have a price");
         });
 
         // E. Enough funds: Upgrade takes exactly the price, saves the level and draws the building at level 2.

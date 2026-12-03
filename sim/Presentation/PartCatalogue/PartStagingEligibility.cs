@@ -165,11 +165,14 @@ public static class PartStagingEligibility
                 var name = Periapsis.Data.Parts.Modules.ModuleFamilies.Resolve(GetModuleName(node));
                 flags.Engine |= EngineModuleNames.Contains(name);
                 var staged = !StagingDisabledByModule(node);
-                flags.Decoupler |= DecouplerModuleNames.Contains(name);
-                flags.StagedDecoupler |= staged && DecouplerModuleNames.Contains(name);
+                // Plan 1844: a renamed launch clamp (ReStock's) is a clamp by its tower transforms, as the clamp reader says (LaunchClampData.IsClampModuleNode): it
+                // releases on its stage like the stock one. Without this the clamp held the craft on the pad after its stage fired.
+                var clamp = Periapsis.Data.Parts.LaunchClampData.IsClampModuleNode(node);
+                flags.Decoupler |= clamp || DecouplerModuleNames.Contains(name);
+                flags.StagedDecoupler |= staged && (clamp || DecouplerModuleNames.Contains(name));
                 flags.Parachute |= ParachuteModuleNames.Contains(name);
-                flags.StageAction |= staged && StageActionModuleNames.Contains(name);
-                flags.Compound |= Periapsis.Data.Parts.LinkedMeshData.IsLinkedMeshModule(name);
+                flags.StageAction |= staged && (clamp || StageActionModuleNames.Contains(name));
+                flags.Compound |= Periapsis.Data.Parts.LinkedMeshData.IsLinkedMeshNode(node);
             }
             return flags;
         });
@@ -222,7 +225,7 @@ public static class PartStagingEligibility
             if (AnimatedDeployModuleNames.Contains(name) && node.GetValues(AnimationNameKey).Count > 0)
                 return true;
             // Plan 490: a decoupler that is not staged by default (a heat shield's "HS Jettison Not Staged") is offered dimmed, so the player can still stage it.
-            if (DecouplerModuleNames.Contains(name) && StagingDisabledByModule(node))
+            if ((DecouplerModuleNames.Contains(name) || Periapsis.Data.Parts.LaunchClampData.IsClampModuleNode(node)) && StagingDisabledByModule(node))
                 return true;
         }
 

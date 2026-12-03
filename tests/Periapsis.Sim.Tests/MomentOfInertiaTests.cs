@@ -31,6 +31,28 @@ public class MomentOfInertiaTests
     }
 
     [Fact]
+    public void Per_axis_inertia_is_the_diagonal_of_the_point_mass_tensor_plus_the_shape_share()
+    {
+        // Plan 1683. Same three parts: sums of m d_a^2 are x 18, y 16, z 3; about x: y+z = 19, about y: x+z = 21, about z: x+y = 34.
+        var parts = new[]
+        {
+            new CraftAssemblyPart("a_1", "a", new Pose(new Vec3(3, 0, 0), Quat.Identity), 2.0),
+            new CraftAssemblyPart("b_2", "b", new Pose(new Vec3(0, 4, 0), Quat.Identity), 1.0),
+            new CraftAssemblyPart("c_3", "c", new Pose(new Vec3(0, 0, 1), Quat.Identity), 3.0),
+        };
+
+        var plain = MomentOfInertia.PerAxis(parts, Vec3.Zero, MomentOfInertia.Compute(parts, Vec3.Zero));
+        Assert.Equal(19.0, plain.X, precision: 9);
+        Assert.Equal(21.0, plain.Y, precision: 9);
+        Assert.Equal(34.0, plain.Z, precision: 9);
+
+        // A scalar with 5 of shape terms above the point masses' 37 adds 5 to each axis.
+        var shaped = MomentOfInertia.PerAxis(parts, Vec3.Zero, 42.0);
+        Assert.Equal(24.0, shaped.X, precision: 9);
+        Assert.Equal(39.0, shaped.Z, precision: 9);
+    }
+
+    [Fact]
     public void Offsets_from_a_nonzero_centre_of_mass_are_honoured()
     {
         // CoM at (1, 0, 0). Parts:

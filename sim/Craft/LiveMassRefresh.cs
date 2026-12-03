@@ -66,7 +66,7 @@ public static class LiveMassRefresh
                 || !TryDry(dryMassKgByPartName, p, out var dry))
                 continue;
             dry -= ReleasedKg(p, cradleKgByPartName);
-            var delta = System.Math.Abs(dry + contents + p.CrewMassKg - (p.MassKg ?? 0));
+            var delta = System.Math.Abs(dry + contents + p.CrewMassKg + p.ExternalMassKg - (p.MassKg ?? 0));
             if (delta > 1e-9)
             {
                 change += delta;
@@ -85,7 +85,7 @@ public static class LiveMassRefresh
             if (scratch.TryGetValue(p.PartInstanceId, out var contents)
                 && TryDry(dryMassKgByPartName, p, out var dry))
             {
-                var m = dry - ReleasedKg(p, cradleKgByPartName) + contents + p.CrewMassKg; // plan 471: the people seated in the part stay in its mass; plan 1070: a released cradle is gone from it
+                var m = dry - ReleasedKg(p, cradleKgByPartName) + contents + p.CrewMassKg + p.ExternalMassKg; // plan 471: the people seated in the part stay in its mass; plan 1070: a released cradle is gone from it
                 p = p with { MassKg = m > 0 ? m : null };
             }
             result.Add(p);

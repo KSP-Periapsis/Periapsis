@@ -18,7 +18,7 @@ public sealed class FacilityLevels
     private readonly string? _mode;
     private readonly CareerState? _state;
     private readonly int _fixedTier;
-    private readonly FacilityPrices _prices;
+    private FacilityPrices _prices;
     private readonly FacilityLimitsTable? _limits;
     private readonly FundsAccount? _funds;
     private readonly System.Action? _save;
@@ -73,7 +73,7 @@ public sealed class FacilityLevels
             SetLevel(building, level);
             return;
         }
-        var clamped = System.Math.Clamp(level, FacilityBuildings.MinLevel, FacilityBuildings.MaxLevel);
+        var clamped = System.Math.Clamp(level, FacilityBuildings.MinLevel, MaxLevelOf(building));
         var before = LevelOf(building);
         _overrides ??= new Dictionary<string, int>();
         _overrides[building] = clamped;
@@ -91,25 +91,51 @@ public sealed class FacilityLevels
     /// <summary>The limit figures in use.</summary>
     public FacilityLimitsTable Table => _limits ?? FacilityLimitsTable.Current;
 
-    /// <summary>The level (1 to 3) of an upgradable building, or of a node that is drawn at another building's level (<see cref="FacilityBuildings.LevelSourceOf"/>); the stored tier for anything else.</summary>
+    /// <summary>
+    /// Plan 1666: how many levels the building has (the prices' count, which a facility-level mod sets per building; stock three). A node drawn at another
+    /// building's level answers for that building.
+    /// </summary>
+    public int MaxLevelOf(string building) => _prices.LevelCount(FacilityBuildings.LevelSourceOf(building) ?? building);
+
+    /// <summary>Plan 1898: the prices in use (the install's, or those a host's mod re-priced through <see cref="ReplacePrices"/>).</summary>
+    public FacilityPrices Prices => _prices;
+
+    /// <summary>
+    /// Plan 1898: replaces the prices. Levels, limits and charges read them at each use, so an upgrade after this call costs and counts the new figures.
+    /// </summary>
+    public void ReplacePrices(FacilityPrices prices) => _prices = prices ?? throw new System.ArgumentNullException(nameof(prices));
+
+    /// <summary>The stored tier (1 to 3) read on a building with its own level count, at the same fraction of the range (plan 1666).</summary>
+    private int FixedLevelOf(string building) => FacilityPrices.FromStockLevel(_fixedTier, MaxLevelOf(building));
+
+    /// <summary>
+    /// The level (1 to the building's <see cref="MaxLevelOf"/>) of an upgradable building, or of a node that is drawn at another building's level
+    /// (<see cref="FacilityBuildings.LevelSourceOf"/>); the stored tier for anything else.
+    /// </summary>
     public int LevelOf(string building)
     {
         var source = FacilityBuildings.LevelSourceOf(building) ?? building;
         if (!Leveled)
-            return _overrides is not null && _overrides.TryGetValue(source, out var forced) ? System.Math.Clamp(forced, FacilityBuildings.MinLevel, FacilityBuildings.MaxLevel) : _fixedTier;
+            return _overrides is not null && _overrides.TryGetValue(source, out var forced) ? System.Math.Clamp(forced, FacilityBuildings.MinLevel, MaxLevelOf(source)) : FixedLevelOf(source);
         if (_state!.FacilityLevels is not { } stored)
-            return _fixedTier;
-        return stored.TryGetValue(source, out var level) ? System.Math.Clamp(level, FacilityBuildings.MinLevel, FacilityBuildings.MaxLevel) : FacilityBuildings.MinLevel;
+            return FixedLevelOf(source);
+        return stored.TryGetValue(source, out var level) ? System.Math.Clamp(level, FacilityBuildings.MinLevel, MaxLevelOf(source)) : FacilityBuildings.MinLevel;
     }
+
+    /// <summary>
+    /// Plan 1666: the stock level (1 to 3) the building is drawn and judged at by anything that knows only three (its model, its biomes): the level at the
+    /// same fraction of the range. Equal to <see cref="LevelOf"/> for a three-level building.
+    /// </summary>
+    public int StockLevelOf(string building) => FacilityPrices.ToStockLevel(LevelOf(building), MaxLevelOf(building));
 
     /// <summary>What a building's level allows: the table's figures in a career game, no limit at all elsewhere.</summary>
     public FacilityLimits LimitsOf(string building) => Leveled ? Table.For(building, LevelOf(building)) : FacilityLimits.None;
 
     /// <summary>The limits of the level after the building's current one, or null at the top level (or where levels are not kept).</summary>
-    public FacilityLimits? NextLimitsOf(string building) => Leveled && LevelOf(building) < FacilityBuildings.MaxLevel ? Table.For(building, LevelOf(building) + 1) : null;
+    public FacilityLimits? NextLimitsOf(string building) => Leveled && LevelOf(building) < MaxLevelOf(building) ? Table.For(building, LevelOf(building) + 1) : null;
 
     /// <summary>True when the building is at its top level.</summary>
-    public bool IsMaxLevel(string building) => LevelOf(building) >= FacilityBuildings.MaxLevel;
+    public bool IsMaxLevel(string building) => LevelOf(building) >= MaxLevelOf(building);
 
     /// <summary>What an upgrade of the building costs now, or null at the top level, where levels are not kept, or where the install gave no price.</summary>
     public double? UpgradeCost(string building) => UpgradeBasePrice(building) is { } b ? b * (_priceMultiplier?.Invoke() ?? 1.0) : null;
@@ -157,7 +183,7 @@ public sealed class FacilityLevels
     {
         if (!Leveled || !FacilityBuildings.IsUpgradable(building))
             return;
-        var clamped = System.Math.Clamp(level, FacilityBuildings.MinLevel, FacilityBuildings.MaxLevel);
+        var clamped = System.Math.Clamp(level, FacilityBuildings.MinLevel, MaxLevelOf(building));
         var before = LevelOf(building);
         Materialise();
         _state!.FacilityLevels![building] = clamped;
@@ -173,7 +199,7 @@ public sealed class FacilityLevels
             return;
         var map = new Dictionary<string, int>();
         foreach (var building in FacilityBuildings.All)
-            map[building] = _fixedTier;
+            map[building] = FixedLevelOf(building);
         _state.FacilityLevels = map;
     }
 

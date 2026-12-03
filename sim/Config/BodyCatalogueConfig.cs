@@ -238,9 +238,23 @@ public static class BodyCatalogueConfig
             warpLimits = parsed;
         }
 
+        // Plan 1641: a body with no colour map of its own (a planet pack's) is drawn in this colour (r g b, 0 to 1).
+        double[]? mapColour = null;
+        if (node.GetValues("mapColour") is { Count: > 0 } colourValues)
+        {
+            var parts = colourValues[0].Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            var rgb = new double[3];
+            if (parts.Length == 3 && parts.Select((p, i) => double.TryParse(p, NumberStyles.Float, CultureInfo.InvariantCulture, out rgb[i])).All(ok => ok))
+                mapColour = rgb;
+            else
+                throw new InvalidOperationException($"BODY id={id}: mapColour must be three numbers.");
+        }
+
         var record = new BodyRecord(id, mu, soi, parentId, radius, ephemeris, rotPeriod, rotPhase)
         {
             Name = name,
+            DisplayName = TryGetRaw(node, "displayName", out var displayName) ? displayName : null,
+            MapColour = mapColour,
             WarpAltitudeLimits = warpLimits,
             AtmosphereTopAltitude = atmosphereTop,
             AtmosphereVisual = atmosphereVisual,

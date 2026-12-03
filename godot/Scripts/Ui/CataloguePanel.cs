@@ -580,6 +580,7 @@ public sealed partial class CataloguePanel : Control
 
         _panel = UiKit.Panel(row, active: true);
         _panel.Name = "CataloguePanel";
+        Periapsis.GodotHead.Ui.ModReservedHud.Add(_panel); // plan 2069: the parts list is a panel a mod window first shown, or moved, stays off
         _panel.MouseFilter = MouseFilterEnum.Stop;
         _panel.SetAnchorsPreset(LayoutPreset.LeftWide);
         _panel.OffsetLeft = UiTheme.Px(UiTheme.Margin);

@@ -39,12 +39,11 @@ public class PartTitleCensusTests
     }
 
     /// <summary>The census: listed parts whose display name is the part's own <c>name</c> (a title that is missing, or a key the dictionary does not hold).</summary>
-    [Fact]
+    [ModFact]
+    [Trait("Tier", "Install")]
     public void Census_raw_names_of_the_modded_copy()
     {
-        var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS");
-        if (root is null || !Directory.Exists(Path.Combine(root, "GameData")))
-            return;
+        var root = ModTier.RootRequired();
         var database = ConfigDatabase.ForInstall(root);
         var dictionary = LocalizationDictionary.FromDatabase(database);
         LocalizationDictionary.SelectActiveLanguage(database);

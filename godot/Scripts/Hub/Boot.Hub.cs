@@ -15,6 +15,7 @@ using Periapsis.Sim.Math;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
 using Periapsis.Sim.Time;
+using Periapsis.Sim.World;
 
 namespace Periapsis.GodotHead;
 
@@ -100,6 +101,15 @@ public partial class Boot
     /// <summary>The rendered vessel (the harness counts its part nodes).</summary>
     public VesselNodes? Vessel => _vessel;
 
+    /// <summary>The flight's HUD, its part picker and orbit camera (a harness that drives the scene as the player does reads them).</summary>
+    public Hud? HudNode => _hud;
+
+    /// <inheritdoc cref="HudNode"/>
+    public PartPicker? PickerNode => _picker;
+
+    /// <inheritdoc cref="HudNode"/>
+    public OrbitCamera? CameraNode => _camera;
+
     /// <summary>The vessel editor shown over the hub (plan 274), or null.</summary>
     public VesselEditor? ActiveEditor => _editor;
 
@@ -155,8 +165,17 @@ public partial class Boot
         BuildTracking();
     }
 
+    private bool _modsQuit;
+
     public override void _ExitTree()
     {
+        // Plan 2024: the game quits. The mods' objects are disabled first, as Unity does at quit: a mod saves its settings in its OnDisable (Kerbal
+        // Changelog's seen versions), which the next start reads back. Once per process.
+        if (!_modsQuit && Periapsis.Sim.World.ExternalModules.Provider is Periapsis.ModHost.Native.NativeModuleProvider native)
+        {
+            _modsQuit = true;
+            native.QuitMods();
+        }
         if (Settings is not null)
             Settings.Changed -= OnSettingsChanged;
         // Plan 420: the space centre's prefab reader is a thread; a flight that is left must not leave it blocked on its queue, nor a loading screen over the menu.
@@ -254,12 +273,14 @@ public partial class Boot
         _music?.PlayAmbience(HubAmbienceClip());
         _camera.MakeCurrent();
         GD.Print($"[Periapsis.Godot] space centre: hub entered, {_session.VesselCount} vessel(s) kept, UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
+        EnterModScene(ExternalScene.SpaceCentre); // plan 1620
     }
 
     private void LeaveHub()
     {
         _hubActive = false;
         PerfLog.Scene = "flight";
+        LeaveModScenes(); // plan 1620
         _hub!.Leave();
         _music?.Play(null);
         _music?.PlayAmbience(null);
@@ -429,6 +450,9 @@ public partial class Boot
         _craftPicker.Chosen += entry =>
         {
             var chosenSite = _craftPicker!.SelectedSite;
+            // Plan 2100: the launch checks run before the loading screen; a craft that fails them opens the window and nothing loads (the picker stays, to pick another).
+            if (ShowLaunchChecks(entry, chosenSite, revert: false))
+                return;
             // Plan 2127: a vessel on that pad or runway is asked about first (recover it and go on, or abort and stay in the picker), before anything loads.
             void Go() => BeginTransition(Txt.Get("#PERI_hub_launching_x", entry.Name), Txt.Get("#PERI_hub_building_the_craft"), () => LaunchFromHub(entry, chosenSite), LaunchSettled);
             if (AskIfSiteBlocked(chosenSite, Go))
@@ -508,6 +532,7 @@ public partial class Boot
             editor.LaunchRequested += path => LaunchFromEditor(editor, path);
             _editors[facility] = editor;
             AddChild(editor);
+            editor.SupplyCareerToMods(); // plan 2055: the mods read the career (tech gate) from the building's first frame
             // Entering the building brings back the craft last left or launched (plan 309).
             editor.RestoreAutosave();
         }
@@ -516,6 +541,7 @@ public partial class Boot
         _hub.SetInputEnabled(false);
         _camera!.InputEnabled = false;
         editor.Enter();
+        EnterModScene(ExternalScene.Editor); // plan 1620
         _music?.Play(SoundRules.EditorMusicClip);
         _music?.PlayAmbience(SoundRules.AmbienceClip(facility == CraftFacility.Sph ? SoundRules.AmbienceContext.Sph : SoundRules.AmbienceContext.Vab));
         GD.Print($"[Periapsis.Godot] vessel editor opened: {facility}, {editor.Draft.Entries.Count} part(s) in the draft");
@@ -542,6 +568,7 @@ public partial class Boot
             return;
         _editor.Leave();
         _editor = null;
+        EnterModScene(ExternalScene.SpaceCentre); // plan 1620
         _camera!.InputEnabled = true;
         _camera.MakeCurrent();
         _hub!.View.Visible = true;
@@ -576,6 +603,9 @@ public partial class Boot
         Go();
     }
 
+    /// <summary>Plan 2100 (harness): closes the craft picker as its Cancel does.</summary>
+    public void CloseCraftPickerForHarness() => CloseCraftPicker();
+
     private void CloseCraftPicker()
     {
         if (_craftPicker is null)
@@ -586,6 +616,50 @@ public partial class Boot
         _hub?.SetInputEnabled(_settingsWindow is null);
     }
 
+    private LaunchCheckWindow? _launchCheck;
+
+    /// <summary>Plan 2100: the launch check window that is open, or null.</summary>
+    public LaunchCheckWindow? LaunchCheck => _launchCheck;
+
+    /// <summary>
+    /// Plan 2100: runs every launch check of a craft (facility limits, locked parts, funds) and, when any fails, posts the reason to the message log and opens the window listing each failed check with the
+    /// craft's value and the limit. True when the launch must not go on. A revert only checks the parts, as before.
+    /// </summary>
+    private bool ShowLaunchChecks(CraftListEntry entry, SpawnSite site, bool revert)
+    {
+        if (_session is null || _boot?.PartCatalogue is not { } catalogue)
+            return false;
+        var failures = _session.CheckLaunchForCraftFile(entry.Path, catalogue, entry.Facility, site, revert);
+        if (failures.Count == 0)
+            return false;
+        var summary = LaunchChecks.Summary(failures);
+        GD.Print($"[Periapsis.Godot] launch refused before loading: {entry.Name}: {summary}");
+        _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Warning, Txt.Get("#PERI_hub_launch_refused_x", entry.Name), summary);
+        if (_modalLayer is null)
+        {
+            _hub?.View.ShowNotice(summary);
+            return true;
+        }
+        CloseLaunchCheck();
+        _launchCheck = new LaunchCheckWindow(entry.Name, failures);
+        _launchCheck.Closed += CloseLaunchCheck;
+        _modalLayer.AddChild(_launchCheck);
+        _launchCheck.Place();
+        _hub?.SetInputEnabled(false);
+        return true;
+    }
+
+    private void CloseLaunchCheck()
+    {
+        if (_launchCheck is not { } window)
+            return;
+        _launchCheck = null;
+        if (window.GetParent() is { } parent)
+            parent.RemoveChild(window);
+        window.QueueFree();
+        _hub?.SetInputEnabled(_craftPicker is null && _settingsWindow is null);
+    }
+
     /// <summary>Spawns a picked craft at a site, unfreezes the session and gives the scene back to the flight.</summary>
     private bool LaunchFromHub(CraftListEntry entry, SpawnSite site, IReadOnlyDictionary<int, IReadOnlyList<string>>? crewManifest = null, RevertRecord? revertOf = null, (string? Name, string? Path)? savedAs = null,
         IReadOnlyList<string>? looseCraft = null)
@@ -593,27 +667,10 @@ public partial class Boot
         PerfLog.Event("launch from hub: " + entry.Name + " at " + site);
         using var launchScope = PerfLog.Begin("hub-launch");
         CloseCraftPicker();
-        // Plan 407: a craft with parts the game has not unlocked does not launch; the notice and the message log name them and the technology each needs.
-        if (_session!.LaunchRefusalForCraftFile(entry.Path, _boot!.PartCatalogue!) is { } refusal)
-        {
-            _hub!.View.ShowNotice(refusal);
-            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Science, Periapsis.Sim.Messages.MessageSeverity.Warning, Txt.Get("#PERI_hub_launch_refused_x", entry.Name), refusal);
+        // Plan 2100: the safety net. The picker checks before anything loads (ShowLaunchChecks); a launch that comes here by another way (the editor, the harness, a craft that changed) is refused
+        // with the same window and a message in the log, never silently. Locked parts (plan 407), the facility limits (plan 417) and the funds (plan 415) are all in the one check.
+        if (ShowLaunchChecks(entry, site, revertOf is not null))
             return false;
-        }
-        // Plan 417: in a career game the buildings' levels limit the craft: parts (the assembly building), mass and size (the pad or runway). A revert launches what was launched before.
-        if (revertOf is null && _session.LaunchFacilityRefusalForCraftFile(entry.Path, entry.Facility, site) is { } facilityRefusal)
-        {
-            _hub!.View.ShowNotice(facilityRefusal);
-            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Warning, Txt.Get("#PERI_hub_launch_refused_x", entry.Name), facilityRefusal);
-            return false;
-        }
-        // Plan 415: in a career game the craft's cost is charged at launch; short funds refuse it with the amounts (a revert to launch charges nothing again).
-        if (revertOf is null && _session.LaunchFundsRefusalForCraftFile(entry.Path) is { } fundsRefusal)
-        {
-            _hub!.View.ShowNotice(fundsRefusal);
-            _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Warning, Txt.Get("#PERI_hub_launch_refused_x", entry.Name), fundsRefusal);
-            return false;
-        }
         (Periapsis.Sim.Math.Vec3 Surface, Periapsis.Sim.Math.Vec3? Nose)? place = site.IsSurfaceObjectSite() ? ResolveSurfaceSite(site) : null;
         var result = _session!.TrySpawnCraftAtSite(entry.Path, _boot!.PartCatalogue, _boot.ResourceDensities, site, place);
         if (!result.Spawned && result.Obstructed is { Count: > 0 } standing)
@@ -743,14 +800,21 @@ public partial class Boot
             return;
         if (_session.VesselsOnSite(site) is not { Count: > 0 } on)
             return;
-        var vessel = on[0];
+        // Several can stand there (a craft, a person, debris): a recoverable one is asked about first, so debris never hides a person or craft behind a Remove.
+        var vessel = on.FirstOrDefault(v => v.RecoverRefusal is null) ?? on[0];
         var siteName = HubFacilityRules.DisplayName(site.IsRunway() ? "Runway" : "LaunchPad");
-        var text = vessel.RecoverRefusal is null
-            ? TrackingStationModel.RecoverText(vessel.CrewCount, _session.RecoveryPreview(vessel.Index)) + (vessel.FlyRefusal is null ? " " + Txt.Get("#PERI_hub_site_vessel_fly_hint") : "")
-            : vessel.RecoverRefusal;
+        // A vessel that cannot be recovered (debris) is offered Remove instead of Recover: it clears the site and pays nothing back.
+        var recoverable = vessel.RecoverRefusal is null;
+        var text = vessel.RecoverRefusal is { Length: > 0 } why
+            ? char.ToUpperInvariant(why[0]) + why[1..] + ". " + Txt.Get("#PERI_hub_site_vessel_remove_hint", siteName)
+            : TrackingStationModel.RecoverText(vessel.CrewCount, _session.RecoveryPreview(vessel.Index)) + (vessel.FlyRefusal is null ? " " + Txt.Get("#PERI_hub_site_vessel_fly_hint") : "");
         _siteVesselConfirm = new ConfirmDialog(
-            Txt.Get("#PERI_hub_site_vessel_title", vessel.Name, siteName), text, Txt.Get("#PERI_ts_recover"), Txt.Get("#PERI_hub_site_vessel_leave"), vessel.FlyRefusal is null ? Txt.Get("#PERI_ts_fly") : null);
-        _siteVesselConfirm.Confirmed += () => RecoverSiteVessel(vessel.Index);
+            Txt.Get("#PERI_hub_site_vessel_title", vessel.Name, siteName), text, recoverable ? Txt.Get("#PERI_ts_recover") : Txt.Get("#PERI_hub_site_vessel_remove"),
+            Txt.Get("#PERI_hub_site_vessel_leave"), vessel.FlyRefusal is null ? Txt.Get("#PERI_ts_fly") : null);
+        if (recoverable)
+            _siteVesselConfirm.Confirmed += () => RecoverSiteVessel(vessel.Index);
+        else
+            _siteVesselConfirm.Confirmed += () => RemoveSiteVessel(vessel.Index);
         _siteVesselConfirm.Alternated += () => FlySiteVessel(vessel.Index);
         _siteVesselConfirm.Cancelled += CloseSiteVesselConfirm;
         _modalLayer.AddChild(_siteVesselConfirm);
@@ -788,6 +852,27 @@ public partial class Boot
         _hub?.Markers.Invalidate();
         SaveBeforeLeaving(true, "recovery at the space centre");
         ShowRecoverySummary();
+    }
+
+    /// <summary>Remove from the marker, for a vessel that cannot be recovered (debris): it is taken away with nothing paid back, then a save.</summary>
+    private void RemoveSiteVessel(int index)
+    {
+        CloseSiteVesselConfirm();
+        if (_session is null)
+            return;
+        if (_session.RemoveVessel(index, VesselRemoval.Terminate) is { } refusal)
+        {
+            GD.Print("[Periapsis.Godot] remove refused: " + refusal);
+            _hub?.View.ShowNotice(refusal);
+            return;
+        }
+        GD.Print("[Periapsis.Godot] removed from the site: " + _session.LastRemoval?.Name);
+        if (_session.VesselCount == 0)
+            _vessel?.Clear();
+        else
+            _vessel?.Invalidate();
+        _hub?.Markers.Invalidate();
+        SaveBeforeLeaving(true, "removal at the space centre");
     }
 
     /// <summary>Plan 2127: Fly from the marker: control goes to the vessel and the flight goes on with it, as the tracking station's Fly does.</summary>
@@ -905,6 +990,9 @@ public partial class Boot
             OnFlightLeftPress(press.Position);
         if (@event is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } || _settingsWindow is not null || _craftPicker is not null || _editor is not null)
             return;
+        // Plan 2119 (slice 2): while a mod's placement pointer is up (KIS) Escape cancels it, which the mod reads from the forwarded keys; it does not also open the menu.
+        if (!_hubActive && _pauseMenu is null && _input?.Claim is { PointerRunning: true })
+            return;
         // Escape in the hub opens the settings; in flight it opens the pause menu, and again closes it (plan 279). The map and the manoeuvre panel take it first for
         // their own use, and a window that is open takes it itself.
         if (_pauseMenu is null)
@@ -966,7 +1054,7 @@ public partial class Boot
     {
         var scene = _hubActive ? "space centre" : "flight";
         var settings = Settings ?? SettingsOrOpen();
-        LastBugReport = BugReporter.Report(_pauseShot, _savesRoot, settings.BugReportRepository, BugReporter.Describe(scene, settings.Graphics));
+        LastBugReport = BugReporter.Report(_pauseShot, _savesRoot, settings.BugReportRepository, BugReporter.Describe(scene, settings.Graphics), Path.Combine(_installRoot, "GameData"));
     }
 
     /// <summary>Closes the pause menu and lets the flight go on.</summary>
@@ -1363,12 +1451,15 @@ public partial class Boot
         {
             seconds = session.ModLimitedStep(seconds);
             session.Frozen = false;
+            // Plan 2080: this clock step is taken outside the flight: the mods' flight scene is not entered by it.
+            session.ClockStepOutsideFlight = true;
             try
             {
                 session.Step(seconds, rate);
             }
             finally
             {
+                session.ClockStepOutsideFlight = false;
                 session.Frozen = true;
             }
             if (session.TakeWarpKillRequest())

@@ -181,6 +181,29 @@ public sealed partial class CareerUiCheck
         Window("Administration", "career-ui-administration.png", () => Flight.ClickFacility("Administration"), () => Flight.Hub!.View.Administration);
         Window("Astronaut Complex", "career-ui-astronaut-complex.png", () => Flight.ClickFacility("AstronautComplex"), () => Flight.Hub!.View.Complex, escape: true);
         Window("Facility panel", "career-ui-facility-panel.png", () => Flight.OpenFacilityInfo("Administration"), () => Flight.Hub!.View.FacilityInfo, escape: true);
+        // Plan 1666: each building's level count (a facility-level mod may give one more than three) and the tracking station's panel, which names it.
+        Do(() =>
+        {
+            if (Flight.Session!.Facilities is { } levels)
+                _report["facilityLevelCounts"] = FacilityBuildings.All.ToDictionary(b => b, levels.MaxLevelOf);
+            _report["trackingStationLevelLine"] = FacilityInfoModel.Build(Flight.Session, FacilityBuildings.TrackingStation)?.LevelLine;
+        });
+        Window("Tracking station panel", "career-ui-facility-panel-tracking.png", () => Flight.OpenFacilityInfo(FacilityBuildings.TrackingStation), () => Flight.Hub!.View.FacilityInfo, escape: true);
+
+        // Plan 2021: the hub's message and contract windows are opened by their rail buttons; the button lights while the window is shown, its X closes the window
+        // and the button goes dark again.
+        DoThenWait(() => Flight.Hub!.View.ToggleInbox(true), 2);
+        WaitSeconds(0.9);
+        Do(() => Check(UiKit.LookOf(Flight.Hub!.View.MessageButton) == UiKit.ButtonLook.Active, "the message button must light while its window is open"));
+        Do(() => CheckWindow("Messages", "career-ui-messages.png", Flight.Hub!.View.Inbox, false));
+        WaitSeconds(0.3);
+        Do(() => Check(Flight.Hub!.View.Inbox is not { Visible: true } && UiKit.LookOf(Flight.Hub!.View.MessageButton) == UiKit.ButtonLook.Idle, "the X of the messages window must close it and the message button must go dark"));
+        DoThenWait(() => Flight.Hub!.View.ToggleContracts(Flight.Session!, true), 2);
+        WaitSeconds(0.9);
+        Do(() => Check(UiKit.LookOf(Flight.Hub!.View.ContractsButton) == UiKit.ButtonLook.Active, "the contracts button must light while its window is open"));
+        Do(() => CheckWindow("Contracts", "career-ui-contracts.png", Flight.Hub!.View.ContractsPanel, false));
+        WaitSeconds(0.3);
+        Do(() => Check(Flight.Hub!.View.ContractsPanel is not { Visible: true } && UiKit.LookOf(Flight.Hub!.View.ContractsButton) == UiKit.ButtonLook.Idle, "the X of the contracts window must close it and the contracts button must go dark"));
 
         // Plan 2021: the hub's message and contract windows are opened by their rail buttons; the button lights while the window is shown, its X closes the window
         // and the button goes dark again.

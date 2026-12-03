@@ -18,6 +18,9 @@ namespace Periapsis.Sim.Physics;
 /// </summary>
 public sealed class FlightSession
 {
+    /// <summary>Plan 2104: the share of our own measured surface authority below which a hosted aerodynamics mod's reported authority is not used to size the control law's command.</summary>
+    public const double ExternalAuthorityFloorShare = 0.2;
+
     private FlightSession(
         FlightMode mode,
         RailsVessel? rails,
@@ -758,6 +761,11 @@ public sealed class FlightSession
             for (var si = 0; si < surfaceList.Count && !hasSteeringSurfaces; si++)
                 hasSteeringSurfaces = !surfaceList[si].Entry.IsAirbrake;
         Dictionary<string, Data.Parts.DragCube>? deflectionCubes = null;
+        // Plan 1682: a hosted aerodynamics mod's load, and the command its tick saw (the last one given before this call).
+        var externalLoad = dragOcclusion?.ExternalAero;
+        var externalCommandSeen = controlSurfaces?.LastCommand ?? Vec3.Zero;
+        if (externalLoad?.SurfaceAuthority is null)
+            controlSurfaces?.ResetExternalLead();
 
         while (remaining > 0)
         {
@@ -769,6 +777,7 @@ public sealed class FlightSession
                 // without air or airspeed, and then the surfaces relax to neutral (ControlSurfaces.Advance).
                 ControlSurfaceAuthority? surfaceAuthority = null;
                 var surfaceFade = 0.0;
+                double stepDensity = 0, stepFlowSqr = 0; // plan 1682
                 if (surfaceList is not null && atmosphere is { } surfaceAtmosphere
                     && PhysicsIntegrator.TryAirflowBody(
                         phys.Position, phys.Velocity, currentAttitude.Orientation, surfaceAtmosphere,
@@ -777,6 +786,8 @@ public sealed class FlightSession
                     // Plan 357: below ~20 Pa of dynamic pressure the surfaces have so little authority that any demand saturates them
                     // and the hold chatters (a plane at rest or creeping on the runway). The authority is left out there (the surfaces
                     // relax to neutral, the trim integral is reset) and the command fades in up to ~100 Pa.
+                    stepDensity = airflowDensity;
+                    stepFlowSqr = airflowBody.SqrMagnitude;
                     surfaceFade = ControlSurfaces.LowSpeedFade(0.5 * airflowDensity * airflowBody.SqrMagnitude);
                     if (surfaceFade > 0)
                         surfaceAuthority = ControlSurfaces.Measure(
@@ -800,6 +811,23 @@ public sealed class FlightSession
                             dragOcclusion.Rotors.WithSteering(Vec3.Zero, k), bodyFrameParts!, rotorFlow, rotorDensity, vesselPhysics!, liftingSurfacesByPartName, dragOcclusion, currentAttitude.AngularVelocity);
                 }
                 var steerAuthority = (surfaceAuthority?.Authority ?? default) + rotorAuthority;
+                // Plan 1682: on a hosted aerodynamics mod's load the surfaces that steer are the mod's: the law sizes its command by the mod's authority
+                // (scaled from the load's dynamic pressure to this sub-step's), not by ours (about 4x the mod's for a stock plane under the aerodynamics mod).
+                Vec3? externalAuthority = null;
+                if (surfaceAuthority is not null && externalLoad?.SurfaceAuthority is { } modAuthority && externalLoad.DynamicPressurePa > 0)
+                {
+                    externalAuthority = modAuthority * (0.5 * stepDensity * stepFlowSqr / externalLoad.DynamicPressurePa);
+                    // Plan 2104: the mod reports the torque its surfaces can add from where they are, and the figure swings with the deflection (a transonic plane
+                    // under it read 11 kN m at neutral and 250 kN m a quarter of a second later; ours, 1.2 MN m, does not move). The law sizes its command as
+                    // demand over authority, so a dip is a spike in the command and the loop rang bang-bang between the stops. The mod's figure is not used
+                    // below a share of our own measure (about a quarter of it is what the mod reads at its fullest, plan 1682).
+                    var ownAuthority = surfaceAuthority.Authority * ExternalAuthorityFloorShare;
+                    externalAuthority = new Vec3(
+                        System.Math.Max(externalAuthority.Value.X, ownAuthority.X),
+                        System.Math.Max(externalAuthority.Value.Y, ownAuthority.Y),
+                        System.Math.Max(externalAuthority.Value.Z, ownAuthority.Z));
+                    steerAuthority = externalAuthority.Value + rotorAuthority;
+                }
                 var rotorCommand = Vec3.Zero;
                 Periapsis.Sim.Diagnostics.FrameProfiler.Lap("fs.surface-authority", ref lapS);
                 var surfaceCommand = Vec3.Zero;
@@ -853,6 +881,11 @@ public sealed class FlightSession
                         surfaceCommand = result.SurfaceCommand * surfaceFade;
                         rotorCommand = result.SurfaceCommand * rotorFade;
                         controlTorque = result.Torque;
+                        // Plan 1682: the mod's load was computed in its tick with the command before this one; what the mod's surfaces would add with this
+                        // step's command (through their own lag) is added here, so the command acts in the step it is given.
+                        if (externalAuthority is { } leadAuthority && controlSurfaces is not null)
+                            controlTorque += k.Rotate(controlSurfaces.AdvanceExternalLead(surfaceCommand, externalCommandSeen, leadAuthority,
+                                externalLoad!.SurfaceTimeConstantSeconds, dt));
                         gimbalPitch = result.GimbalPitchRadians;
                         gimbalYaw = result.GimbalYawRadians;
                         lastGimbalPitch = gimbalPitch;
@@ -906,6 +939,8 @@ public sealed class FlightSession
                     ControlSurfaces.Advance(
                         controlSurfaces, surfaceList, surfaceAuthority, surfaceCommand, dt,
                         brake: controls is { } brakeControls && brakeControls.Brake > 0.5);
+                    if (externalAuthority is { } flownAuthority)
+                        controlSurfaces.LastAuthority = flownAuthority; // plan 1682: the readout is the authority the law flew by
 
                     // Every deflected surface flies the cube of its deflection (plan 125). A surface at neutral keeps the
                     // ordinary label choice (the first label, which is "neutral" on all 16 stock parts), so nothing

@@ -70,4 +70,24 @@ public class DebrisPadDeck087Tests
         Assert.True(System.Math.Abs(held - terrain) < Tolerance,
             $"held {held - terrain:F2} m above terrain, deck is {deck - terrain:F2} m");
     }
+
+    /// <summary>
+    /// Plan 1951: a vessel on the pad stands on the deck, so its height above the surface it rests on
+    /// (the radar's reading) is lower than its height above the terrain under the deck by the deck's own height.
+    /// The harness read the terrain only and reported the deck's height as altitude (5.9 m at the stock pad).
+    /// </summary>
+    [Fact]
+    public void Vessel_on_the_pad_reads_its_height_above_the_deck_not_the_terrain()
+    {
+        var session = TestCraftHelper.CreateSession(spawnOnPad: true);
+        Assert.True(session.TryPrimaryPhys(out _, out var body));
+        var terrain = body.EquatorialRadius!.Value;
+        var deck = session.PadBodyFixedPosition.Magnitude;
+        Assert.True(deck - terrain > 1.0, $"deck {deck - terrain:F2} m above terrain");
+
+        var aboveGround = session.VesselAboveGround(DemoFreePlaySession.PrimaryVesselIndex)!.Value.AboveGroundMetres;
+        var aboveSurface = session.VesselAboveSurface(DemoFreePlaySession.PrimaryVesselIndex)!.Value.AboveSurfaceMetres;
+        Assert.True(System.Math.Abs((aboveGround - aboveSurface) - (deck - terrain)) < Tolerance,
+            $"above terrain {aboveGround:F3} m, above deck {aboveSurface:F3} m, deck {deck - terrain:F3} m");
+    }
 }

@@ -40,7 +40,7 @@ public static class FacilityInfoModel
         {
             var fixedLevel = levels?.LevelOf(building) ?? FacilityBuildings.MaxLevel;
             return new FacilityInfo(
-                building, title, LevelLine(fixedLevel),
+                building, title, LevelLine(fixedLevel, levels?.MaxLevelOf(building) ?? FacilityBuildings.MaxLevel),
                 new[] { Periapsis.Data.Localization.OwnText.Get("#PERI_l4_fi_fixed") }, System.Array.Empty<string>(), "", false, null, false);
         }
         var level = levels.LevelOf(building);
@@ -56,19 +56,19 @@ public static class FacilityInfoModel
             cost = Periapsis.Data.Localization.OwnText.Get("#PERI_l4_fi_cost_unknown");
         var refusal = levels.UpgradeRefusal(building);
         return new FacilityInfo(
-            building, title, LevelLine(level),
+            building, title, LevelLine(level, levels.MaxLevelOf(building)),
             now, next, cost, refusal is null, refusal, true);
     }
 
-    private static string LevelLine(int level) =>
-        Periapsis.Data.Localization.OwnText.Get("#PERI_l4_fi_level", level.ToString(CultureInfo.InvariantCulture), FacilityBuildings.MaxLevel.ToString(CultureInfo.InvariantCulture));
+    private static string LevelLine(int level, int count) =>
+        Periapsis.Data.Localization.OwnText.Get("#PERI_l4_fi_level", level.ToString(CultureInfo.InvariantCulture), count.ToString(CultureInfo.InvariantCulture));
 
     /// <summary>The line a hover shows beside a building's name ("Level 2 of 3"), or null where levels are not kept (sandbox, science).</summary>
     public static string? HoverLevelLine(DemoFreePlaySession session, string nodeName)
     {
         if (session.Facilities is not { Leveled: true } levels || FacilityBuildings.LevelSourceOf(nodeName) != nodeName)
             return null;
-        return LevelLine(levels.LevelOf(nodeName));
+        return LevelLine(levels.LevelOf(nodeName), levels.MaxLevelOf(nodeName));
     }
 
     /// <summary>True when a hover or a right click should pick this building though a click does nothing (a career game: every upgradable building shows its level).</summary>

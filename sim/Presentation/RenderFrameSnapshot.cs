@@ -46,6 +46,12 @@ public readonly struct RenderBodySnapshot
     /// without precision loss — see plan 041.
     /// </summary>
     public double RotationAngle { get; }
+
+    /// <summary>Plan 1641: <see cref="Periapsis.Sim.Bodies.BodyRecord.MapColour"/> (a planet pack's body), or null.</summary>
+    public double[]? MapColour { get; init; }
+
+    /// <summary>Plan 1645: <see cref="Periapsis.Sim.Bodies.BodyRecord.DisplayName"/>, or null.</summary>
+    public string? DisplayName { get; init; }
 }
 
 /// <summary>
@@ -97,8 +103,10 @@ public readonly struct RenderPartSnapshot
         bool cradleOnly = false,
         double moduleState = 0.0,
         string? jettisonedObjects = null,
-        string? jettisonOnly = null)
+        string? jettisonOnly = null,
+        string? hiddenModelObjects = null)
     {
+        HiddenModelObjects = hiddenModelObjects;
         JettisonedObjects = jettisonedObjects;
         JettisonOnly = jettisonOnly;
         ModuleState = moduleState;
@@ -153,6 +161,12 @@ public readonly struct RenderPartSnapshot
 
     /// <summary>Plan 1534: comma separated names of the model objects a module of the part let go of as a debris vessel; the head does not draw them. Null: none.</summary>
     public string? JettisonedObjects { get; }
+
+    /// <summary>
+    /// Plan 1763: comma separated names of the model objects a module of the part changed from the model file: a name alone is one it turned off (the head does not
+    /// draw it), a name with a leading <c>+</c> one it turned on (the head draws it). Null: none.
+    /// </summary>
+    public string? HiddenModelObjects { get; }
 
     /// <summary>Plan 1534: this part is the released objects (the debris vessel's one part): the head draws only the objects named here (comma separated). Null: a whole part.</summary>
     public string? JettisonOnly { get; }

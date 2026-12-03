@@ -108,7 +108,7 @@ public static class EngineEffects
                     continue;
                 foreach (var entry in effect.Nodes)
                 {
-                    if (entry.Name != "MODEL_MULTI_PARTICLE" && entry.Name != "MODEL_PARTICLE" && entry.Name != "PREFAB_PARTICLE")
+                    if (!IsParticleEntry(entry.Name))
                         continue;
                     var oneShot = entry.GetValues("oneShot");
                     if (oneShot.Count > 0 && oneShot[0].Trim().Equals("true", StringComparison.OrdinalIgnoreCase))
@@ -145,6 +145,15 @@ public static class EngineEffects
         }
         return new EngineFlame(flame, transform, emission, diamonds && flame is not null);
     }
+
+    /// <summary>
+    /// Plan 2112: true for an effect node that declares particles: the original's three kinds and SmokeScreen's (a mod's <c>MODEL_MULTI_SHURIKEN_PERSIST</c> and the like, drawn by the
+    /// mod's own code). An engine whose effects hold only such entries has declared its exhaust: it gets no propellant-based plume of ours (B9's F119 showed a round orange cone and disc
+    /// at its square nozzle while its own flame and smoke were drawn beside it).
+    /// </summary>
+    public static bool IsParticleEntry(string nodeName) =>
+        nodeName is "MODEL_MULTI_PARTICLE" or "MODEL_PARTICLE" or "PREFAB_PARTICLE"
+        || nodeName.Contains("SHURIKEN", StringComparison.Ordinal) || nodeName.EndsWith("_PERSIST", StringComparison.Ordinal);
 
     /// <summary>The look a particle entry's model or prefab name stands for; null when it is no flame (smoke, light, sparks).</summary>
     public static PlumeStyle? StyleOfEntry(string name) => name switch

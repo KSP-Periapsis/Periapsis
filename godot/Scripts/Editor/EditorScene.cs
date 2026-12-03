@@ -49,6 +49,7 @@ public sealed partial class EditorScene : Node3D
     private readonly EditorPartModels _models;
     private readonly EditorDeployPreview _deploy;
     private readonly List<Node3D> _holders = new();
+    private int _externalHiddenVersion; // plan 1763: the provider's editor-craft version the hidden objects were last applied for
     private readonly List<Node3D> _ghosts = new();
     private readonly List<LinkedMeshNodes?> _linked = new();
     private readonly List<LaunchClampNodes?> _clamps = new();
@@ -297,6 +298,12 @@ public sealed partial class EditorScene : Node3D
     public override void _Process(double delta)
     {
         using var _ = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.scene");
+        // Plan 1763: the provider takes the editor craft a little after a rebuild; when its version moves, the parts' hidden objects are applied where they changed.
+        if (Periapsis.Sim.World.ExternalModules.Provider is { } hiddenProvider && hiddenProvider.EditorHiddenVersion != _externalHiddenVersion)
+        {
+            _externalHiddenVersion = hiddenProvider.EditorHiddenVersion;
+            RefreshHiddenObjects();
+        }
         if (_deploy.Count == 0)
             return;
         var wasAnimating = _deploy.Animating;
@@ -640,6 +647,26 @@ void fragment() {
     /// <summary>The clamp nodes of the placed part at an index (null for a part that is not a clamp).</summary>
     public LaunchClampNodes? ClampAt(int index) => index >= 0 && index < _clamps.Count ? _clamps[index] : null;
 
+    /// <summary>Plan 1763: the model objects the editor part's modules have turned off (the provider's editor craft), comma separated; null when none.</summary>
+    private static string? HiddenObjectsOf(string entryId) =>
+        Periapsis.Sim.World.ExternalModules.Provider?.EditorHiddenObjects(entryId) is { Count: > 0 } names ? string.Join(",", names) : null;
+
+    /// <summary>
+    /// Plan 1789: the size factor a DLL module (TweakScale) left the part at, from its saved modules; 1 for a part no module resized (no saved modules,
+    /// or none that reports a size). The answer is kept per part and node text by the provider, so a rebuild costs a lookup.
+    /// </summary>
+    public double SizeRatioOf(EditorAssemblyDraftEntry entry) =>
+        entry.KeptModules is { Count: > 0 } kept && _models.Definition(entry.PartName) is { } definition
+            && Periapsis.Sim.World.ExternalModules.PartScale(definition, kept) is { } size ? size.ScaleRatio : 1.0;
+
+    /// <summary>Plan 1763: applies each part's hidden objects where they changed (a part whose set is the same costs one comparison).</summary>
+    private void RefreshHiddenObjects()
+    {
+        for (var i = 0; i < _holders.Count && i < _entryIds.Count; i++)
+            if (_holders[i].GetChildCount() > 0 && _holders[i].GetChild(0) is Node3D clone)
+                PartVisibility.ApplyModuleHiddenIfChanged(clone, HiddenObjectsOf(_entryIds[i]));
+    }
+
     /// <summary>
     /// Redraws every part of the draft at its stored pose. A part not connected to the root is drawn see-through (it is parked, and a launch leaves it out).
     /// The floor moves under the lowest part.
@@ -670,8 +697,13 @@ void fragment() {
             var entry = entries[i];
             var launch = entry.LaunchSettings ?? default;
             var holder = _models.Instance(entry.PartName, BottomOccupied(entries, entry.EntryId), launch.FlagShown ?? true, launch.FlagMirrored ?? false, launch.SelectedVariant, launch.Fairing,
-                Periapsis.Data.Parts.B9PartSwitch.ChoicesOf(entry.KeptModules), launch.ShroudHidden ?? false); // plan 678 (the saved part switch subtypes); plan 930 (the shroud switch): the saved part switch subtypes decide which objects show
+                Periapsis.Data.Parts.B9PartSwitch.ChoicesOf(entry.KeptModules), launch.ShroudHidden ?? false, HiddenObjectsOf(entry.EntryId), SizeRatioOf(entry)); // plan 678 (the saved part switch subtypes); plan 930 (the shroud switch): the saved part switch subtypes decide which objects show
             holder.Transform = Frames.PartTransform(entry.AssemblyPose, entry.MirrorAxis);
+            // Plan 1868: a part whose DLL module generates its mesh (Procedural Parts' tank: the sides and ends follow its length and diameter) is drawn as
+            // the module built it, not as the config's model.
+            if (_models.Definition(entry.PartName) is { } generatedDefinition
+                && Periapsis.Sim.World.ExternalModules.PartScale(generatedDefinition, entry.KeptModules) is { GeneratedMeshes: { Count: > 0 } generated } generatedScale)
+                _models.ReplaceWithGeneratedMeshes(holder, generated, generatedScale.ModelObjects);
             // Plan 336: a fuel line or strut is drawn from its mount to the part it reaches (hidden when that part is gone).
             var linked = EditorLinkedMesh.Capture(holder, _models.Definition(entry.PartName));
             linked?.Apply(entry.LinkedMesh);
@@ -789,7 +821,7 @@ void fragment() {
     }
 
     /// <summary>Shows the ghost: one holder per entry of <paramref name="parts"/>, posed in the assembly frame (the first is the part in hand).</summary>
-    public void SetGhost(IReadOnlyList<(string Part, Pose Pose)> parts, IReadOnlyList<double?>? deploy = null, IReadOnlyList<int>? flips = null)
+    public void SetGhost(IReadOnlyList<(string Part, Pose Pose)> parts, IReadOnlyList<double?>? deploy = null, IReadOnlyList<int>? flips = null, IReadOnlyList<double>? sizes = null)
     {
         _rigidKey = null;
         _ghostPivot.Transform = Transform3D.Identity;
@@ -803,12 +835,20 @@ void fragment() {
         for (var i = 0; i < parts.Count; i++)
         {
             var flip = flips is not null && i < flips.Count ? flips[i] : -1; // plan 638: a Radial twin is drawn flipped
-            if (i < _ghosts.Count && (string)_ghosts[i].GetMeta("part") == parts[i].Part)
+            // Plan 1804: a picked-up part is drawn at the size its modules gave it (TweakScale), so the ghost keeps the size the draft entry has.
+            var size = sizes is not null && i < sizes.Count ? sizes[i] : 1.0;
+            if (i < _ghosts.Count && (string)_ghosts[i].GetMeta("part") == parts[i].Part && Math.Abs(_ghosts[i].GetMeta("size", 1.0).AsDouble() - size) < 1e-9)
             {
                 _ghosts[i].Transform = Frames.PartTransform(parts[i].Pose, flip);
                 continue;
             }
-            var holder = _models.Instance(parts[i].Part, bottomOccupied: false);
+            var holder = _models.Instance(parts[i].Part, bottomOccupied: false, sizeRatio: size);
+            holder.SetMeta("size", size);
+            // Plan 2110: a part whose DLL module generates its mesh (Procedural Parts) is drawn in hand as the module builds it at its default size, as a placed one
+            // is (the config's model is another height: the decoupler was drawn 1 m tall in hand and 0.2 m once placed).
+            if (_models.Definition(parts[i].Part) is { } handDefinition
+                && Periapsis.Sim.World.ExternalModules.PartScale(handDefinition, null) is { GeneratedMeshes: { Count: > 0 } handMeshes } handScale)
+                _models.ReplaceWithGeneratedMeshes(holder, handMeshes, handScale.ModelObjects);
             SetTransparency(holder, GhostTransparency);
             holder.Transform = Frames.PartTransform(parts[i].Pose, flip);
             // Plan 557: a picked-up part keeps its launch choice: an open service bay stays open in the hand and what is inside it is seen.
@@ -842,9 +882,9 @@ void fragment() {
     /// Plan 409: shows the ghost as <see cref="SetGhost"/> does and remembers it as a rigid body under <paramref name="key"/> with its root at <paramref name="root"/>: later <see cref="MoveRigidGhost"/> calls
     /// move the pivot only, and the box of the ghost (the hall clamp, the floor) is worked out from the corners of every mesh box taken once, not from every mesh each frame (600 parts: 50 ms a frame).
     /// </summary>
-    public void SetGhostRigid(IReadOnlyList<(string Part, Pose Pose)> parts, object key, Pose root, IReadOnlyList<double?>? deploy = null)
+    public void SetGhostRigid(IReadOnlyList<(string Part, Pose Pose)> parts, object key, Pose root, IReadOnlyList<double?>? deploy = null, IReadOnlyList<double>? sizes = null)
     {
-        SetGhost(parts, deploy);
+        SetGhost(parts, deploy, sizes: sizes);
         _rigidBase = Frames.PartTransform(root);
         var corners = new List<Vector3>();
         foreach (var ghost in _ghosts)

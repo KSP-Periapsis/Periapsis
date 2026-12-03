@@ -163,6 +163,16 @@ public sealed partial class PartWindowModel
     private static PartLaunchSettings SettingsOf(EditorAssemblyDraft draft, string entryId) =>
         draft.TryGetEntry(entryId, out var entry) ? entry.LaunchSettings ?? default : default;
 
+    /// <summary>
+    /// Plan 1789: a resource's capacity in the editor: the one a DLL module's rescale left the part with (TweakScale's tank holds the scaled amount), else the
+    /// config's. A part with no saved module is the config's (no provider call).
+    /// </summary>
+    public static double CapacityOf(EditorAssemblyDraft draft, string entryId, PartDefinition part, string resource, double configCapacity) =>
+        draft.KeptModulesOf(entryId) is { Count: > 0 } kept && Periapsis.Sim.World.ExternalModules.PartScale(part, kept) is { ResourceMaxAmounts: var max }
+            && max.TryGetValue(resource, out var scaled)
+            ? scaled
+            : configCapacity;
+
     /// <summary>A fill amount as the draft has it: the stored one, else full, kept between empty and the capacity.</summary>
     public static double EditorFill(PartLaunchSettings settings, string resource, double capacity) =>
         settings.ResourceFills is not null && settings.ResourceFills.TryGetValue(resource, out var fill)
@@ -186,6 +196,25 @@ public sealed partial class PartWindowModel
         // Plan 663: a module this build does not implement stays inert; the window says so, and the craft keeps its config and state.
         if (part.UnsupportedModules.Count > 0)
             m.Info.Add(new PartWindowInfoRow("Unsupported", Txt.Get("#PERI_l4_pw_inert", string.Join(", ", part.UnsupportedModules)), ModulesSection));
+
+        // Plan 1615: a mod DLL's own editor fields (shown as their values; nothing without a provider).
+        // Plan 1616: its editor sliders and switches, with the values the part's kept craft nodes give; an edit reaches the DLL and the craft (ApplyEditor).
+        var kept = draft.KeptModulesOf(entryId);
+        var externalFields = Periapsis.Sim.World.ExternalModules.EditorFields(part, kept);
+        foreach (var (label, value) in Periapsis.Sim.World.ExternalModules.EditorReadouts(part))
+            if (!externalFields.Any(f => f.Label == label))
+                m.Info.Add(new PartWindowInfoRow("ext:" + label, label + ": " + value));
+        foreach (var field in externalFields)
+            if (field.Kind == Periapsis.Sim.World.ExternalFieldKind.Slider)
+                m.Sliders.Add(new PartWindowSliderRow(DemoFreePlaySession.ActionExternalFieldPrefix + field.Id, field.Label, field.Value, field.Min, field.Max, "", Stops: field.Stops, Step: field.Step));
+            else if (field.Kind == Periapsis.Sim.World.ExternalFieldKind.Choice && field.Options is { Count: > 0 } optionLabels)
+                m.Choices.Add(new PartWindowChoiceRow(DemoFreePlaySession.ActionExternalFieldPrefix + field.Id, field.Label, optionLabels, (int)System.Math.Round(field.Value)));
+            else
+                m.Actions.Add(new PartWindowActionRow(DemoFreePlaySession.ActionExternalFieldPrefix + field.Id, field.Label + ": " + field.Text, true, null));
+
+        // Plan 2132: the buttons a mod's modules show on the part in the editor (KIS's "Inventory", which opens the container's own window).
+        foreach (var ev in Periapsis.Sim.World.ExternalModules.EditorEvents(entryId))
+            m.Actions.Add(new PartWindowActionRow(EditorActionExternalEventPrefix + ev.Id, ev.Label, true, null));
 
         // Plan 693: a chute's safe deploy speed in the home planet's sea-level air, from the same rule the flight uses.
         if (Periapsis.Data.Parts.ParachuteData.TryRead(part, out var chuteModule))
@@ -242,7 +271,8 @@ public sealed partial class PartWindowModel
         if (inventory is not null)
             m.Inventory = BuildInventoryRow(entryId, part, settings, inventory);
 
-        foreach (var res in CraftResourceBuilder.ParseResourceNodes(part.SourceNode))
+        // Plan 1789: the rescaled capacity; plan 1868: the tanks a DLL module adds or sizes at runtime too (EditorPartResources).
+        foreach (var res in EditorPartResources.Of(part, kept))
             m.Resources.Add(new PartWindowResourceRow(res.Name, EditorFill(settings, res.Name, res.MaxAmount), res.MaxAmount, Editable: true));
 
         if (PartStagingEligibility.IsEngine(part))
@@ -313,6 +343,36 @@ public sealed partial class PartWindowModel
             return ApplyInventoryEditor(draft, entryId, part, SettingsOf(draft, entryId), actionId, inventory);
         if (IsEditorServoAction(actionId))
             return ApplyServoEditor(draft, entryId, part, actionId, value, servos);
+        // Plan 1616: a mod DLL's editor control: the DLL module takes the value (its own clamp and onFieldChanged) and its saved node becomes the part's
+        // kept craft node, for every member of the symmetry set. A switch flips (its value is ignored).
+        if (actionId.StartsWith(DemoFreePlaySession.ActionExternalFieldPrefix, StringComparison.Ordinal))
+        {
+            var fieldId = actionId.Substring(DemoFreePlaySession.ActionExternalFieldPrefix.Length);
+            // Plan 1804: a value sent with Shift held (a free drag, no stock stops) carries FreeSliderSuffix; the provider keeps it unsnapped.
+            var free = fieldId.EndsWith(Periapsis.Sim.World.ExternalModules.FreeSliderSuffix, StringComparison.Ordinal);
+            if (free)
+                fieldId = fieldId.Substring(0, fieldId.Length - Periapsis.Sim.World.ExternalModules.FreeSliderSuffix.Length);
+            var field = Periapsis.Sim.World.ExternalModules.EditorFields(part, draft.KeptModulesOf(entryId)).FirstOrDefault(f => f.Id == fieldId);
+            if (field is null)
+                return Txt.Get("#PERI_l4_pe_unknown_action", actionId);
+            var wanted = field.Kind == Periapsis.Sim.World.ExternalFieldKind.Toggle ? (field.Value > 0.5 ? 0.0 : 1.0) : value;
+            using var freeScope = Periapsis.Sim.World.ExternalModules.FreeSliderScope(free);
+            foreach (var member in draft.GetGroupMembers(entryId))
+            {
+                if (Periapsis.Sim.World.ExternalModules.SetEditorField(part, member.KeptModules, fieldId, wanted, out var error) is not { } nodes)
+                    return error ?? Txt.Get("#PERI_l4_pe_unknown_action", actionId);
+                draft.SetKeptModules(member.EntryId, nodes);
+                // Plan 1761: the part's mass follows the size its modules now give it (the draft and the part window's readout).
+                if (Periapsis.Sim.World.ExternalModules.PartScale(part, nodes) is { } scale)
+                    draft.SetEntryMass(member.EntryId, scale.MassTonnes);
+                // Plan 1804: a rescaled part's attach nodes moved; it stays on its parent by its own node and its children follow their nodes.
+                draft.FollowNodeChange(member.EntryId, EditorPlacement.BoundTo(part, member), EditorPlacement.BoundTo(part, member with { KeptModules = nodes }));
+            }
+            return null;
+        }
+        // Plan 2132: a mod module's editor button: the module's own handler runs (it opens its window; the craft does not change here).
+        if (actionId.StartsWith(EditorActionExternalEventPrefix, StringComparison.Ordinal))
+            return Periapsis.Sim.World.ExternalModules.EditorInvokeEvent(entryId, actionId.Substring(EditorActionExternalEventPrefix.Length));
         // plan 459: the head opens the KAL window (the program is edited there, through KalEdit and SetKalProgram).
         if (actionId == EditorActionKalOpen)
             return part.Robotics?.Controller is null ? Txt.Get("#PERI_l4_pe_not_kal") : null;
@@ -359,7 +419,7 @@ public sealed partial class PartWindowModel
         if (actionId.StartsWith(EditorActionFillPrefix, StringComparison.Ordinal))
         {
             var name = actionId.Substring(EditorActionFillPrefix.Length);
-            foreach (var res in CraftResourceBuilder.ParseResourceNodes(part.SourceNode))
+            foreach (var res in EditorPartResources.Of(part, draft.KeptModulesOf(entryId)))
             {
                 if (string.Equals(res.Name, name, StringComparison.Ordinal))
                 {

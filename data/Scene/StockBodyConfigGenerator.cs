@@ -97,12 +97,17 @@ public static class StockBodyConfigGenerator
     /// Plan 347: the sidereal day written for a body. The <see cref="RotationPeriods"/> row wins (the home body); otherwise the period stored in the
     /// install's <c>CelestialBody</c> object (<see cref="BodyRotationReader"/>, docs/15 section 11, <c>[P]</c>); where that holds the 100 s placeholder
     /// (four bodies) the period of the body's own orbit about its parent, a synchronous rotation (<c>[H]</c>: the placeholder is not a period and
-    /// nothing in the data says what replaces it). The star (no orbit) does not rotate here.
+    /// nothing in the data says what replaces it). The star (no orbit) turns with its stored period (plan 1688).
     /// </summary>
     public static double? ResolveRotationPeriod(FullBodyData body, IReadOnlyDictionary<string, BodyRotationReader.BodyRotation> storedRotations)
     {
         if (RotationPeriodSeconds(body.Name) is double row)
             return row;
+        // Plan 1688: the star (no orbit) turns with its own stored period (docs/15 section 11.1: 432,000 s, [C] position, [P] meaning). Before, it
+        // wrote none, and a mod dividing by the star's period (DMagic's magnetometer) overflowed every frame.
+        if (body.Parent is null && body.Orbit is null && storedRotations.TryGetValue(body.Name, out var star)
+            && !BodyRotationReader.IsPlaceholder(star.StoredSeconds) && star.StoredSeconds > 0)
+            return star.StoredSeconds;
         if (body.Orbit is not { } orbit || body.Parent is null || !storedRotations.TryGetValue(body.Name, out var stored))
             return null;
         var mu = body.Parent.Physical.GravitationalParameter;

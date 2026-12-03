@@ -133,11 +133,16 @@ public sealed partial class EditorGizmo : Node3D
         _cursor = cursor;
         if (_drag is null)
             return;
+        using var whole = Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.gizmo-move"); // plan 2076
         var (origin, direction, forward, right) = Rays(cursor);
-        _drag.Update(origin, direction, forward, right, _draft().SurfaceSnap);
-        _scene.RefreshPoses(_draft());
-        Follow();
-        Changed?.Invoke();
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.gizmo-drag-update"))
+            _drag.Update(origin, direction, forward, right, _draft().SurfaceSnap);
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.gizmo-poses"))
+            _scene.RefreshPoses(_draft());
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.gizmo-follow"))
+            Follow();
+        using (Periapsis.Sim.Diagnostics.FrameProfiler.Begin("ed.gizmo-changed"))
+            Changed?.Invoke();
     }
 
     /// <summary>The button was released: the drag ends and the poses stay.</summary>

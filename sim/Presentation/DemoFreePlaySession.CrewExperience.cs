@@ -245,7 +245,7 @@ public sealed partial class DemoFreePlaySession
         var entry = World.Vessels[vesselIndex];
         AddRepairActions(actions, vesselIndex, partInstanceId); // plan 430
         AddConstructionActions(actions, vesselIndex, partInstanceId); // plan 1460
-        if (IsWorldItem(vesselIndex)) // inventory step 6
+        if (IsWorldItem(vesselIndex) && !PersonUsesExternalInventory) // inventory step 6; plan 2119 (slice 8): a person with a mod's inventory takes items with the mod's grab, not here
         {
             var takeWhy = TakeItemRefusal(vesselIndex);
             actions.Add(new PartAction(ActionTakeItem, Periapsis.Data.Localization.OwnText.Get("#PERI_act_take_item"), takeWhy is null, takeWhy));

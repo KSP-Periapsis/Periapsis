@@ -43,7 +43,8 @@ public static class SimPresentationAdapter
         Func<int, HashSet<string>?>? burningPartsOfVessel = null,
         Func<int, IReadOnlyDictionary<string, double>?>? moduleStatesOfVessel = null,
         PoseBlend? blend = null,
-        double blendAlpha = 1.0)
+        double blendAlpha = 1.0,
+        Func<int, IReadOnlyDictionary<string, string>?>? hiddenObjectsOfVessel = null) // plan 1763: the model objects a module turned off, by part (comma-separated names)
     {
         Guard.ThrowIfNull(world);
 
@@ -67,7 +68,7 @@ public static class SimPresentationAdapter
             var local = CameraProjection.ProjectToCameraLocal(centre, origin);
             var radius = body.EquatorialRadius is double r && r > 0 ? (float)r : 0f;
             var rotAngle = body.RotationAngleAt(frameUt);
-            bodies.Add(new RenderBodySnapshot(body.Id, body.Name, local, radius, rotAngle, centre - origin));
+            bodies.Add(new RenderBodySnapshot(body.Id, body.Name, local, radius, rotAngle, centre - origin) { MapColour = body.MapColour, DisplayName = body.DisplayName });
         }
 
         var vessels = new List<RenderVesselSnapshot>(world.Vessels.Count);
@@ -141,7 +142,8 @@ public static class SimPresentationAdapter
                 deployedPartIds: entry.ActivatedPartIds,
                 brokenPartIds: entry.BrokenParts,
                 servoJointPoses: servoJointPosesOfVessel?.Invoke(i),
-                moduleStates: moduleStatesOfVessel?.Invoke(i)));
+                moduleStates: moduleStatesOfVessel?.Invoke(i),
+                hiddenModelObjects: hiddenObjectsOfVessel?.Invoke(i)));
         }
 
         return new RenderFrameSnapshot(frameUt, origin, bodies, vessels);
@@ -224,12 +226,13 @@ public static class SimPresentationAdapter
         HashSet<string>? deployedPartIds = null,
         IReadOnlyDictionary<string, bool>? brokenPartIds = null,
         IReadOnlyDictionary<string, Pose>? servoJointPoses = null,
-        IReadOnlyDictionary<string, double>? moduleStates = null)
+        IReadOnlyDictionary<string, double>? moduleStates = null,
+        IReadOnlyDictionary<string, string>? hiddenModelObjects = null)
     {
         var forward = cameraLocalForward ?? new Float3(0f, 0f, 1f);
         var up = cameraLocalUp ?? new Float3(0f, 1f, 0f);
         var names = partNames ?? DerivePartNames(assemblyParts);
-        var renderParts = BuildRenderParts(assemblyParts, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId, controlSurfaceDeflectionsByInstanceId, controlFrame, engineModesByInstanceId, deployedPartIds, brokenPartIds, servoJointPoses, moduleStates);
+        var renderParts = BuildRenderParts(assemblyParts, wheelStatesByInstanceId, activatedPartIds, rebaseToCentreOfMass, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId, controlSurfaceDeflectionsByInstanceId, controlFrame, engineModesByInstanceId, deployedPartIds, brokenPartIds, servoJointPoses, moduleStates, hiddenModelObjects);
         return new RenderVesselSnapshot(
             index, name, cameraLocalPosition, forward, up, names, renderParts,
             gimbalPitchRadians, gimbalYawRadians, forceSnapshot, cameraLocalAirflow, airspeedMetresPerSecond,
@@ -311,6 +314,7 @@ public static class SimPresentationAdapter
         private readonly Dictionary<string, bool>? _broken;
         private readonly Dictionary<string, Pose>? _servo;
         private readonly Dictionary<string, double>? _moduleStates;
+        private readonly Dictionary<string, string>? _hidden;
         public IReadOnlyList<RenderPartSnapshot> Result { get; }
 
         public RenderPartsMemo(
@@ -318,7 +322,7 @@ public static class SimPresentationAdapter
             IReadOnlyDictionary<string, Craft.DeployState>? deploys, IReadOnlyDictionary<string, string>? variants,
             IReadOnlyDictionary<string, double>? deflections, Quat? controlFrame, IReadOnlyDictionary<string, bool>? modes,
             HashSet<string>? deployed, IReadOnlyDictionary<string, bool>? broken, IReadOnlyDictionary<string, Pose>? servo,
-            IReadOnlyDictionary<string, double>? moduleStates, IReadOnlyList<RenderPartSnapshot> result)
+            IReadOnlyDictionary<string, double>? moduleStates, IReadOnlyDictionary<string, string>? hiddenModelObjects, IReadOnlyList<RenderPartSnapshot> result)
         {
             _wheels = CopyMap(wheels);
             _activated = CopySet(activated);
@@ -332,6 +336,7 @@ public static class SimPresentationAdapter
             _broken = CopyMap(broken);
             _servo = CopyMap(servo);
             _moduleStates = CopyMap(moduleStates);
+            _hidden = CopyMap(hiddenModelObjects);
             Result = result;
         }
 
@@ -340,12 +345,12 @@ public static class SimPresentationAdapter
             IReadOnlyDictionary<string, Craft.DeployState>? deploys, IReadOnlyDictionary<string, string>? variants,
             IReadOnlyDictionary<string, double>? deflections, Quat? controlFrame, IReadOnlyDictionary<string, bool>? modes,
             HashSet<string>? deployed, IReadOnlyDictionary<string, bool>? broken, IReadOnlyDictionary<string, Pose>? servo,
-            IReadOnlyDictionary<string, double>? moduleStates) =>
+            IReadOnlyDictionary<string, double>? moduleStates, IReadOnlyDictionary<string, string>? hiddenModelObjects) =>
             EqualityComparer<Quat?>.Default.Equals(_controlFrame, controlFrame)
             && SameSet(activated, _activated) && SameSet(deployed, _deployed)
             && SameMap(wheels, _wheels) && SameMap(chutes, _chutes) && SameMap(deploys, _deploys) && SameMap(variants, _variants)
             && SameMap(deflections, _deflections) && SameMap(modes, _modes) && SameMap(broken, _broken) && SameMap(servo, _servo)
-            && SameMap(moduleStates, _moduleStates);
+            && SameMap(moduleStates, _moduleStates) && SameMap(hiddenModelObjects, _hidden);
 
         // A missing map and an empty one read the same in the build, so they are one state here.
         private static Dictionary<string, TV>? CopyMap<TV>(IReadOnlyDictionary<string, TV>? source)
@@ -457,7 +462,8 @@ public static class SimPresentationAdapter
         HashSet<string>? deployedPartIds = null,
         IReadOnlyDictionary<string, bool>? brokenPartIds = null,
         IReadOnlyDictionary<string, Pose>? servoJointPoses = null,
-        IReadOnlyDictionary<string, double>? moduleStates = null)
+        IReadOnlyDictionary<string, double>? moduleStates = null,
+        IReadOnlyDictionary<string, string>? hiddenModelObjects = null)
     {
         if (assemblyParts is null || assemblyParts.Count == 0)
         {
@@ -475,7 +481,7 @@ public static class SimPresentationAdapter
         {
             if (cached.Memo is { } memo && memo.Matches(
                     wheelStatesByInstanceId, activatedPartIds, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId,
-                    controlSurfaceDeflectionsByInstanceId, controlFrame, engineModesByInstanceId, deployedPartIds, brokenPartIds, servoJointPoses, moduleStates))
+                    controlSurfaceDeflectionsByInstanceId, controlFrame, engineModesByInstanceId, deployedPartIds, brokenPartIds, servoJointPoses, moduleStates, hiddenModelObjects))
                 return memo.Result;
         }
 
@@ -558,11 +564,12 @@ public static class SimPresentationAdapter
                 Periapsis.Data.Parts.B9PartSwitch.ChoicesOf(p.KeptModules),
                 rockSeed, rockRadius, p.ShroudHidden ?? false, p.CradleReleased ?? false, p.CradleOnly ?? false,
                 moduleStates is not null && moduleStates.TryGetValue(p.PartInstanceId, out var moduleState) ? moduleState : 0.0,
-                p.JettisonedObjects, p.JettisonOnly));
+                p.JettisonedObjects, p.JettisonOnly,
+                hiddenModelObjects is not null && hiddenModelObjects.TryGetValue(p.PartInstanceId, out var hiddenObjects) ? hiddenObjects : null));
         }
         var made = new RenderPartsMemo(
             wheelStatesByInstanceId, activatedPartIds, parachuteStatesByInstanceId, deployStatesByInstanceId, selectedVariantsByInstanceId,
-            controlSurfaceDeflectionsByInstanceId, controlFrame, engineModesByInstanceId, deployedPartIds, brokenPartIds, servoJointPoses, moduleStates, render);
+            controlSurfaceDeflectionsByInstanceId, controlFrame, engineModesByInstanceId, deployedPartIds, brokenPartIds, servoJointPoses, moduleStates, hiddenModelObjects, render);
         lock (cached)
             cached.Memo = made;
         return render;

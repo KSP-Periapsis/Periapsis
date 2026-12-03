@@ -1,0 +1,1480 @@
+ship = moho lander
+version = Periapsis 0.1
+description = 
+type = VAB
+size = 2.5,7.9381437999999989,2.5
+steamPublishedFileId = 0
+persistentId = 1234834742
+rot = 0,0,0,1
+missionFlag = Squad/Flags/default
+vesselType = Ship
+PART
+{
+	part = probeCoreOcto2_v2_481726036
+	pos = 0,0,0
+	rot = 0,0,0,1
+	link = restock-fuel-tank-0625-2_481726037
+	link = batteryBankMini_481726039
+	link = SurfAntenna_481726053
+	attN = bottom,restock-fuel-tank-0625-2_481726037
+	attN = top,batteryBankMini_481726039
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = -1
+	attm = 0
+}
+PART
+{
+	part = restock-fuel-tank-0625-2_481726037
+	pos = 0,-0.75815690000000002,0
+	rot = 0,0,0,1
+	link = liquidEngineMini_v2_481726038
+	link = miniLandingLeg_481726041
+	link = miniLandingLeg_481726042
+	link = miniLandingLeg_481726043
+	link = restock-decoupler-radial-tiny-1_481726044
+	link = restock-decoupler-radial-tiny-1_481726045
+	link = restock-decoupler-radial-tiny-1_481726046
+	link = mediumDishAntenna_481726054
+	link = sensorThermometer_481726055
+	link = sensorBarometer_481726056
+	attN = top,probeCoreOcto2_v2_481726036
+	attN = bottom,liquidEngineMini_v2_481726038
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = -1
+	attm = 0
+}
+PART
+{
+	part = liquidEngineMini_v2_481726038
+	pos = 0,-1.4552517,0
+	rot = 0,0,0,1
+	link = Decoupler_0_481726057
+	attN = top,restock-fuel-tank-0625-2_481726037
+	attN = bottom,Decoupler_0_481726057
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = 1
+	resPri = 0
+	dstg = 0
+	sidx = 0
+	sqor = 1
+	sepI = -1
+	attm = 0
+}
+PART
+{
+	part = batteryBankMini_481726039
+	pos = 0,0.16106210000000001,0
+	rot = 0,0,0,1
+	link = solarPanels2_481726040
+	attN = bottom,probeCoreOcto2_v2_481726036
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = -1
+	attm = 0
+}
+PART
+{
+	part = solarPanels2_481726040
+	pos = -0.039783545568259124,0.19696428595345594,-0.11033191631679964
+	rot = 0.42838971797715547,-0.42838971797715542,-0.56256755108293732,0.56256755108293732
+	srfN = srfAttach,batteryBankMini_481726039
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = -1
+	attm = 1
+	MODULE
+	{
+		name = ModuleDeployableSolarPanel
+		deployState = RETRACTED
+	}
+}
+PART
+{
+	part = miniLandingLeg_481726041
+	pos = 2.2604553188630981E-17,-1.4345674420091798,0.33817749999999913
+	rot = 0,0.70710678118654757,0,0.70710678118654746
+	srfN = srfAttach,restock-fuel-tank-0625-2_481726037
+	symMethod = Mirror
+	sym = miniLandingLeg_481726042
+	sym = miniLandingLeg_481726043
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = -1
+	attm = 1
+	MODULE
+	{
+		name = ModuleWheelDeployment
+		stateString = Retracted
+		position = 0
+		ACTIONS
+		{
+			ActionToggle
+			{
+				actionGroup = Gear
+			}
+		}
+	}
+}
+PART
+{
+	part = miniLandingLeg_481726042
+	pos = -0.29287030598831132,-1.4345674420091798,-0.16908874999999945
+	rot = 0,-0.25881904510252063,0,0.96592582628906842
+	srfN = srfAttach,restock-fuel-tank-0625-2_481726037
+	symMethod = Mirror
+	sym = miniLandingLeg_481726041
+	sym = miniLandingLeg_481726043
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = -1
+	attm = 1
+	MODULE
+	{
+		name = ModuleWheelDeployment
+		stateString = Retracted
+		position = 0
+		ACTIONS
+		{
+			ActionToggle
+			{
+				actionGroup = Gear
+			}
+		}
+	}
+}
+PART
+{
+	part = miniLandingLeg_481726043
+	pos = 0.29287030598831121,-1.4345674420091798,-0.16908874999999968
+	rot = 0,-0.9659258262890682,0,0.25881904510252107
+	srfN = srfAttach,restock-fuel-tank-0625-2_481726037
+	symMethod = Mirror
+	sym = miniLandingLeg_481726041
+	sym = miniLandingLeg_481726042
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = -1
+	attm = 1
+	MODULE
+	{
+		name = ModuleWheelDeployment
+		stateString = Retracted
+		position = 0
+		ACTIONS
+		{
+			ActionToggle
+			{
+				actionGroup = Gear
+			}
+		}
+	}
+}
+PART
+{
+	part = restock-decoupler-radial-tiny-1_481726044
+	pos = 0.21345000000000036,-0.70035452215871175,0.21345000000000036
+	rot = 0,0.92387953251128685,0,0.38268343236508973
+	link = restock-fuel-tank-0625-2_481726047
+	srfN = srfAttach,restock-fuel-tank-0625-2_481726037
+	symMethod = Mirror
+	sym = restock-decoupler-radial-tiny-1_481726045
+	sym = restock-decoupler-radial-tiny-1_481726046
+	mir = 1,1,1
+	istg = 0
+	resPri = 0
+	dstg = 1
+	sidx = 0
+	sqor = 0
+	sepI = 0
+	attm = 1
+	MODULE
+	{
+		name = ModuleToggleCrossfeed
+		crossfeedStatus = False
+	}
+}
+PART
+{
+	part = restock-decoupler-radial-tiny-1_481726045
+	pos = -0.29157812243778891,-0.70035452215871175,0.078128122437788633
+	rot = 0,0.13052619222005174,0,0.99144486137381038
+	link = restock-fuel-tank-0625-2_481726048
+	srfN = srfAttach,restock-fuel-tank-0625-2_481726037
+	symMethod = Mirror
+	sym = restock-decoupler-radial-tiny-1_481726044
+	sym = restock-decoupler-radial-tiny-1_481726046
+	mir = 1,1,1
+	istg = 0
+	resPri = 0
+	dstg = 1
+	sidx = 0
+	sqor = 0
+	sepI = 0
+	attm = 1
+	MODULE
+	{
+		name = ModuleToggleCrossfeed
+		crossfeedStatus = False
+	}
+}
+PART
+{
+	part = restock-decoupler-radial-tiny-1_481726046
+	pos = 0.078128122437788425,-0.70035452215871175,-0.29157812243778886
+	rot = 0,-0.79335334029123494,0,0.60876142900872088
+	link = restock-fuel-tank-0625-2_481726049
+	srfN = srfAttach,restock-fuel-tank-0625-2_481726037
+	symMethod = Mirror
+	sym = restock-decoupler-radial-tiny-1_481726044
+	sym = restock-decoupler-radial-tiny-1_481726045
+	mir = 1,1,1
+	istg = 0
+	resPri = 0
+	dstg = 1
+	sidx = 0
+	sqor = 0
+	sepI = 0
+	attm = 1
+	MODULE
+	{
+		name = ModuleToggleCrossfeed
+		crossfeedStatus = False
+	}
+}
+PART
+{
+	part = restock-fuel-tank-0625-2_481726047
+	pos = 0.57320775730411289,-0.70236817734012913,0.57320775730411277
+	rot = -4.0384059676912668E-08,0.38268343236508945,1.6727625221861658E-08,0.92387953251128596
+	link = fuelLine_481726050
+	srfN = srfAttach,restock-decoupler-radial-tiny-1_481726044
+	symMethod = Mirror
+	sym = restock-fuel-tank-0625-2_481726048
+	sym = restock-fuel-tank-0625-2_481726049
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 2
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 1
+}
+PART
+{
+	part = restock-fuel-tank-0625-2_481726048
+	pos = -0.78301635812372306,-0.70236817734012913,0.20980860081961072
+	rot = -3.4678578225573841E-08,-0.60876142900871999,-2.6609808977222325E-08,0.7933533402912345
+	link = fuelLine_481726051
+	srfN = srfAttach,restock-decoupler-radial-tiny-1_481726045
+	symMethod = Mirror
+	sym = restock-fuel-tank-0625-2_481726047
+	sym = restock-fuel-tank-0625-2_481726049
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 2
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 1
+}
+PART
+{
+	part = restock-fuel-tank-0625-2_481726049
+	pos = 0.20980860081960984,-0.70236817734012913,-0.7830163581237235
+	rot = 5.7054814513388192E-09,-0.9914448613738096,-4.3337434199083996E-08,-0.13052619222005118
+	link = fuelLine_481726052
+	srfN = srfAttach,restock-decoupler-radial-tiny-1_481726046
+	symMethod = Mirror
+	sym = restock-fuel-tank-0625-2_481726047
+	sym = restock-fuel-tank-0625-2_481726048
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 2
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 1
+}
+PART
+{
+	part = fuelLine_481726050
+	pos = 0.35223688229138767,-0.60705610936327759,0.7941786205329785
+	rot = -4.0384059676912734E-08,0.38268343236508834,1.6727625221861499E-08,0.92387953251128641
+	srfN = srfAttach,restock-fuel-tank-0625-2_481726047
+	symMethod = Mirror
+	sym = fuelLine_481726051
+	sym = fuelLine_481726052
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 2
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 1
+	PARTDATA
+	{
+		tgt = 481726037
+		pos = 0.091529130879202183,-0.047664245041163525,-0.58966731115064286
+		rot = 0,-0.92387953251128285,-8.0768119353825455E-08,0.38268343236509078
+		dir = 0.15289785489961294,-0.079622309883195741,-0.98502920450916653
+	}
+}
+PART
+{
+	part = fuelLine_481726051
+	pos = -0.86389730166973489,-0.60705610936327759,-0.092043222052317963
+	rot = -3.4678578225573741E-08,-0.60876142900872088,-2.660980897722247E-08,0.79335334029123383
+	srfN = srfAttach,restock-fuel-tank-0625-2_481726048
+	symMethod = Mirror
+	sym = fuelLine_481726050
+	sym = fuelLine_481726052
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 2
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 1
+	PARTDATA
+	{
+		tgt = 481726037
+		pos = 0.091529130879201948,-0.047664245041163525,-0.58966731115064264
+		rot = 0,-0.92387953251128285,-8.0768119353825442E-08,0.38268343236509084
+		dir = 0.15289785489961261,-0.079622309883195769,-0.98502920450916653
+	}
+}
+PART
+{
+	part = fuelLine_481726052
+	pos = 0.51166041937834672,-0.60705610936327759,-0.70213539848066031
+	rot = 5.7054814513389896E-09,-0.99144486137380938,-4.3337434199083969E-08,-0.1305261922200523
+	srfN = srfAttach,restock-fuel-tank-0625-2_481726049
+	symMethod = Mirror
+	sym = fuelLine_481726050
+	sym = fuelLine_481726051
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 2
+	sidx = -1
+	sqor = -1
+	sepI = 0
+	attm = 1
+	PARTDATA
+	{
+		tgt = 481726037
+		pos = 0.091529130879202114,-0.047664245041163525,-0.58966731115064275
+		rot = 0,-0.92387953251128296,-8.0768119353825442E-08,0.38268343236509056
+		dir = 0.15289785489961286,-0.079622309883195755,-0.98502920450916653
+	}
+}
+PART
+{
+	part = SurfAntenna_481726053
+	pos = 0.34257843560166074,0.020130379362385049,-0.10996026349265037
+	rot = 5.5511151231257827E-17,-5.5511151231257827E-17,-0.70710678118654746,0.70710678118654768
+	srfN = srfAttach,probeCoreOcto2_v2_481726036
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = -1
+	attm = 1
+}
+PART
+{
+	part = mediumDishAntenna_481726054
+	pos = 2.0665914735611555E-17,-0.10691463308046423,0.33750000000000002
+	rot = 2.1648901405887301E-17,0.70710678118654757,0.70710678118654746,-2.1648901405887304E-17
+	srfN = srfAttach,restock-fuel-tank-0625-2_481726037
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = -1
+	attm = 1
+}
+PART
+{
+	part = sensorThermometer_481726055
+	pos = -0.21345000000000081,-0.079874485232814152,-0.21345000000000081
+	rot = 0,0.38268343236508978,0,0.92387953251128674
+	srfN = srfAttach,restock-fuel-tank-0625-2_481726037
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = -1
+	attm = 1
+}
+PART
+{
+	part = sensorBarometer_481726056
+	pos = -0.21345000000000081,-0.34826589996395541,-0.21345000000000036
+	rot = 0,0.38268343236509028,0,0.92387953251128663
+	srfN = srfAttach,restock-fuel-tank-0625-2_481726037
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 0
+	sidx = -1
+	sqor = -1
+	sepI = -1
+	attm = 1
+}
+PART
+{
+	part = Decoupler_0_481726057
+	pos = 0,-1.8877517000000001,0
+	rot = 0,0,0,1
+	link = MK1Fuselage_481726058
+	attN = top,liquidEngineMini_v2_481726038
+	attN = bottom,MK1Fuselage_481726058
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = 1
+	resPri = 0
+	dstg = 1
+	sidx = 1
+	sqor = 1
+	sepI = 1
+	attm = 0
+	MODULE
+	{
+		name = ModuleToggleCrossfeed
+		crossfeedStatus = False
+	}
+}
+PART
+{
+	part = MK1Fuselage_481726058
+	pos = 0,-2.8577517000000001,0
+	rot = 0,0,0,1
+	link = nuclearEngine_481726059
+	link = restock-decoupler-radial-tiny-1_481726060
+	link = restock-decoupler-radial-tiny-1_481726061
+	link = restock-decoupler-radial-tiny-1_481726064
+	link = restock-decoupler-radial-tiny-1_481726066
+	attN = top,Decoupler_0_481726057
+	attN = bottom,nuclearEngine_481726059
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 2
+	sidx = -1
+	sqor = -1
+	sepI = 1
+	attm = 0
+}
+PART
+{
+	part = nuclearEngine_481726059
+	pos = 0,-5.1990816999999998,0
+	rot = 0,0,0,1
+	link = Decoupler_2_481726072
+	attN = top,MK1Fuselage_481726058
+	attN = bottom,Decoupler_2_481726072
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = 4
+	resPri = 0
+	dstg = 2
+	sidx = 0
+	sqor = 4
+	sepI = 1
+	attm = 0
+}
+PART
+{
+	part = restock-decoupler-radial-tiny-1_481726060
+	pos = -0.62499999780421955,-2.8415422990060577,7.6539079982174529E-17
+	rot = 2.0169178086749838E-24,1.9121692753495545E-16,-6.5425551953007984E-08,0.99999999999999789
+	link = MK1Fuselage_481726062
+	srfN = srfAttach,MK1Fuselage_481726058
+	symMethod = Mirror
+	sym = restock-decoupler-radial-tiny-1_481726061
+	mir = 1,1,1
+	istg = 2
+	resPri = 0
+	dstg = 3
+	sidx = 0
+	sqor = 2
+	sepI = 2
+	attm = 1
+	MODULE
+	{
+		name = ModuleToggleCrossfeed
+		crossfeedStatus = False
+	}
+}
+PART
+{
+	part = restock-decoupler-radial-tiny-1_481726061
+	pos = 0.62499999780421955,-2.8415422990060577,-7.6539079982174529E-17
+	rot = -6.5425551953007984E-08,0.99999999999999789,1.0029096322918468E-23,6.8754399133235153E-17
+	link = MK1Fuselage_481726063
+	srfN = srfAttach,MK1Fuselage_481726058
+	symMethod = Mirror
+	sym = restock-decoupler-radial-tiny-1_481726060
+	mir = 1,1,1
+	istg = 2
+	resPri = 0
+	dstg = 3
+	sidx = 0
+	sqor = 2
+	sepI = 2
+	attm = 1
+	MODULE
+	{
+		name = ModuleToggleCrossfeed
+		crossfeedStatus = False
+	}
+}
+PART
+{
+	part = MK1Fuselage_481726062
+	pos = -1.4392742995786445,-2.9228905470866802,7.2721415556884117E-16
+	rot = -7.7171472615679319E-08,-0.70710678118654302,-7.7171472615679319E-08,0.70710678118654358
+	link = fuelLine_481726068
+	srfN = srfAttach,restock-decoupler-radial-tiny-1_481726060
+	symMethod = Mirror
+	sym = MK1Fuselage_481726063
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 4
+	sidx = -1
+	sqor = -1
+	sepI = 2
+	attm = 1
+}
+PART
+{
+	part = MK1Fuselage_481726063
+	pos = 1.4392742995786445,-2.9228905470866802,-5.509538891614376E-16
+	rot = -7.7171472615679319E-08,0.70710678118654358,7.7171472615679319E-08,0.70710678118654302
+	link = fuelLine_481726069
+	srfN = srfAttach,restock-decoupler-radial-tiny-1_481726061
+	symMethod = Mirror
+	sym = MK1Fuselage_481726062
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 4
+	sidx = -1
+	sqor = -1
+	sepI = 2
+	attm = 1
+}
+PART
+{
+	part = restock-decoupler-radial-tiny-1_481726064
+	pos = 3.8270212370853648E-17,-2.8610616550725894,-0.62499999832602904
+	rot = -1.7272569985381572E-07,-0.70710678118652637,1.727256998538157E-07,0.70710678118652648
+	link = MK1Fuselage_481726065
+	srfN = srfAttach,MK1Fuselage_481726058
+	symMethod = Mirror
+	sym = restock-decoupler-radial-tiny-1_481726066
+	mir = 1,1,1
+	istg = 3
+	resPri = 0
+	dstg = 3
+	sidx = 0
+	sqor = 3
+	sepI = 3
+	attm = 1
+	MODULE
+	{
+		name = ModuleToggleCrossfeed
+		crossfeedStatus = False
+	}
+}
+PART
+{
+	part = MK1Fuselage_481726065
+	pos = -4.0581899747920897E-16,-2.9424104075091284,-1.4392742497137494
+	rot = -7.9409338805090669E-23,-0.9999999999999799,2.0055963605526201E-07,2.8719846051352552E-16
+	link = fuelLine_481726070
+	srfN = srfAttach,restock-decoupler-radial-tiny-1_481726064
+	symMethod = Mirror
+	sym = MK1Fuselage_481726067
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 4
+	sidx = -1
+	sqor = -1
+	sepI = 3
+	attm = 1
+}
+PART
+{
+	part = restock-decoupler-radial-tiny-1_481726066
+	pos = -3.8270212370853648E-17,-2.8610616550725894,0.62499999832602904
+	rot = 1.7272569985381564E-07,0.70710678118652626,1.727256998538157E-07,0.70710678118652659
+	link = MK1Fuselage_481726067
+	srfN = srfAttach,MK1Fuselage_481726058
+	symMethod = Mirror
+	sym = restock-decoupler-radial-tiny-1_481726064
+	mir = 1,1,1
+	istg = 3
+	resPri = 0
+	dstg = 3
+	sidx = 0
+	sqor = 3
+	sepI = 3
+	attm = 1
+	MODULE
+	{
+		name = ModuleToggleCrossfeed
+		crossfeedStatus = False
+	}
+}
+PART
+{
+	part = MK1Fuselage_481726067
+	pos = -1.492925148333693E-16,-2.9424104075091284,1.4392742497137494
+	rot = 2.0055963605526196E-07,-9.6427043572387007E-18,7.9409338805090669E-23,0.9999999999999799
+	link = fuelLine_481726071
+	srfN = srfAttach,restock-decoupler-radial-tiny-1_481726066
+	symMethod = Mirror
+	sym = MK1Fuselage_481726065
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 4
+	sidx = -1
+	sqor = -1
+	sepI = 3
+	attm = 1
+}
+PART
+{
+	part = fuelLine_481726068
+	pos = -1.0123743583792419,-3.0476916475022549,-0.42689996844021444
+	rot = -2.6603191105721014E-07,-0.92387953251124821,2.6664225539641496E-08,0.38268343236508978
+	srfN = srfAttach,MK1Fuselage_481726062
+	symMethod = Mirror
+	sym = fuelLine_481726069
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 4
+	sidx = -1
+	sqor = -1
+	sepI = 2
+	attm = 1
+	PARTDATA
+	{
+		tgt = 481726058
+		pos = -0.41399294091211081,-0.057767179219510689,-0.39277977238751532
+		rot = 0,-0.7071067811865358,-3.9274794701508474E-07,0.70710678118645021
+		dir = -0.72176016122030984,-0.10071197952036592,-0.68477687377445917
+	}
+}
+PART
+{
+	part = fuelLine_481726069
+	pos = 1.0123743583792419,-3.0476916475022549,0.42689996844021477
+	rot = 2.666422553964148E-08,0.38268343236508973,2.6603191105721014E-07,0.92387953251124821
+	srfN = srfAttach,MK1Fuselage_481726063
+	symMethod = Mirror
+	sym = fuelLine_481726068
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 4
+	sidx = -1
+	sqor = -1
+	sepI = 2
+	attm = 1
+	PARTDATA
+	{
+		tgt = 481726058
+		pos = -0.41399294091211064,-0.057767179219510682,-0.3927797723875156
+		rot = 0,-0.70710678118653603,-3.927479470150849E-07,0.70710678118644998
+		dir = -0.7217601612203095,-0.10071197952036591,-0.68477687377445973
+	}
+}
+PART
+{
+	part = fuelLine_481726070
+	pos = -0.42689996262778757,-3.0901960701563951,-1.0123742278062495
+	rot = -1.1686381723372464E-07,0.38268343236510971,8.8451673082383664E-08,0.92387953251126698
+	srfN = srfAttach,MK1Fuselage_481726065
+	symMethod = Mirror
+	sym = fuelLine_481726071
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 4
+	sidx = -1
+	sqor = -1
+	sepI = 3
+	attm = 1
+	PARTDATA
+	{
+		tgt = 481726062
+		pos = -0.98977168555832928,0.1902453886606516,-0.44194175683790765
+		rot = -0,0.38268343236503638,1.1595084198463237E-07,0.9238795325113015
+		dir = -0.89936374261255181,0.1728679525360497,-0.40157381570508005
+	}
+}
+PART
+{
+	part = fuelLine_481726071
+	pos = 0.4268999626277869,-3.0901960701563951,1.0123742278062495
+	rot = 8.8451673082383651E-08,0.92387953251126698,1.1686381723372464E-07,-0.38268343236510965
+	srfN = srfAttach,MK1Fuselage_481726067
+	symMethod = Mirror
+	sym = fuelLine_481726070
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 4
+	sidx = -1
+	sqor = -1
+	sepI = 3
+	attm = 1
+	PARTDATA
+	{
+		tgt = 481726063
+		pos = -0.98977168555832895,0.1902453886606516,-0.44194175683790848
+		rot = -0,0.38268343236503621,1.1595084198463225E-07,0.92387953251130173
+		dir = -0.89936374261255159,0.1728679525360497,-0.40157381570508077
+	}
+}
+PART
+{
+	part = Decoupler_2_481726072
+	pos = 0,-7.077081699999999,0
+	rot = 0,0,0,1
+	link = asasmodule1-2_481726073
+	attN = top,nuclearEngine_481726059
+	attN = bottom,asasmodule1-2_481726073
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = 4
+	resPri = 0
+	dstg = 3
+	sidx = 1
+	sqor = 4
+	sepI = 4
+	attm = 0
+	MODULE
+	{
+		name = ModuleToggleCrossfeed
+		crossfeedStatus = False
+	}
+}
+PART
+{
+	part = asasmodule1-2_481726073
+	pos = 0,-7.4270816999999987,0
+	rot = 0,0,0,1
+	link = Rockomax64_BW_481726074
+	attN = top,Decoupler_2_481726072
+	attN = bottom,Rockomax64_BW_481726074
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 4
+	sidx = -1
+	sqor = -1
+	sepI = 4
+	attm = 0
+}
+PART
+{
+	part = Rockomax64_BW_481726074
+	pos = 0,-11.407081699999999,0
+	rot = 0,0,0,1
+	link = Size2LFB_v2_481726075
+	link = ksp_r_largeBatteryPack_481726104
+	link = ksp_r_largeBatteryPack_481726105
+	attN = top,asasmodule1-2_481726073
+	attN = bottom,Size2LFB_v2_481726075
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 4
+	sidx = -1
+	sqor = -1
+	sepI = 4
+	attm = 0
+}
+PART
+{
+	part = Size2LFB_v2_481726075
+	pos = 0,-19.493081699999998,0
+	rot = 0,0,0,1
+	link = radialDecoupler1-2_481726076
+	link = radialDecoupler1-2_481726077
+	link = radialDecoupler1-2_481726078
+	link = radialDecoupler1-2_481726079
+	attN = top,Rockomax64_BW_481726074
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = 7
+	resPri = 0
+	dstg = 4
+	sidx = 0
+	sqor = 7
+	sepI = 4
+	attm = 0
+	MODULE
+	{
+		name = FlagDecal
+		flagDisplayed = True
+		isMirrored = False
+	}
+}
+PART
+{
+	part = radialDecoupler1-2_481726076
+	pos = -1.259833049655688,-16.341976507139371,2.2204460492503131E-16
+	rot = -8.948994608308357E-44,2.2204460492501543E-16,5.6355297577043457E-15,1
+	link = Size1p5_Tank_04_481726080
+	srfN = srfAttach,Size2LFB_v2_481726075
+	symMethod = Mirror
+	sym = radialDecoupler1-2_481726077
+	mir = 1,1,1
+	istg = 5
+	resPri = 0
+	dstg = 5
+	sidx = 0
+	sqor = 5
+	sepI = 5
+	attm = 1
+	MODULE
+	{
+		name = ModuleToggleCrossfeed
+		crossfeedStatus = False
+	}
+}
+PART
+{
+	part = radialDecoupler1-2_481726077
+	pos = 1.259833049655688,-16.341976507139371,-2.2204460492503131E-16
+	rot = 5.6355297577043457E-15,1,-6.9062455044392841E-31,9.9496312193585089E-17
+	link = Size1p5_Tank_04_481726081
+	srfN = srfAttach,Size2LFB_v2_481726075
+	symMethod = Mirror
+	sym = radialDecoupler1-2_481726076
+	mir = 1,1,1
+	istg = 5
+	resPri = 0
+	dstg = 5
+	sidx = 0
+	sqor = 5
+	sepI = 5
+	attm = 1
+	MODULE
+	{
+		name = ModuleToggleCrossfeed
+		crossfeedStatus = False
+	}
+}
+PART
+{
+	part = radialDecoupler1-2_481726078
+	pos = 0,-16.382496648282213,-1.248665084196102
+	rot = -0.00028864866877285043,-0.70710672227178406,0.00028864866877285038,0.70710672227178417
+	link = Size1p5_Tank_04_481726082
+	srfN = srfAttach,Size2LFB_v2_481726075
+	symMethod = Mirror
+	sym = radialDecoupler1-2_481726079
+	mir = 1,1,1
+	istg = 6
+	resPri = 0
+	dstg = 5
+	sidx = 0
+	sqor = 6
+	sepI = 6
+	attm = 1
+	MODULE
+	{
+		name = ModuleToggleCrossfeed
+		crossfeedStatus = False
+	}
+}
+PART
+{
+	part = radialDecoupler1-2_481726079
+	pos = 0,-16.382496648282213,1.248665084196102
+	rot = 0.00028864866877285049,0.70710672227178406,0.00028864866877285049,0.70710672227178428
+	link = Size1p5_Tank_04_481726083
+	srfN = srfAttach,Size2LFB_v2_481726075
+	symMethod = Mirror
+	sym = radialDecoupler1-2_481726078
+	mir = 1,1,1
+	istg = 6
+	resPri = 0
+	dstg = 5
+	sidx = 0
+	sqor = 6
+	sepI = 6
+	attm = 1
+	MODULE
+	{
+		name = ModuleToggleCrossfeed
+		crossfeedStatus = False
+	}
+}
+PART
+{
+	part = Size1p5_Tank_04_481726080
+	pos = -2.7217068218400087,-15.951673130196491,8.712469733148494E-16
+	rot = 3.308722465356277E-24,2.2204460472478789E-16,5.6307397731527328E-15,1
+	link = Size1p5_Tank_04_481726084
+	link = Size1p5_Tank_04_481726085
+	link = fuelLine_481726086
+	srfN = srfAttach,radialDecoupler1-2_481726076
+	attN = bottom,Size1p5_Tank_04_481726084
+	attN = top,Size1p5_Tank_04_481726085
+	symMethod = Mirror
+	sym = Size1p5_Tank_04_481726081
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 5
+	attm = 1
+}
+PART
+{
+	part = Size1p5_Tank_04_481726081
+	pos = 2.7217068218400096,-15.951673130196488,2.9090209844972924E-16
+	rot = 5.6307397731527328E-15,1,-3.3087231575210037E-24,9.949631239381263E-17
+	link = Size1p5_Tank_04_481726087
+	link = Size1p5_Tank_04_481726088
+	link = fuelLine_481726089
+	srfN = srfAttach,radialDecoupler1-2_481726077
+	attN = bottom,Size1p5_Tank_04_481726087
+	attN = top,Size1p5_Tank_04_481726088
+	symMethod = Mirror
+	sym = Size1p5_Tank_04_481726080
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 5
+	attm = 1
+}
+PART
+{
+	part = Size1p5_Tank_04_481726082
+	pos = 0,-15.993386906822906,-2.7108570213079553
+	rot = -0.00028864866877284707,-0.70710672227178406,0.00028864866877284702,0.70710672227178417
+	link = Size1p5_Tank_04_481726090
+	link = Size1p5_Tank_04_481726091
+	link = fuelLine_481726092
+	srfN = srfAttach,radialDecoupler1-2_481726078
+	attN = bottom,Size1p5_Tank_04_481726090
+	attN = top,Size1p5_Tank_04_481726091
+	symMethod = Mirror
+	sym = Size1p5_Tank_04_481726083
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 6
+	attm = 1
+}
+PART
+{
+	part = Size1p5_Tank_04_481726083
+	pos = 8.8817841970012523E-16,-15.993386906822899,2.7108570213079655
+	rot = 0.00028864866877284712,0.70710672227178406,0.00028864866877284718,0.70710672227178428
+	link = Size1p5_Tank_04_481726093
+	link = Size1p5_Tank_04_481726094
+	link = fuelLine_481726095
+	srfN = srfAttach,radialDecoupler1-2_481726079
+	attN = bottom,Size1p5_Tank_04_481726093
+	attN = top,Size1p5_Tank_04_481726094
+	symMethod = Mirror
+	sym = Size1p5_Tank_04_481726082
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 6
+	attm = 1
+}
+PART
+{
+	part = Size1p5_Tank_04_481726084
+	pos = -2.7217066650851098,-19.701673130196475,8.7124687888628112E-16
+	rot = 3.2706040507318224E-24,3.1856263486000905E-16,4.1801301002362671E-08,0.99999999999999911
+	link = LiquidEngineLV-TX87_481726096
+	attN = top,Size1p5_Tank_04_481726080
+	attN = bottom,LiquidEngineLV-TX87_481726096
+	symMethod = Mirror
+	sym = Size1p5_Tank_04_481726087
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 5
+	attm = 0
+}
+PART
+{
+	part = Size1p5_Tank_04_481726085
+	pos = -2.721706978594908,-12.201673130196498,8.7124706774341787E-16
+	rot = 3.2706040507318224E-24,3.1856263486000905E-16,4.1801301002362671E-08,0.99999999999999911
+	link = Size_1_5_Cone_481726097
+	attN = bottom,Size1p5_Tank_04_481726080
+	attN = top,Size_1_5_Cone_481726097
+	symMethod = Mirror
+	sym = Size1p5_Tank_04_481726088
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 5
+	attm = 0
+}
+PART
+{
+	part = fuelLine_481726086
+	pos = -2.0812068225436811,-16.376824832352668,-0.64049999929632295
+	rot = 5.205666528461617E-15,-0.92387953251128674,2.1533239664765726E-15,0.38268343236508995
+	srfN = srfAttach,Size1p5_Tank_04_481726080
+	symMethod = Mirror
+	sym = fuelLine_481726089
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 5
+	attm = 1
+	PARTDATA
+	{
+		tgt = 481726075
+		pos = -1.0187335644199338,-0.14259759379058246,-0.66548648971993907
+		rot = 0,-0.70710678118654746,7.4117502738002062E-16,0.70710678118654746
+		dir = -0.83150858350237822,-0.11639071035336807,-0.54318199353928032
+	}
+}
+PART
+{
+	part = Size1p5_Tank_04_481726087
+	pos = 2.7217066650851081,-19.701673130196468,2.909020920720878E-16
+	rot = 4.1801301002362671E-08,0.99999999999999911,1.0170222107640589E-23,2.9782822585911636E-18
+	link = LiquidEngineLV-TX87_481726098
+	attN = top,Size1p5_Tank_04_481726081
+	attN = bottom,LiquidEngineLV-TX87_481726098
+	symMethod = Mirror
+	sym = Size1p5_Tank_04_481726084
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 5
+	attm = 0
+}
+PART
+{
+	part = Size1p5_Tank_04_481726088
+	pos = 2.7217069785949066,-12.201673130196493,2.9090210482736979E-16
+	rot = 4.1801301002362671E-08,0.99999999999999911,1.0170222107640589E-23,2.9782822585911636E-18
+	link = Size_1_5_Cone_481726099
+	attN = bottom,Size1p5_Tank_04_481726081
+	attN = top,Size_1_5_Cone_481726099
+	symMethod = Mirror
+	sym = Size1p5_Tank_04_481726085
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 5
+	attm = 0
+}
+PART
+{
+	part = fuelLine_481726089
+	pos = 2.0812068225436771,-16.376824832352664,0.64049999929632406
+	rot = 2.1533239664765777E-15,0.38268343236508989,-5.205666528461617E-15,0.92387953251128674
+	srfN = srfAttach,Size1p5_Tank_04_481726081
+	symMethod = Mirror
+	sym = fuelLine_481726086
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 5
+	attm = 1
+	PARTDATA
+	{
+		tgt = 481726075
+		pos = -1.0187335644199329,-0.14259759379058246,-0.66548648971993951
+		rot = 0,-0.70710678118654757,7.411750273800217E-16,0.70710678118654746
+		dir = -0.83150858350237777,-0.11639071035336811,-0.54318199353928087
+	}
+}
+PART
+{
+	part = Size1p5_Tank_04_481726090
+	pos = 8.8796157926562813E-16,-19.743385656924108,-2.707795283342191
+	rot = -0.00028867822674980378,-0.7071067222597176,0.00028867822674980372,0.70710672225971771
+	link = LiquidEngineLV-TX87_481726100
+	attN = top,Size1p5_Tank_04_481726082
+	attN = bottom,LiquidEngineLV-TX87_481726100
+	symMethod = Mirror
+	sym = Size1p5_Tank_04_481726093
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 6
+	attm = 0
+}
+PART
+{
+	part = Size1p5_Tank_04_481726091
+	pos = 1.7765736798347476E-15,-12.243388156721682,-2.7139187592737217
+	rot = -0.00028867822674980378,-0.7071067222597176,0.00028867822674980372,0.70710672225971771
+	link = Size_1_5_Cone_481726101
+	attN = bottom,Size1p5_Tank_04_481726082
+	attN = top,Size_1_5_Cone_481726101
+	symMethod = Mirror
+	sym = Size1p5_Tank_04_481726094
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 6
+	attm = 0
+}
+PART
+{
+	part = fuelLine_481726092
+	pos = 0.64049999929632662,-16.057814919300302,-2.0703042081085217
+	rot = -0.00015621553385224767,0.92387945553543882,-0.00037713766047946657,0.38268340048064942
+	srfN = srfAttach,Size1p5_Tank_04_481726082
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 6
+	attm = 1
+	PARTDATA
+	{
+		tgt = 481726081
+		pos = -1.9979785008505049,0.067845501671464747,0.0076698139182576064
+		rot = -0,8.3240870774674538E-08,0.00028851495354057546,0.99999995837955646
+		dir = -0.99941660138439081,0.033937262423419719,0.0038365474684400823
+	}
+}
+PART
+{
+	part = Size1p5_Tank_04_481726093
+	pos = -8.8774473883113103E-16,-19.743385656924108,2.7077952833421977
+	rot = 0.00028867822674980378,0.70710672225971749,0.00028867822674980383,0.70710672225971771
+	link = LiquidEngineLV-TX87_481726102
+	attN = top,Size1p5_Tank_04_481726083
+	attN = bottom,LiquidEngineLV-TX87_481726102
+	symMethod = Mirror
+	sym = Size1p5_Tank_04_481726090
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 6
+	attm = 0
+}
+PART
+{
+	part = Size1p5_Tank_04_481726094
+	pos = -2.665185780403867E-15,-12.243388156721675,2.7139187592737297
+	rot = 0.00028867822674980378,0.70710672225971749,0.00028867822674980383,0.70710672225971771
+	link = Size_1_5_Cone_481726103
+	attN = bottom,Size1p5_Tank_04_481726083
+	attN = top,Size_1_5_Cone_481726103
+	symMethod = Mirror
+	sym = Size1p5_Tank_04_481726091
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 6
+	attm = 0
+}
+PART
+{
+	part = fuelLine_481726095
+	pos = -0.64049999929632773,-16.326563367190975,2.0700847959824591
+	rot = 0.00037713766047946663,-0.38268340048064881,-0.00015621553385224894,0.92387945553543904
+	srfN = srfAttach,Size1p5_Tank_04_481726083
+	symMethod = Mirror
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 6
+	attm = 1
+	PARTDATA
+	{
+		tgt = 481726080
+		pos = -1.9978503911065701,0.11457744382907226,0.0077979835396374542
+		rot = -0,8.3240870497118755E-08,0.00028851495354060631,0.99999995837955646
+		dir = -0.99835193369069741,0.057255845139001602,0.00389675422160778
+	}
+}
+PART
+{
+	part = LiquidEngineLV-TX87_481726096
+	pos = -2.7217064441368115,-22.344513130196461,8.7124679121304324E-16
+	rot = 3.270604050731822E-24,3.1856263486000905E-16,4.1801301002362671E-08,0.99999999999999911
+	attN = top,Size1p5_Tank_04_481726084
+	symMethod = Mirror
+	sym = LiquidEngineLV-TX87_481726098
+	mir = 1,1,1
+	istg = 7
+	resPri = 0
+	dstg = 6
+	sidx = 1
+	sqor = 7
+	sepI = 5
+	attm = 0
+}
+PART
+{
+	part = Size_1_5_Cone_481726097
+	pos = -2.7217071771510901,-9.8266731301965127,8.7124714653136827E-16
+	rot = 3.270604050731822E-24,3.1856263486000905E-16,4.1801301002362671E-08,0.99999999999999911
+	attN = bottom,Size1p5_Tank_04_481726085
+	symMethod = Mirror
+	sym = Size_1_5_Cone_481726099
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 5
+	attm = 0
+}
+PART
+{
+	part = LiquidEngineLV-TX87_481726098
+	pos = 2.7217064441368093,-22.344513130196439,2.9090203765750183E-16
+	rot = 4.1801301002362671E-08,0.99999999999999911,1.0170222107640589E-23,2.9782822585911636E-18
+	attN = top,Size1p5_Tank_04_481726087
+	symMethod = Mirror
+	sym = LiquidEngineLV-TX87_481726096
+	mir = 1,1,1
+	istg = 7
+	resPri = 0
+	dstg = 6
+	sidx = 1
+	sqor = 7
+	sepI = 5
+	attm = 0
+}
+PART
+{
+	part = Size_1_5_Cone_481726099
+	pos = 2.7217071771510817,-9.8266731301965073,2.9090215372728111E-16
+	rot = 4.1801301002362671E-08,0.99999999999999911,1.0170222107640589E-23,2.9782822585911636E-18
+	attN = bottom,Size1p5_Tank_04_481726088
+	symMethod = Mirror
+	sym = Size_1_5_Cone_481726097
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 5
+	attm = 0
+}
+PART
+{
+	part = LiquidEngineLV-TX87_481726100
+	pos = 1.7761399989657534E-15,-22.386224775958564,-2.7056373905839761
+	rot = -0.00028867822674980378,-0.7071067222597176,0.00028867822674980372,0.70710672225971771
+	attN = top,Size1p5_Tank_04_481726090
+	symMethod = Mirror
+	sym = LiquidEngineLV-TX87_481726102
+	mir = 1,1,1
+	istg = 7
+	resPri = 0
+	dstg = 6
+	sidx = 2
+	sqor = 7
+	sepI = 6
+	attm = 0
+}
+PART
+{
+	part = Size_1_5_Cone_481726101
+	pos = -1.7761399989657534E-15,-9.8683889484053182,-2.7158579592634178
+	rot = -0.00028867822674980378,-0.7071067222597176,0.00028867822674980372,0.70710672225971771
+	attN = bottom,Size1p5_Tank_04_481726091
+	symMethod = Mirror
+	sym = Size_1_5_Cone_481726103
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 6
+	attm = 0
+}
+PART
+{
+	part = LiquidEngineLV-TX87_481726102
+	pos = 8.8904578143811364E-16,-22.386224775958546,2.7056373905839819
+	rot = 0.00028867822674980378,0.70710672225971749,0.00028867822674980383,0.70710672225971771
+	attN = top,Size1p5_Tank_04_481726093
+	symMethod = Mirror
+	sym = LiquidEngineLV-TX87_481726100
+	mir = 1,1,1
+	istg = 7
+	resPri = 0
+	dstg = 6
+	sidx = 2
+	sqor = 7
+	sepI = 6
+	attm = 0
+}
+PART
+{
+	part = Size_1_5_Cone_481726103
+	pos = -5.3301547203732369E-15,-9.8683889484053147,2.7158579592634249
+	rot = 0.00028867822674980378,0.70710672225971749,0.00028867822674980383,0.70710672225971771
+	attN = bottom,Size1p5_Tank_04_481726094
+	symMethod = Mirror
+	sym = Size_1_5_Cone_481726101
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 6
+	sidx = -1
+	sqor = -1
+	sepI = 6
+	attm = 0
+}
+PART
+{
+	part = ksp_r_largeBatteryPack_481726104
+	pos = -0.85399994910490951,-8.1259748081220522,-0.85399994910491028
+	rot = 0,0.38268343236508956,0,0.92387953251128685
+	srfN = srfAttach,Rockomax64_BW_481726074
+	symMethod = Mirror
+	sym = ksp_r_largeBatteryPack_481726105
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 4
+	sidx = -1
+	sqor = -1
+	sepI = 4
+	attm = 1
+}
+PART
+{
+	part = ksp_r_largeBatteryPack_481726105
+	pos = 0.85399994910490951,-8.1259748081220522,0.85399994910491028
+	rot = 0,0.92387953251128685,0,-0.38268343236508956
+	srfN = srfAttach,Rockomax64_BW_481726074
+	symMethod = Mirror
+	sym = ksp_r_largeBatteryPack_481726104
+	mir = 1,1,1
+	istg = -1
+	resPri = 0
+	dstg = 4
+	sidx = -1
+	sqor = -1
+	sepI = 4
+	attm = 1
+}

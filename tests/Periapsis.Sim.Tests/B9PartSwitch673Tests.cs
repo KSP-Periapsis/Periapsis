@@ -336,14 +336,13 @@ public class B9PartSwitch673Tests
     /// <summary>
     /// The corpus (<c>PERIAPSIS_MOD_CORPUS</c>, the modded copy with the pack, FuelTanksPlus and Mk2Expansion): every part with a switcher resolves to its default subtype with a
     /// finite non-negative mass, and every <c>currentSubtype</c> the pack's own craft files saved names a subtype of that part's module (the saved name is the config's <c>name</c>).
-    /// Returns early without the corpus.
+    /// Skipped without the corpus.
     /// </summary>
-    [Fact]
+    [ModFact]
+    [Trait("Tier", "Install")]
     public void The_corpus_parts_resolve_and_the_saved_subtypes_of_its_crafts_name_real_subtypes()
     {
-        var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS");
-        if (root is null || !Directory.Exists(Path.Combine(root, "GameData")))
-            return;
+        var root = ModTier.RootRequired();
         var database = Periapsis.Data.Content.ConfigDatabase.ForInstall(root);
         var catalogue = PartCatalogue.FromDatabase(database).Catalogue;
         var previousAmbient = Periapsis.Data.Localization.LocalizationDictionary.Ambient;
@@ -379,7 +378,7 @@ public class B9PartSwitch673Tests
 
         int saved = 0, matched = 0;
         var misses = new List<string>();
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "preexisting-ships"), "*.craft").OrderBy(f => f, StringComparer.Ordinal))
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "Ships"), "*.craft", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
         {
             var doc = CraftDocument.Parse(ConfigParser.ParseFile(file).File!);
             foreach (var part in doc.Parts)

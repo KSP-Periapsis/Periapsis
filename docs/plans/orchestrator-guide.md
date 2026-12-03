@@ -32,6 +32,9 @@ only what the orchestrator does; it doesn't repeat those.
 - **5-hour window:** at **80 %** of the 5-hour window, stop all agents and start nothing until it resets.
 - **Parallel agents:** at most **3** at once; the laptop struggles with more. Fill every free slot while the budget
   allows.
+- **A time-critical task runs alone** (owner, 2026-11-28): an agent whose result is a timing (load time, frame cost,
+  profiling, a before/after in ms) has the machine to itself. Start no other agent while it runs, and let running ones
+  finish before starting it; other agents' builds and test runs skew its numbers.
 - Check `get_usage` before every new start.
 - **Reminder hooks (plan 1518, advisory only, never block).** `.claude/hooks/orchestrator-reminders.ps1` (`.sh` twin; tests
   `orchestrator-reminders.tests.ps1`) does three things. After each `get_usage` it prints a verdict per figure (weekly vs the
@@ -59,6 +62,23 @@ The owner streams bugs and ideas while testing. For each one:
 - Observations the owner leaves uncommitted in the main checkout are committed by the orchestrator from a fresh
   worktree (copy the files, re-apply index rows by hand rather than copying a whole stale file).
 - Answer questions from the code when you can: a quick Grep or Read is cheaper than an agent.
+
+### 3a. Bug reports on GitHub issues (owner, 2026-11-24)
+
+The owner files bugs with the pause menu's Report bug button as issues on `KSP-Periapsis/Periapsis`. Use the GitHub CLI
+(`gh`, signed in as the owner), not the browser:
+1. **Read** `gh issue view <n> -R KSP-Periapsis/Periapsis --json title,body,assignees`. The attached `log.txt` is a
+   private attachment: download it with `curl -sL -H "Authorization: token $(gh auth token)" -o <scratchpad>/i<n>/log.txt <url>`
+   and count its `WARNING`/`ERROR` lines grouped (`sort | uniq -c`), not only the tail in the body. Compare the build
+   (`Version:` line) with the branch tip: an error already fixed after that build is not new work.
+2. **Start**: assign it to the owner (`gh issue edit <n> --add-assignee onack`) and set its status to
+   In progress before the agent starts. The status (Todo, In progress, Done) is the button under the issue title, not a
+   project field: `gh` cannot see it, so set it in the in-app browser (click the button, pick In progress). Put the issue number in the brief and the plan doc.
+3. **Fix** as any other plan (sections 4 and 5). Other errors in the same log that are separate problems get their own
+   plan; name them in the issue as a comment.
+4. **Close** only when the owner confirms it is gone, or when the fix is verified by a harness run that reproduced it
+   first: `gh issue close <n> --comment "<commit> (plan NNN): <cause and fix in one or two sentences>"`. If an error the
+   issue showed remains with a new cause, say so and link the new issue instead of leaving it open silently.
 
 ## 4. Starting an agent
 
@@ -118,7 +138,7 @@ Command rules: Grep/Glob/Read/Edit/Write tools for all file work, ONLY inside yo
 main checkout). Each shell call is ONE command with absolute paths (git -C <path> ..., dotnet build/test <abs>, one
 direct Godot launch, one copy command). No cd, &&, ;, heredocs, temp files, rm or scripts. Never pass -foreground.
 
-Worktree: git -C <repo> worktree add -b NNN-<slug> <scratchpad>/wNNN<x> origin/main, then
+Worktree: git -C <repo> worktree add -b NNN-<slug> C:\tmp\wNNN<x> origin/main (never under the scratchpad: the path is too long), then
 copy the .nupkg files of <repo>/godot/.nuget-local into the worktree's godot/.nuget-local with one copy command. That
 folder is tracked (it holds a README), so it always exists: copying the folder itself nests it as
 godot/.nuget-local/.nuget-local (most agents did on 2026-10-22 and 2026-10-26); never stage a nested .nuget-local. Take the next free plan number

@@ -17,6 +17,42 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### A modded cold start is 31 to 35 s, a 4.3 s main-thread stall, mod-start frames of up to 1.8 s and one 6 s load-thread call (plans 1841, 2097, 2098, 2099) - [verified]
+
+Owner's reading (2026-11-28, gaming PC, every test3 mod): a cold start to the space centre takes 39 s, and the loading screen stops at "Entering space centre" for a
+while. Measured on the dev machine (plan 2097, `-harness loading -loading-menu-wait 15`, 59-folder set, native host, three runs, plan 2095's cuts merged in; the
+laps are in `docs/plans/2095-load-bootstrap-cost.md`, "On the mod branch"): whole load 32.9 to 35.1 s, of it
+- **`Loading the game's data` 11.8 to 12.6 s**: `NativeModuleProvider.InstallIfEnabled` on the main thread 4.3 s (log line `load step 'Loading the game's data'`), then the
+  session task 7.1 to 8.1 s, of which 6.8 to 7.1 s is the first call of `WheelPartData.BuildByPartName` (lap `wheel data`): its first part reaches
+  `ColliderWheelSource` (plan 1799) -> `NativeModuleProvider.ColliderWheelOf` -> `SuppliesModule` -> `LoadedLoader()`, the native layer's whole load of the mods' DLLs
+  (5.9 s inside one call, later parts 26 ms at most; not a wait, the same with a 45 s menu wait). Everything else in the bootstrap is under 0.6 s after plan 2095.
+- **`Entering the space centre`** (plans 2098 and 2099 split it into about 170 announced frames: the mod host's set-up, each body, the part prefabs, each mod's start, wait and finish, the
+  planetary system's pieces and the menu's mods, each body's terrain, the biome maps; every frame names what then runs, and the frames are not held to the display's rate or the
+  engine's cap during the mod start; the whole mod start is 11.0 to 11.7 s of the 30.3 to 31.0 s load). Left in one frame, the longest first: Laythe's colour map 1.6 to 1.8 s
+  (`ScaledSpaceTextures.For`, the decode of a 2048-wide texture on the main thread; the 17 stock bodies' maps are 4.8 s of the mod start, and none depends on a mod: a worker could
+  decode them ahead of the mirror pass, a few at a time because each is 16 MB), then `EnterHub` (1.3 s, of it the provider's space-centre scene start about 1 s), ReStock's start
+  0.44 s, the planetary-system addons' start 0.47 s (Kopernicus makes the planets), the menu's mods 0.3 s, Moho's map 0.4 s. A first scene that is not the hub (a flight or the
+  editor started first) still starts the mods in one frame. 174 mod exceptions are logged during the start (`ReflectionTypeLoadException`, `Kopernicus.Templates` initialiser,
+  `ICommAntenna`, `PQS.relativeTargetPosition`). Two of nine branch runs of plan 2099 had a 10 to 20 s stall inside one unit (a mod's start or the menu's mods; one run also doubled
+  the bootstrap), none of four baseline runs did; unexplained, probably machine noise (steam, a browser), and not reproduced in the other runs.
+- Read-ahead at the menu (free for a player who waits about 12 s there): config database 6.2 s, part catalogue 7.2 s, drag cubes 10.9 s, part models 11.2 s, body overlays 4.4 to 4.8 s.
+The first bullet is the candidate: start `LoadedLoader()` on a pool thread while the menu is up (its 4.3 s `InstallIfEnabled` is the longest frame of the whole load now). (The laptop reading of plan 1841, 60 s with height maps 12 to 16 s, overlays 9 to 14 s, bodies 6 s, patches 3.7 s,
+was not reproduced here: those are read-ahead or hub-frame costs on this machine.)
+
+### Stock alarm-clock disabler does not turn our clock off (plan 1807) - [verified in the skipped test]
+
+Plan 1807 keeps the disabler's addon from starting (owner decision: its first-run window is not shown). Its patches therefore never install and our
+stock-style alarm clock stays on. `AlarmClockModTests.The_stock_alarm_clock_disabler_turns_ours_off` is skipped with that reason. Owner decides whether
+the effect must come back without the addon (for example a host-side switch read from the mod's own API).
+
+### KPBS drill, cross-section and corridor 4: hidden model objects not compared with the shipped game - [P]
+
+`KKAOSS_drill`, `KKAOSS_CrossSection_g` and `KKAOSS_corridor_4` run the same `ModuleKPBSCorridorNodes` as `KKAOSS_corridor_6`, and the editor now reports their hidden objects (plan 1766, `-mods-kpbs-mesh`). Whether those sets match the original game is not checked: the drill's `Base_Front` and the cross-section's corner objects are hidden even with nothing attached, and the rule behind that (`replaceNodeNames`, `showAllWithNoAttachment`) is not verified.
+
+### Near Future blanket arm destroys the part sweep's craft at launch (plan 1727 measured it) - [verified]
+
+Near Future's `nfs-panel-deploying-blanket-arm-1` (a `ModuleDeployableSolarPanel`, breakable; its box 12.9 x 14.4 x 13.7 m, centred 4.2 m below its origin) still destroys the part sweep's craft at launch after plan 1721's cascade change (main `bfae4c22`). Without `PartDatabase.cfg`: "Craft destroyed: Impact at 15.3 m/s". With it: "Command lost". Plan 1727's measurement: our pad deck is a 10 m disk at marker height, while the facility model's centre is a trench floor 4.9 m lower, with deck shoulders only on the -x side out to about 25 m. The arm's ground hull is its 8 box corners, so two corners overhang into the trench and the box tips about 22 degrees. The 15.3 m/s impact is a separate cascade, not yet traced. Likely cause to check next: the hull of a part whose mesh does not fill its box is taken as the box corners. The arm is not in the sweep's default list (plan 1727); named with `-mods-part-list` it now fails the sweep at once with the flight's reason.
+
 ### Editor loose parts are lost on quit, reopen and save under a name (plan 1716 left this) - [verified]
 
 A part left loose in the VAB or SPH (not connected to the craft) survives a launch and a revert to the building (plan 1716
@@ -67,6 +103,84 @@ plan that fixes an entry deletes it here and names it on the plan's `**Fixes:**`
 are the record. Entries fixed before 2026-10-09 are in git history
 (`git log -S "<title>" -- docs/plans/known-bugs.md`).
 
+### A straight dark line on small bodies' ground at longitude 0 - [verified in pictures]
+
+Plan 1664: `bodylook -look-heights 2,1000,40000 -look-lat 0 -look-lon 0 -look-sun 80` on the stock small moon (id 4) draws a thin black
+vertical line down the ground at 2 m (`look-4-2m.png`); plan 1662 saw the same on the pack's 6 km moon. A stock body shows it too, so it is
+a terrain chunk or map seam at the longitude wrap, not the pack's data [H]. Not looked into further: needs a crack probe at the seam
+(the `terrain` scenario's magenta probe) on a small body.
+
 ### Parachute deploy puffs - [reported, not reproduced]
 
 Owner report 2026-11-05 (night, ocean, low altitude, Mk16 chute opening on a two-pod stack): two hard-edged half-disc "smoke puffs" at a deploy, one among the shroud lines where they converge, one beside the pod. Plan 1491 found no source: no stock chute config has an `EFFECTS` node, no deploy effect exists in the head, and real descents (`chute` with `PERIAPSIS_CHUTE_LOOK=descent`, stock install and the modded copy's ReStock chute, semi and full stage, side and behind, 1 s and 5 s after each) show no emitting particle system and no puff. Needed: the craft file and mod list of that flight (or its save), or the part names of the two pods; then run the same harness on it (`PERIAPSIS_CHUTE_DESCENT=height:speed` for the speed and height, `-craft`). The census in `harness-chute.json` (`particleSystemsAtFullStage`, `chutePartMeshes`) names whatever draws.
+
+### Kerbal Attachment System: links are point-mass; the tow bar's head harness case was refused by KAS (plans 1751, 2126) - [measured in the native test and the head harness]
+
+The rigid strut (`KAS_TJ1`), the flexible telescopic joint (`KAS_TJ2`), the tow bar (`KAS_TB60`, inside its 0.78 to 1.68 m range and with its ends facing each other), the pipes and the cable braces hold and break at KAS's own break forces (plan 2126; the tow bar and the flexible joint are a connector body with a locked-linear joint to each end, read as one rigid link). Left: in the head harness (`kas-cable` with `PERIAPSIS_KAS_STRUT=1`) KAS refuses the tow bar at 1.0 m, 1.2 m and 1.3 m with the bar turned five ways. The harness logs the two parts' places at the refusal (`kas-strut: refused`): the port stands in a fixed direction from the pad craft while the bar's axis points elsewhere (about perpendicular or behind it, and the port 0.9 m lower), so the 60 degree angle check at each end fails; the native test turns the bar to face the port. This is the harness's placement, not the host (the strut and the flexible joint, whose angle KAS does not check, link and hold there), but the head shows no tow bar yet: the harness has to put the port on the bar's axis (needs the pad craft's heading in the sim frame). KAS reads a stock part joint the stand-in's `PartJoint` does not give it, which is also why the host reads `linkBreakForce` itself. Angular limits, springs and dampers of a joint are not simulated (the sim's links are point masses that change no spin). A joint between two parts of one craft is no link (the craft is one rigid body). Not looked into: the part's model prefabs from KAS's own `.mu` files, the EVA construction hooks, and a vessel going on and off rails (the host sends a part `OnPartUnpack` once at start and never `OnPartPack` or a second `OnPartUnpack`). The winch motor's drain of electric charge is the original's: a winch on a craft with no battery cannot run its motor. The telescopic pipe's null prefab still throws in the bare test host that has no model hook (`Kas_parts_tick_on_the_pad_without_logged_exceptions`), not in a flight. A resumed flight restores a KAS link between two loaded parts (a part keeps its saved flight id, `periapsisFlightId` in its saved state; a resumed part's last start waits for the whole batch and the first pose). Not restored: a link in a save written before the id was kept (the ids are new, the saved link names another part and KAS lets go of it), and a link to a part of a vessel that is not loaded at the resume (beyond the 2.5 km load range).
+
+### Kerbal Inventory System on a person outside: an item with no volume of its own counts 0 L (plan 2119) - [verified in an install test]
+
+KIS reads an item's volume from its `volumeOverride` or, when it has none, from the bounds of the part's meshes in its scene assembly model (`PartUtilsImpl.GetPartVolume`). The stand-in prefabs have no meshes, so every stock part and every KIS part without an override (the wrench, the screwdriver, the struts) reads 0 L, and a backpack's 110 L cap (and a container's) only ever refuses the few parts with an override (the radial and mini drills, 2637 and 454 L). A person can carry as many such items as they have slots (8). Needed: a volume for a stand-in prefab from the part's own packed volume or its drag cube. Found by `Kis_backpack_takes_a_stock_item_into_the_first_free_slot_and_refuses_one_over_the_volume_cap_or_with_no_slot`.
+
+### Kerbal Inventory System: the person's portrait in the inventory window is not the kerbal (plan 2128) - [diagnosed]
+
+KIS takes the portrait (and a container's picture) from a camera that renders the part's model into a texture. The stand-in kerbal part has bones and an empty helmet object but no mesh and no texture (`EnsureKerbalRig`; the figure itself is drawn by the head from `CrewFigureReader`'s prefab), so the portrait is empty or shows whatever else the camera sees (a flat grey shape on the full mod set). Needed: build the person's meshes and skin texture from the figure prefab into the stand-in part, as other parts get theirs from `ModelRoots`. The item icons in the slots are as small as the stand-in prefabs' meshes are (a dot for the wrench).
+
+
+### TweakScale: OnStart and Update throw on every modded part, and its error dialog covers the flight view (plan 1844) - [measured in the harness, not fixed]
+
+With the full mod set (`-mods` as in plan 1844), `TweakScale.TweakScale.OnStart` throws a NullReferenceException on each part it is on (`scaler` is null, 60 throws in one editor-stack run), `UpdateFirst` throws on the flight's parts, and TweakScale's "Houston, we have a Problem!" window (Missing Class, Show Stopper) stays open over the pad and the launch pictures. Not traced: why `scaler` is not set (the stand-in or the mod's own load order). Plan 1844 left it. The owner has not seen the window in the game (2026-11-28, save `test3`); not checked whether TweakScale is in that mod set, or whether the throws still happen there.
+
+### ReStock DepthMask: OnStart throws in the editor on every depth-mask part (plan 1844) - [mod-side, contained]
+
+`ModuleRestockDepthMask.OnLoad` returns early in the editor, so `maskTransformObjects`, `bodyTransformObject` and `depthShader` stay null, and `OnStart`'s `UpdateAllMaterials` dereferences `bodyTransformObject` (32 throws on `sepMotor1` in one `editor-stack` run; plan 1840 counted 21). The stand-in reproduces the mod's own code path, and `Runtime.Guard` contains the throw; in flight `OnLoad` runs and the throw does not occur. Left as it is: the log noise is the mod's, and the mask objects are hidden by name anyway (plan 1788).
+
+### Editor-stack fairing check on `KSP-modtest`: no drag cubes, so the check cannot see a deploy (plan 1844) - [verified]
+
+`KSP-modtest` has no `PartDatabase.cfg` in its install root (the reference install has one), so `BootstrapData` loads no drag cubes (its warning: "most parts will have no drag data"). `FairingReadouts` is empty, and the check's "fairing did not deploy" failure follows, while the sim deploys the fairing: `ActivatedPartIds` holds it at the press that fires its stage 1 (the stage counter reaches 0 there). Needed: a `PartDatabase.cfg` in that install root (the reference install's file is the one the other runs read), then the check again on it. Not verified with the file present.
+
+### Procedural Parts: a bolted ring still drawn on the tank's top end (plan 1782) - [source not identified]
+
+From above, the tank's top end shows a flat white ring with sixteen bolt dots around a grey disc (plan 1782's `resized-tank-top-fixed.png`). The stock `ends` and `sides` objects are hidden now, so the ring is not the stock object's geometry as far as the head's node tree shows; whether it is the mod's ends texture or another mesh is not measured. Next: hide the `ModRender` records one at a time in a pad run and see which one draws the ring.
+
+### Procedural Parts: ModuleManager's patch election logs "Sequence contains no elements" (plan 1772) - [not re-checked]
+
+ModuleManager's `Awake` logs this on the pad (its patch election finds no patch files in the host). Not re-checked since plan 1772.
+
+
+### FAR: LoadGlobals "Collection was modified" during an ascent load (plan 2006) - [open, intermittent]
+
+FAR's `FARAeroData.LoadGlobals` throws `InvalidOperationException: Collection was modified` in about one launch of the standard list (not in four traced launches). Most likely the post-load settings reload (FAR's `ConfigAdapter` on a pool thread, started from `ModuleManagerPostLoad`) clears and refills `FARAeroData.AtmosphericData` while the main-thread coroutine enumerates it. Diagnosis and the three host fix options are in `docs/plans/2006-far-loadglobals-collection-modified.md`; the owner's choice of option is open.
+
+### FAR: "Could not find asset CountPixels in bundle" (plan 2031) - [open]
+
+FAR's `CountPixels` is a `ComputeShader` (class 72) in `Assets/farshaders_windows.far` (serialized version 21, which reads). The native host's bundle object switch (`modhost/Runtime/BundlePrefabs.cs`, `Resolve`) makes no object for class 72, so `AssetBundle.LoadAsset("CountPixels")` returns null and FAR logs the warning (two lines per attempt; four in plan 2031's standard-list run). Not a version problem (plan 2031's census). The fix is a `ComputeShader` case in that switch, but FAR's `supportsComputeShaders` is false in the stand-ins, so FAR may then take another path: check its shader-based counting after the change.
+
+### Kopernicus: "ShadowMan instance already existed?" at the space centre (plan 2016) - [open, logged once]
+
+`[ShadowMan][Error] ShadowMan instance already existed?` is logged once per boot on `KSP-modtest` (the standard list, plan 2016's before/after boot runs: 1 line both times). `ShadowMan.Awake` finds a shadow manager from an earlier Awake. Not investigated beyond the log line; the reported `Utils.FixSunsCoronaRenderQueue` NullReferenceException did not reproduce in the same run.
+
+### KSPBurst: the Burst compile stops on an empty Application.dataPath (plan 2017) - [verified in the boot log, cause read from KSPBurst's IL]
+
+With the standard mod list KSPBurst now finds its Burst package (plan 2017 added the members it binds), then `PathUtil.Initialize` takes its paths from `Application.dataPath`, which the host returns as `""` by design (`Stubs/UnityEngine.CoreModule/Camera.cs`), and `BurstOptions.LoadArgs` gives `new Uri` a relative path: `Burst compiler terminated with an exception` (`UriFormatException`) in every boot. The compile itself needs the native Burst toolchain, which the host does not run (Burst is disabled there, the managed path). Open: where KSPBurst may write its generated library (the install is read-only; the mod write overlay is the candidate) and whether the host should run that toolchain at all.
+
+### Config patcher: two mod-data cases the corpus tests name and tolerate (plans 2091, 2106) - [verified in the corpus tests]
+
+`FuelTanksPlus/PatchManager/ActiveMMPatches/FuelSwitch_FS.cfg:247` (`NEEDS[Firespitter|InterstellarFuelSwitch&!...&!FTP_B9PS]`) applies to `TPtankR01` to `R03`, which have no RESOURCE nodes left, so 36 reference items skip there; whether Module Manager reads that `|` and `&` mix the same way (the gate would then be off, FTP_B9PS being present) is not checked. `Kopernicus/Config/SolarPanels.cfg:162` uses `@MODULE:[SSTUModularPart]` (an unknown directive); whether that is the mod's own typo that Module Manager tolerates is not checked. `PatchApply660Tests` and `PatchDialect659Tests` list them by name.
+
+### Kopernicus warning window stays over the flight under the native host (found by plan 2094) - [seen in harness]
+
+With the test3 mod set and `PERIAPSIS_MODHOST_NATIVE=1`, a Kopernicus warning window stays open over the flight scene on a pad launch. The log shows `Kopernicus.Templates` throwing in its type initializer and `PQS.relativeTargetPosition` missing from the native host's stand-ins. The owner has not seen the window in the game (2026-11-28), so it may be a harness-only path (the scripted pad launch skips the space centre); the two failures behind it are what remains, and whether they cost anything in the planet setup is not checked.
+
+### Cloud layer detail texture is never drawn (found by plan 2094) - [verified in the shader]
+
+The hosted cloud layer's detail fade reads `length(VERTEX)` (the shell's own radius) instead of the camera's distance, so the detail texture's fade-in never
+triggers and the detail is never drawn. Plan 2094's Open section has the line.
+
+### FAR: the finned-rocket SAS launch tilts 2.33 degrees against its 2.08 limit (plans 2104, 2105) - [verified in the test]
+
+`FarChuteAndLaunchTests.Far_aero_sas_launch` (the Kerbal X with its six winglets, under FAR) leans up to 2.33 degrees on the way to 10 km; the test's limit is 2.08. It failed the same way (2.34 to 2.51) before plans 2104 and 2105, so they did not cause it; the cause is not diagnosed. It needs `PERIAPSIS_PART_DATABASE` to run, so the full suite skips it.
+
+### Procedural Parts: a picked-up part's ghost is drawn at the default size (plan 2110) - [source identified]
+
+`EditorScene.SetGhost` draws the generated meshes of a part at its default size (`ExternalModules.PartScale(definition, null)`); it is given no kept modules, so a procedural part that was resized and then picked up shows its default shape in the hand, and the placed copy takes its own. Needed: the ghost's meshes from the picked-up entry's kept nodes. Also: the slider of an unlimited size stops 20 units past its minimum (`NativeModuleProvider.FiniteSliderMax`); the original types the number.

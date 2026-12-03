@@ -24,9 +24,20 @@ public sealed class KeyBindings
             // A name no Godot key stands for (a hand-edited file) falls back to the action's default rather than leaving it unbound.
             var key = KeyMap.ToGodot(name) ?? KeyMap.ToGodot(action.DefaultKeyName);
             if (key is { } found)
+            {
                 _keys[action.Id] = found;
+                _names[action.Id] = KeyNameCatalog.Canonical(name) ?? action.DefaultKeyName;
+            }
         }
     }
+
+    private readonly Dictionary<string, string> _names = new();
+
+    /// <summary>
+    /// Plan 2119: the neutral key name an action is on now (<c>Tab</c>, <c>Digit1</c>), or null for an id that is not in the catalogue. The head compares it with the
+    /// keys a mod reads (<c>ExternalInputRules</c>) and sends the editor rotation actions' names to the mod's key bindings.
+    /// </summary>
+    public string? NameOf(string actionId) => _names.TryGetValue(actionId, out var name) ? name : null;
 
     /// <summary>The key of an action. <see cref="Key.None"/> for an id that is not in the catalogue.</summary>
     public Key Resolve(string actionId) => _keys.TryGetValue(actionId, out var key) ? key : Key.None;

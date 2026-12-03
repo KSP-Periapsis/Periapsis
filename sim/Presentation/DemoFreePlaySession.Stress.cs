@@ -45,9 +45,21 @@ public sealed partial class DemoFreePlaySession
     private readonly StressResult _stressResult = new();
     private readonly AeroPartForces _stressAero = new();
     private TickWorker? _stressWorker;
-    private Vec3 _stressPrevOmega;
-    private bool _stressHavePrev;
     private IReadOnlyList<ActiveEngines.ThrusterGroup>? _stressLiveGroups;
+    private IReadOnlyList<FlightControls.GimbalMount>? _stressGimbalMounts;
+    private int[] _stressWheelIndex = System.Array.Empty<int>();
+    private double[] _stressWheelWeight = System.Array.Empty<double>();
+    private int _stressWheelCount;
+    private readonly Periapsis.Sim.World.ExternalAeroPartBuffer _stressAeroBuffer = new();
+    private IReadOnlyList<CraftAssemblyPart>? _stressAeroBufferKey;
+    private Vec3[] _stressAeroOnlyForce = System.Array.Empty<Vec3>();
+    private Vec3[] _stressAeroOnlyTorque = System.Array.Empty<Vec3>();
+
+    /// <summary>Plan 2093 (diagnostics): true makes each pass keep its aerodynamic loads apart, for <see cref="DebugStressBreakdown"/> (the harness's tap trace).</summary>
+    public bool StressBreakdownWanted { get; set; }
+
+    /// <summary>The engine has to sit at least this far from the centre of mass along the thrust axis for its nozzle's torque to be a sideways force, m; nearer, it is put on the part as a moment.</summary>
+    private const double GimbalSideForceMinArm = 0.05;
     private IReadOnlyList<CraftAssemblyPart>? _stressBodyParts;
     private IReadOnlyList<CraftAssemblyPart>? _stressCopiedFrom;
     private readonly Dictionary<string, double> _stressPartRatios = new(StringComparer.Ordinal);
@@ -143,7 +155,6 @@ public sealed partial class DemoFreePlaySession
         if (StructuralStrength <= 0 || !_attitudeDynamicsActive || _stressBodyParts is not { } bodyParts || bodyParts.Count != assemblyParts.Count
             || IsLanded || IsCrashed || _attitude is not { } attitude || (q < StressMinDynamicPressurePa && thrust <= 0))
         {
-            _stressHavePrev = false;
             StressWorstRatio = 0;
             StressSkipCount++;
             if (_stressBends.Count > 0)
@@ -159,7 +170,7 @@ public sealed partial class DemoFreePlaySession
         {
             _stressTopology = StressTopology.Build(assemblyParts, (i, p, held) => StressLimits(assemblyParts[i], assemblyParts[p], held));
             _stressTopologyKey = key;
-            _stressHavePrev = false;
+            BuildStressWheels(assemblyParts);
             StressTopologyBuilds++;
         }
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("stress.topology", ref lap);
@@ -187,6 +198,18 @@ public sealed partial class DemoFreePlaySession
         {
             System.Array.Clear(frame.Force, 0, n);
             System.Array.Clear(frame.Torque, 0, n);
+        }
+        // Plan 2093: under a hosted aerodynamics mod our sampler fills nothing; the mod's own load on each part goes in instead.
+        AddHostedAeroLoads(frame, n, key, q);
+        if (StressBreakdownWanted)
+        {
+            if (_stressAeroOnlyForce.Length < n)
+            {
+                _stressAeroOnlyForce = new Vec3[n];
+                _stressAeroOnlyTorque = new Vec3[n];
+            }
+            System.Array.Copy(frame.Force, _stressAeroOnlyForce, n);
+            System.Array.Copy(frame.Torque, _stressAeroOnlyTorque, n);
         }
 
         // Thrust at each live engine, shared by its group's nameplate thrust, the whole scaled to what the step applied.
@@ -217,20 +240,218 @@ public sealed partial class DemoFreePlaySession
                         frame.Torque[idx] += Vec3.Cross(frame.Position[idx], f);
                     }
                 }
+
+                // Plan 2093: the nozzles' deflection, as the sideways force at each gimballed engine whose moment is that engine's share of the step's gimbal torque.
+                AddGimbalLoads(frame, n, axis);
             }
         }
+        // Plan 2093: the other loads that turn the craft go on the parts that make them, so the rotation the joints are charged for has its cause in the frame.
+        AddWheelLoads(frame, n);
+        AddRcsLoads(frame, _stressTopology!);
 
-        var omega = attitude.AngularVelocity;
-        frame.Omega = omega;
-        frame.Alpha = _stressHavePrev && deltaTime > 0 ? (omega - _stressPrevOmega) / deltaTime : Vec3.Zero;
-        _stressPrevOmega = omega;
-        _stressHavePrev = true;
+        // Plan 2093: the angular acceleration is the one these loads give these masses (JointStressSolver.AlphaOf), not the change of the craft's rate since the
+        // last tick. The measured change holds every load the physics applied, also those this frame does not have (a load of a hosted mod's body, the axial
+        // loss of a deflected nozzle, the rounding of a rate difference); charging it left a moment on every joint between the root and the engines that nothing
+        // in the frame caused. The derived one is exact for the frame (nothing is left at the root) and costs one more pass over the parts on the worker.
+        frame.Omega = attitude.AngularVelocity;
+        frame.Alpha = Vec3.Zero;
+        frame.DeriveAlpha = true;
         frame.Strength = StructuralStrength;
 
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("stress.copy", ref lap);
         _stressWorker ??= new TickWorker(RunStressPass, TickWorker.ThreadedByEnvironment());
         _stressWorker.Start();
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("stress.start", ref lap);
+    }
+
+    /// <summary>
+    /// Plan 2093: each gimballed engine's nozzle deflection in the stress frame. The step's gimbal torque (after the slew) is shared between the mounts as the control
+    /// law shares it (by thrust share, arm and cone, per axis), and each mount's share becomes the sideways force at its engine that makes that moment about the
+    /// centre of mass: <c>F = (tau x axis) / (arm . axis)</c>. An engine level with the centre of mass along the thrust axis takes its share as a moment.
+    /// </summary>
+    private void AddGimbalLoads(StressFrame frame, int n, Vec3 axis)
+    {
+        if (_flight is not { } flight || _stressGimbalMounts is not { Count: > 0 } mounts)
+            return;
+        var tau = flight.LastGimbalTorqueBodyFrame;
+        if (tau.SqrMagnitude <= 0)
+            return;
+        double capPitch = 0, capYaw = 0;
+        for (var m = 0; m < mounts.Count; m++)
+        {
+            var mount = mounts[m];
+            if (mount.ThrustShare <= 0 || (uint)mount.PartIndex >= (uint)n)
+                continue;
+            var arm = mount.ComRelativePosition;
+            capPitch += mount.ThrustShare * System.Math.Sin(mount.PitchCone) * System.Math.Sqrt(arm.Y * arm.Y + arm.Z * arm.Z);
+            capYaw += mount.ThrustShare * System.Math.Sin(mount.YawCone) * System.Math.Sqrt(arm.X * arm.X + arm.Z * arm.Z);
+        }
+        for (var m = 0; m < mounts.Count; m++)
+        {
+            var mount = mounts[m];
+            if (mount.ThrustShare <= 0 || (uint)mount.PartIndex >= (uint)n)
+                continue;
+            var arm = mount.ComRelativePosition;
+            var own = new Vec3(
+                capPitch > 0 ? tau.X * (mount.ThrustShare * System.Math.Sin(mount.PitchCone) * System.Math.Sqrt(arm.Y * arm.Y + arm.Z * arm.Z) / capPitch) : 0.0,
+                capYaw > 0 ? tau.Y * (mount.ThrustShare * System.Math.Sin(mount.YawCone) * System.Math.Sqrt(arm.X * arm.X + arm.Z * arm.Z) / capYaw) : 0.0,
+                0.0);
+            var along = Vec3.Dot(arm, axis);
+            var idx = mount.PartIndex;
+            if (System.Math.Abs(along) > GimbalSideForceMinArm)
+            {
+                var side = Vec3.Cross(own, axis) * (1.0 / along);
+                frame.Force[idx] += side;
+                frame.Torque[idx] += Vec3.Cross(arm, side);
+            }
+            else
+            {
+                frame.Torque[idx] += own;
+            }
+        }
+    }
+
+    /// <summary>Plan 2093: the reaction wheel parts of the list the topology was built for, and each one's share of the wheels' torque (by its torque on the three axes).</summary>
+    private void BuildStressWheels(IReadOnlyList<CraftAssemblyPart> parts)
+    {
+        _stressWheelCount = 0;
+        if (_reactionWheelsByPartName is not { Count: > 0 } wheels)
+            return;
+        var total = 0.0;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (parts[i].PartName is not { } name || !wheels.TryGetValue(name, out var torque) || torque.Pitch + torque.Yaw + torque.Roll <= 0)
+                continue;
+            if (_stressWheelIndex.Length <= _stressWheelCount)
+            {
+                System.Array.Resize(ref _stressWheelIndex, System.Math.Max(8, _stressWheelCount * 2));
+                System.Array.Resize(ref _stressWheelWeight, _stressWheelIndex.Length);
+            }
+            _stressWheelIndex[_stressWheelCount] = i;
+            _stressWheelWeight[_stressWheelCount] = torque.Pitch + torque.Yaw + torque.Roll;
+            total += _stressWheelWeight[_stressWheelCount];
+            _stressWheelCount++;
+        }
+        for (var k = 0; k < _stressWheelCount; k++)
+            _stressWheelWeight[k] /= total;
+    }
+
+    /// <summary>Plan 2093: the reaction wheels' torque of the step, as a moment on each wheel part (a wheel pushes on its own housing, not on the craft as a whole).</summary>
+    private void AddWheelLoads(StressFrame frame, int n)
+    {
+        if (_stressWheelCount == 0 || _flight is not { } flight)
+            return;
+        var tau = flight.LastReactionWheelTorqueBodyFrame;
+        if (tau.SqrMagnitude <= 0)
+            return;
+        for (var k = 0; k < _stressWheelCount; k++)
+        {
+            var idx = _stressWheelIndex[k];
+            if ((uint)idx < (uint)n)
+                frame.Torque[idx] += tau * _stressWheelWeight[k];
+        }
+    }
+
+    /// <summary>
+    /// Plan 2093: the RCS nozzles that fired in the step (for torque and for translation), each as its thrust at its own place on its part. When some thruster has no
+    /// direction (the old whole-part model, which makes torque only), the step's RCS torque goes on the thruster parts as a moment instead of the torque firing.
+    /// </summary>
+    private void AddRcsLoads(StressFrame frame, StressTopology topology)
+    {
+        if (_flight is not { } flight || _lastRcsThrusters is not { Count: > 0 } thrusters)
+            return;
+        var torqueDuty = flight.LastRcsTorqueFiringThrusters;
+        var moveDuty = flight.LastRcsTranslationFiringThrusters;
+        var tau = flight.LastRcsTorqueBodyFrame;
+        if (torqueDuty is null && moveDuty is null && tau.SqrMagnitude <= 0)
+            return;
+        var directional = true;
+        for (var i = 0; i < thrusters.Count && directional; i++)
+            directional = thrusters[i].Direction.SqrMagnitude > 0;
+        if (directional)
+            AddRcsFiring(frame, topology, thrusters, torqueDuty);
+        else if (tau.SqrMagnitude > 0)
+        {
+            var share = 1.0 / thrusters.Count;
+            for (var i = 0; i < thrusters.Count; i++)
+            {
+                var idx = topology.IndexOf(thrusters[i].PartInstanceId);
+                if ((uint)idx < (uint)frame.Count)
+                    frame.Torque[idx] += tau * share;
+            }
+        }
+        AddRcsFiring(frame, topology, thrusters, moveDuty);
+    }
+
+    private static void AddRcsFiring(StressFrame frame, StressTopology topology, IReadOnlyList<FlightControls.RcsThruster> thrusters, double[]? duty)
+    {
+        if (duty is null || duty.Length != thrusters.Count)
+            return;
+        for (var i = 0; i < duty.Length; i++)
+        {
+            if (duty[i] <= 0)
+                continue;
+            var thruster = thrusters[i];
+            if (thruster.Direction.SqrMagnitude <= 0)
+                continue;
+            var idx = topology.IndexOf(thruster.PartInstanceId);
+            if ((uint)idx >= (uint)frame.Count)
+                continue;
+            var f = thruster.Direction.Normalized * (thruster.ThrustNewtons * duty[i]);
+            frame.Force[idx] += f;
+            frame.Torque[idx] += Vec3.Cross(thruster.ComRelativePosition, f);
+        }
+    }
+
+    /// <summary>
+    /// Plan 2093: names the controlled vessel's parts to the hosted aerodynamics provider for the step it is about to run (<see cref="Periapsis.Sim.World.ExternalModules.AeroPartBuffer"/>),
+    /// so it writes each part's load into our arrays. The id array is made when the part list changes, not per step. Null when the stress pass would not read them.
+    /// </summary>
+    private Periapsis.Sim.World.ExternalAeroPartBuffer? StressAeroBufferForStep()
+    {
+        if (!Periapsis.Sim.World.ExternalModules.ReplaceAerodynamics || StructuralStrength <= 0 || World.Vessels.Count <= PrimaryVesselIndex
+            || World.Vessels[PrimaryVesselIndex].AssemblyParts is not { Count: > 0 } parts)
+            return null;
+        var key = PartListLineage.RootOf(parts);
+        var buffer = _stressAeroBuffer;
+        var vesselKey = ExternalVesselKey(PrimaryVesselIndex);
+        if (!ReferenceEquals(_stressAeroBufferKey, key) || buffer.PartIds.Length != parts.Count || !string.Equals(buffer.VesselKey, vesselKey, StringComparison.Ordinal))
+        {
+            var ids = new string[parts.Count];
+            for (var i = 0; i < ids.Length; i++)
+                ids[i] = parts[i].PartInstanceId;
+            buffer.SetParts(vesselKey, ids);
+            _stressAeroBufferKey = key;
+        }
+        buffer.Filled = false;
+        return buffer;
+    }
+
+    /// <summary>
+    /// Plan 2093: the hosted aerodynamics mod's load on each part (the buffer of the last provider step), in the frame's terms: through the assembly-to-body map,
+    /// the moment moved from the assembly origin to the centre of mass and negated after the map as the vessel's total is (<see cref="ExternalAeroLoadAbout"/>),
+    /// scaled to this tick's dynamic pressure. Nothing when the step flew on our own aerodynamics or the buffer is of another part list.
+    /// </summary>
+    private void AddHostedAeroLoads(StressFrame frame, int n, IReadOnlyList<CraftAssemblyPart> key, double dynamicPressurePa)
+    {
+        var buffer = _stressAeroBuffer;
+        if (LastExternalAero is null || !buffer.Filled || buffer.PartIds.Length != n || !ReferenceEquals(_stressAeroBufferKey, key)
+            || buffer.DynamicPressurePa <= 0 || _externalCentreOfMassAssembly is not { } comAssembly)
+            return;
+        var scale = dynamicPressurePa / buffer.DynamicPressurePa;
+        var com = CraftAssembly.AssemblyToBodyPosition(comAssembly);
+        var bf = buffer.Force;
+        var bt = buffer.TorqueAboutOrigin;
+        for (var i = 0; i < n; i++)
+        {
+            var at = i * 3;
+            if (bf[at] * bf[at] + bf[at + 1] * bf[at + 1] + bf[at + 2] * bf[at + 2] + bt[at] * bt[at] + bt[at + 1] * bt[at + 1] + bt[at + 2] * bt[at + 2] < 1e-24)
+                continue;
+            var force = CraftAssembly.AssemblyToBodyPosition(new Vec3(bf[at], bf[at + 1], bf[at + 2])) * scale;
+            var torqueOrigin = CraftAssembly.AssemblyToBodyPosition(new Vec3(bt[at], bt[at + 1], bt[at + 2])) * -scale;
+            frame.Force[i] += force;
+            frame.Torque[i] += torqueOrigin - Vec3.Cross(com, force);
+        }
     }
 
     /// <summary>How many times the joint structure was built (once per part-list lineage: a staging, a decoupling, a break).</summary>
@@ -373,7 +594,6 @@ public sealed partial class DemoFreePlaySession
         }
         if (cuts.Count == 0 || SplitAtParts(PrimaryVesselIndex, cuts, withEjection: false) is not null)
             return;
-        _stressHavePrev = false;
         for (var k = 0; k < result.BreakCount; k++)
         {
             var i = result.Breaks[k];

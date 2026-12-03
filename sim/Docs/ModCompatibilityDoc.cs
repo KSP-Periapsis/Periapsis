@@ -69,7 +69,7 @@ public static class ModCompatibilityDoc
     }
 
     /// <summary>The <c>VERSION</c> of the first <c>.version</c> file of a folder (shallowest, then by name) as text, or <c>-</c>.</summary>
-    private static string VersionOf(string directory)
+    public static string VersionOf(string directory)
     {
         try
         {

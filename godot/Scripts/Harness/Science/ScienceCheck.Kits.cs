@@ -235,7 +235,7 @@ public sealed partial class ScienceCheck
         {
             Check("the kit lies on the ground and none is carried", _session.WorldItemCount == 1 && Carried(DemoFreePlaySession.EvaRepairKitItem) == 0, $"items {_session.WorldItemCount}, carried {Carried(DemoFreePlaySession.EvaRepairKitItem)}");
             var button = RepairButton(_broken[1]);
-            Check("the second part's Repair says why it cannot", button is { Text: "Repair", Disabled: true } && button.TooltipText == "needs 1 repair kit, carrying 0", $"text '{button?.Text}', disabled {button?.Disabled}, tooltip '{button?.TooltipText}'");
+            Check("the second part's Repair says why it cannot", button is { Text: "Repair", Disabled: true } && button.TooltipText == "repair kits needed: 1, carrying 0", $"text '{button?.Text}', disabled {button?.Disabled}, tooltip '{button?.TooltipText}'");
             Press(button);
             return 3;
         }));
@@ -338,6 +338,60 @@ public sealed partial class ScienceCheck
             var craft = CraftIndex();
             var held = _session.ScienceStateOf(craft, _pod).Experiments.Count(m => m.Data is not null);
             Check("pressing Reset in the window threw the result away", held == 0, $"left in part {held}");
+            return 0;
+        }));
+        // Plan 2131: a stack is dragged out of a container's window and released over the world (the overlay behind the windows), as the original does.
+        string? container = null;
+        var groundBefore = 0;
+        _script.Add(("container: put a kit in", () =>
+        {
+            var craft = CraftIndex();
+            var part = _session.World.Vessels[craft].AssemblyParts!.FirstOrDefault(p => _session.HasInventory(craft, p.PartInstanceId));
+            if (part.PartInstanceId is null)
+            {
+                Check("the craft has a container to open", false, "none");
+                return 0;
+            }
+            container = part.PartInstanceId;
+            _session.PlaceEvaNearPart(craft, container);
+            // The repairs above used the person's kits up: the kit is put in the container directly, as a launch with cargo would have.
+            var holder = EditorInventory.Open(_session.PartDefinitionByName(part.PartName)!, _session.World.Vessels[craft].InventoryStates?.GetValueOrDefault(container), _session.ItemCatalogue!)!;
+            var added = holder.Items.TryAdd(_session.ItemCatalogue!.Get(DemoFreePlaySession.EvaRepairKitItem)!.Value);
+            var states = new Dictionary<string, string>(_session.World.Vessels[craft].InventoryStates ?? new Dictionary<string, string>(), StringComparer.Ordinal) { [container] = holder.ToText() };
+            _session.World.SetInventoryStates(craft, states);
+            Check("a repair kit is in the container", added.Ok, added.Refusal.ToString());
+            groundBefore = _session.WorldItemCount;
+            return 2;
+        }));
+        _script.Add(("container: drag it to the ground", () =>
+        {
+            if (container is null)
+                return 0;
+            var craft = CraftIndex();
+            var window = OpenWindow(craft, container);
+            var cell = window?.InventoryCells().FirstOrDefault(c => c.Cell?.PartName == DemoFreePlaySession.EvaRepairKitItem);
+            var world = _hud.Windows!.WorldDrop;
+            Check("the container's window has the filled cell; the world takes no drop while nothing is dragged", cell is not null && !world.Active, $"cell {cell is not null}, active {world.Active}");
+            if (cell is null)
+                return 0;
+            Shot("container-ground-before");
+            var data = cell._GetDragData(Vector2.Zero);
+            var can = data.VariantType == Variant.Type.String && world.Active && world._CanDropData(Vector2.Zero, data);
+            Check("the world (outside every window) takes the dragged cell", can, "refused");
+            if (can)
+                world._DropData(Vector2.Zero, data);
+            Check("the drag is over: the world takes no drop again", !world.Active && InventoryDrag.Current is null, $"active {world.Active}");
+            InventoryDrag.Current = null;
+            return 3;
+        }));
+        _script.Add(("container: on the ground", () =>
+        {
+            if (container is null)
+                return 0;
+            var craft = CraftIndex();
+            Check("one more item lies on the ground and the container is empty of kits", _session.WorldItemCount == groundBefore + 1
+                && (_session.InventoryRowOf(craft, container)?.Cells.All(c => c.PartName != DemoFreePlaySession.EvaRepairKitItem) ?? false), $"items {groundBefore} -> {_session.WorldItemCount}");
+            Shot("container-ground-after");
             return 0;
         }));
     }

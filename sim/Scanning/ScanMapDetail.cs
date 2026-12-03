@@ -88,6 +88,9 @@ public static class ScanMapDetail
                         if (coverage.Biome?.IsCovered(cx, cy) == true)
                             colour = biome(lat * Rad, elonDegrees * Rad) is { } b ? (b.R, b.G, b.B) : ((byte)90, (byte)90, (byte)90);
                         break;
+                    case ScanMapLayer.Imager when coverage.Imager?.IsCovered(cx, cy) == true:
+                        colour = ScanMapPalette.Imaged;
+                        break;
                     case ScanMapLayer.Resource when res is not null:
                         if (coverage.ResourceLoRes?.IsCovered(cx, cy) == true || coverage.ResourceHiRes?.IsCovered(cx, cy) == true)
                         {

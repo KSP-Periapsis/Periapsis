@@ -46,6 +46,11 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
     private bool _done;
     private bool _stepStarted;
     private int _bodyCount = 5;
+    // Plan 1646: -tour-body-names a,b (the bodies landed on, by name, instead of the first with terrain) and -tour-drop <m> (each landing a drop from
+    // that height, touching down by the flight's own contact; the touchdown is recorded against the sampled terrain in "landings").
+    private string[]? _bodyNames;
+    private double _dropMetres;
+    private readonly List<Dictionary<string, object?>> _landings = new();
     private bool _probes;
     private bool _shots;
     private bool _bodyProbes;
@@ -90,6 +95,10 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
         var check = new TourCheck { _flow = flow, _outDir = FlowCheckInput.Arg(args, "-out") ?? OS.GetUserDataDir() };
         if (int.TryParse(FlowCheckInput.Arg(args, "-tour-bodies"), out var n) && n > 0)
             check._bodyCount = n;
+        if (FlowCheckInput.Arg(args, "-tour-body-names") is { Length: > 0 } names)
+            check._bodyNames = names.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (double.TryParse(FlowCheckInput.Arg(args, "-tour-drop"), NumberStyles.Float, CultureInfo.InvariantCulture, out var drop) && drop > 0)
+            check._dropMetres = drop;
         check._probes = FlowCheckInput.Arg(args, "-tour-probes") == "1";
         check._shots = FlowCheckInput.Arg(args, "-tour-shots") == "1";
         check._bodyProbes = FlowCheckInput.Arg(args, "-tour-body-probes") == "1";
@@ -516,8 +525,59 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
         Do(() => _flow.SaveShot(Path.Combine(_outDir, "hub-sheen-after.png")));
     }
 
+    /// <summary>
+    /// Plan 1646: a dropped landing's outcome: landed or splashed, not crashed, the craft's height over the drawn terrain (the readout's own, |r| minus the
+    /// terrain radius) against its clearance below the centre, and the terrain height the sampler gives there. A picture of each.
+    /// </summary>
+    private void RecordLanding(int slot)
+    {
+        var bodies = TourBodies();
+        if (slot >= bodies.Count)
+            return;
+        var id = bodies[slot];
+        var body = S.World.Bodies.First(b => b.Id == id);
+        if (S.BuildFlightHudSnapshot() is not { } hud)
+        {
+            _failures.Add($"no flight readout after the dropped landing on {body.Name}");
+            return;
+        }
+        double? terrain = null;
+        // The readout's latitude and longitude are not the elevation map's: through the body-fixed direction (as the debug placement does).
+        var (mapLat, mapLon, _) = Periapsis.Sim.Frames.BodyFixedFrame.ToElevationSpherical(
+            Periapsis.Sim.Frames.BodyFixedFrame.ToCartesian(hud.LatitudeDegrees * System.Math.PI / 180.0, hud.LongitudeDegrees * System.Math.PI / 180.0, 1.0));
+        if (S.ElevationSampler is { } sampler && sampler.TryGetElevationMetres(id, mapLat, mapLon, out var h))
+            terrain = h;
+        var row = new Dictionary<string, object?>
+        {
+            ["body"] = body.Name,
+            ["displayName"] = body.DisplayName,
+            ["dropMetres"] = _dropMetres,
+            ["landed"] = S.IsLanded,
+            ["crashed"] = S.IsCrashed,
+            ["splashed"] = S.IsSplashed,
+            ["situation"] = hud.Situation.ToString(),
+            ["aboveTerrainMetres"] = hud.AboveTerrainMetres,
+            ["radarAltitudeMetres"] = hud.RadarAltitudeMetres,
+            ["seaLevelAltitudeMetres"] = hud.SeaLevelAltitudeMetres,
+            ["sampledTerrainMetres"] = terrain,
+            ["surfaceSpeed"] = hud.SurfaceSpeedMetresPerSecond,
+            ["latitude"] = hud.LatitudeDegrees,
+            ["longitude"] = hud.LongitudeDegrees,
+            ["oceanBody"] = Periapsis.Data.Geometry.TerrainDisplayRule.IsOceanBody(id),
+        };
+        _landings.Add(row);
+        _report["landings"] = _landings;
+        if (S.IsCrashed)
+            _failures.Add($"the dropped landing on {body.Name} crashed");
+        else if (!S.IsLanded && !S.IsSplashed)
+            _failures.Add($"the dropped landing on {body.Name} did not touch down (above terrain {hud.AboveTerrainMetres:F1} m)");
+        _flow.SaveShot(Path.Combine(_outDir, $"landing-{body.Name}.png"));
+    }
+
     private List<int> TourBodies()
     {
+        if (_bodyNames is { } names)
+            return names.SelectMany(n => S.World.Bodies.Where(b => b.Name == n || b.DisplayName == n).Take(1)).Select(b => b.Id).Take(_bodyCount).ToList();
         var home = S.PadBodyId;
         return S.DebugBodies()
             .Where(b => b.Id != home && b.Id != 1 && b.EquatorialRadius is > 0 && (S.ElevationSampler?.HasTerrain(b.Id) ?? BodyElevationSampler.BodyMapNames.ContainsKey(b.Id)))
@@ -636,13 +696,23 @@ public sealed partial class TourCheck : Node, IBootFlowCheck
                     return;
                 var id = bodies[slot];
                 var name = S.World.Bodies.First(b => b.Id == id).Name ?? id.ToString();
-                var ok = S.DebugLandOnSurface(id, 10 + 7 * slot, 20 + 30 * slot, out var message);
+                var ok = S.DebugLandOnSurface(id, 10 + 7 * slot, 20 + 30 * slot, out var message, _dropMetres);
                 if (!ok)
                     _failures.Add($"landing on {name} refused: {message}");
                 // As the debug window's placement does (Boot.AfterDebugPlacement).
                 Flight.AfterDebugPlacementForHarness();
             }, 12);
-            WaitSeconds(7.0);
+            if (_dropMetres > 0)
+            {
+                // A small moon's fall is slow (a 40 m drop on a 26 km moon takes about a minute): wait for the touchdown, then let the craft settle.
+                WaitUntil(() => S.IsLanded || S.IsSplashed || S.IsCrashed, 240, "the dropped landing's touchdown");
+                WaitSeconds(5.0);
+                Do(() => RecordLanding(slot));
+            }
+            else
+            {
+                WaitSeconds(7.0);
+            }
             Sample("3." + (i + 1) + " landed, flight");
         }
 

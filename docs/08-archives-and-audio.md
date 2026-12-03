@@ -127,6 +127,57 @@ The effects bundle being a Unity 5.4 artefact makes it the oldest asset in the g
 consistent with having been built once and never rebuilt — and its lack of a resource stream suggests small,
 simple contents.
 
+### 1.5 Serialized-file version 15 (Unity 5.4) **[C]** (plan 2031)
+
+The node payload of a bundle is a serialized file whose header carries a version number at `0x08`. Across the
+install's bundles it takes five values, and the version determines the layout of the object table and the type table.
+
+**Census** (install `KSP-modtest`, every UnityFS container under `GameData`, `docs/analysis-tools/shaderprobe versions`):
+260 bundles, **261 serialized nodes**. One bundle (`SquadExpansion/MakingHistory/AssetBundles/makinghistory_scene`,
+version 21) holds two nodes, a build-player node and its `sharedAssets` node; the readers take the first, as they did
+before. Nodes by version: **15: 6** (all Unity `5.4.0p4`: `KerbalEngineer/AssetBundles/{AssetBundles, images, models, prefabs}`
+and the stock `Squad/squadcorefx.ksp` with its `KSPedia` copy), **16: 0**, **17: 12** (2017.1.x), **20: 217** (2019.2.x),
+**21: 26** (2019.4.18f1). The four KerbalEngineer bundles are every version 15 mod bundle.
+
+**How it was checked.** (a) The probe reader in `docs/analysis-tools/shaderprobe` reads the metadata of all 261 nodes
+and stops exactly at `20 + metadataSize` in every one (`shaderprobe meta`, 261 of 261 [C]). (b) The data reader
+(`data/Bundles/BundleFile.cs`) decodes every object of the 260 bundles through its type tree and checks that each
+consumes exactly its byte size: **70,561 objects, 0 failures** (`BundleSerializedVersion2031Tests`, install tier) [C].
+(c) `app-launcher-icon` (KerbalEngineer's images bundle, a `Texture2D` of format 5) decodes to 38 x 38 RGBA with
+more than a tenth of its pixels opaque [C: one texture, the test's own threshold].
+
+**What version 15 changes, against versions 17 to 21:**
+
+| Part | Version 15 | Versions 17 to 21 |
+|---|---|---|
+| Header (`0x00`–`0x13`), unity version string, target platform, type-tree flag | identical | identical |
+| Type entry | `int32 classId`, then `scriptId[16]` **only when classId < 0**, then `oldTypeHash[16]`, then the type tree | `int32 classId`, `byte isStrippedType`, `int16 scriptTypeIndex`, `scriptId[16]` when classId is 114, `oldTypeHash[16]`, type tree |
+| Object record (4-aligned) | `int64 pathId`, `uint32 byteStart`, `uint32 byteSize`, `int32 typeClassId`, `int16 classId`, `int16 scriptIndex`, `byte stripped` | `int64 pathId`, `uint32 byteStart`, `uint32 byteSize`, `int32 typeIndex` |
+| Type-tree node | 24 bytes (version, level, flags, two string offsets, size, index, meta flag) | 24 bytes (version 17 and 18), 32 bytes from version 19 |
+| Metadata tail (scripts, externals, user information) | identical | identical |
+| Object body | type-tree decoded, as above | type-tree decoded |
+
+Corrected details, with the reason the first reading was wrong:
+
+- **The object record's `int32` is the type's class id, not an index.** Read as an index it sends a MonoBehaviour to the
+  wrong type (its type has a negative class id, `-12` to `-1`, and its script hash). The type is found by class id. In
+  all six version 15 files the class ids in a type table are unique (checked per file), so the lookup is unambiguous
+  in this corpus. [C for the corpus; a file with two types of one class id would need a rule the corpus does not show.]
+- **A MonoBehaviour's class is `int16` 114 in the record, not the type's negative id.** `BundleObject.ClassId` takes
+  the record's value, so the `MonoBehaviour` objects read as class 114, as in versions 17 to 21.
+- **The script index in the record is not used by the reader.** In the 222 objects of the five files read in detail (the
+  four KerbalEngineer bundles and the stock `squadcorefx.ksp`), all 148 non-MonoBehaviour objects carry `-1` and all 74
+  MonoBehaviours carry 0 to 12; the type entries all carry script index 0 in this version. [C: the values; what the index
+  names is `[H]`.]
+- **The stripped byte is 0 in all 222 of those objects**; the reader reads and ignores it. [C]
+
+Versions 16 has no sample in the install and stays refused (`[H]` for its layout: it would combine the two).
+
+**Not a version problem: FAR's `CountPixels`.** FAR's `farshaders_windows.far` is version 21 (2019.4.18f1) and reads
+(6 objects). Its `CountPixels` is a **`ComputeShader`** (class 72, container key `countpixels`), which the native host's
+bundle object switch (`modhost/Runtime/BundlePrefabs.cs`, `Resolve`) does not make, so `AssetBundle.LoadAsset` returns
+null. That is a host gap, recorded in `docs/plans/known-bugs.md`, not fixed by plan 2031.
+
 ---
 
 ## 2. Audio

@@ -10,26 +10,20 @@ namespace Periapsis.Sim.Tests;
 /// Plan 1542: the HG-20 relay antenna of the modded copy (<c>PERIAPSIS_MOD_CORPUS</c>) turns its arm on <c>localEulerAnglesRaw</c> channels, which the
 /// clip sampler once ignored (the antenna sat folded when deployed). Its deploy clip must move the pivots between the two ends.
 /// </summary>
+[Trait("Tier", "Install")]
 public class DeployClipResolutionTests
 {
     private readonly ITestOutputHelper _out;
 
     public DeployClipResolutionTests(ITestOutputHelper output) => _out = output;
 
-    private static string? Hg20Model()
-    {
-        var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS");
-        if (root is null)
-            return null;
-        var path = Path.Combine(root, "GameData", "ReStock", "Assets", "Communication", "restock-relay-radial-2.mu");
-        return File.Exists(path) ? path : null;
-    }
+    private static string Hg20Model() =>
+        Path.Combine(ModTier.RootRequired("ReStock"), "GameData", "ReStock", "Assets", "Communication", "restock-relay-radial-2.mu");
 
-    [Fact]
+    [ModFact("ReStock")]
     public void Hg20_deploy_clip_turns_the_lower_pivot_a_quarter_turn_about_y()
     {
-        if (Hg20Model() is not { } path)
-            return;
+        var path = Hg20Model();
         var model = MuMeshExtractor.ExtractFile(path);
         var clip = model.Animations.Select(a => a.FindClip("Deploy")).First(c => c is not null)!;
 
@@ -46,11 +40,10 @@ public class DeployClipResolutionTests
         Assert.Equal(0.14, deployed[dish].Position.X, 3);
     }
 
-    [Fact]
+    [ModFact("ReStock")]
     public void Hg20_arm_dish_turns_ninety_degrees_each_way()
     {
-        if (Hg20Model() is not { } path)
-            return;
+        var path = Hg20Model();
         var model = MuMeshExtractor.ExtractFile(path);
         var clip = model.Animations.Select(a => a.FindClip("Deploy")).First(c => c is not null)!;
 

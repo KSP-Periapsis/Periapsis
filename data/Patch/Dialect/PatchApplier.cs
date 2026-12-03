@@ -72,7 +72,11 @@ public static class PatchApplier
             _files = files;
             _root = root;
             _mods = mods;
+            _guards = Periapsis.Data.Mods.ModPlugins.PatchGuards;
         }
+
+        private readonly IReadOnlyList<Periapsis.Data.Mods.PatchGuard> _guards;
+        private readonly Dictionary<string, bool> _pluginFolders = new(StringComparer.OrdinalIgnoreCase);
 
         public PatchReport Execute()
         {
@@ -250,6 +254,7 @@ public static class PatchApplier
         private void Guarded(Stmt s, Action action)
         {
             _stmtFile = s.File;
+            _stmtNeeds = s.Node.Needs;
             try
             {
                 action();
@@ -640,6 +645,68 @@ public static class PatchApplier
             return node;
         }
 
+        /// <summary>Plan 1649: the guard of the running statement's file when <paramref name="target"/> is the top-level <c>PART</c> it edits; null otherwise.</summary>
+        private Periapsis.Data.Mods.PatchGuard? IsGuardedPart(ConfigNode target)
+        {
+            if (_chain.Count != 1 || !ReferenceEquals(_chain[0], target))
+                return null;
+            return GuardOf(target);
+        }
+
+        /// <summary>Plan 1649: the guard of the running statement's file when <paramref name="part"/> is a <c>PART</c>; null otherwise.</summary>
+        private Periapsis.Data.Mods.PatchGuard? GuardOf(ConfigNode part)
+        {
+            if (!string.Equals(part.Name, "PART", StringComparison.Ordinal))
+                return null;
+            var path = _stmtFile.RelativePath;
+            var slash = path.IndexOf('/');
+            if (slash <= 0)
+                return null;
+            var folder = path.Substring(0, slash);
+            foreach (var g in _guards)
+                if (string.Equals(g.Folder, folder, StringComparison.OrdinalIgnoreCase))
+                    return g;
+            // Plan 1729: a mod folder that ships a plugin gets the rule-based guard, whatever mod it is.
+            if (HasPlugin(folder))
+                return Periapsis.Data.Mods.ModelPatchGuard.For(folder);
+            // Plan 1729: so does a statement that only applies when such a folder is present (NEEDS[<plugin folder>]): the plugin's model is then the one
+            // that stands in for the stock modules, and the statement's deletions would leave our model short in the same way.
+            if (_stmtNeeds is not null)
+                foreach (var term in _stmtNeeds.Alternatives.SelectMany(a => a).Where(t => !t.Negated))
+                    if (HasPlugin(term.Name))
+                        return Periapsis.Data.Mods.ModelPatchGuard.For(term.Name);
+            return null;
+        }
+
+        private DialectNeeds? _stmtNeeds;
+
+        /// <summary>Plan 1729: true when a non-stock top-level folder of the GameData root holds a plugin DLL (read by file name once per folder, never opened).</summary>
+        private bool HasPlugin(string folder)
+        {
+            if (ModFolderReport.IsStockFolder(folder))
+                return false;
+            if (_pluginFolders.TryGetValue(folder, out var has))
+                return has;
+            var dir = System.IO.Path.Combine(_root, folder);
+            try
+            {
+                has = System.IO.Directory.Exists(dir) && System.IO.Directory.EnumerateFiles(dir, "*.dll", System.IO.SearchOption.AllDirectories).Any();
+            }
+            catch (IOException)
+            {
+                has = false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                has = false;
+            }
+            _pluginFolders[folder] = has;
+            return has;
+        }
+
+        private void Guarded(ConfigNode part, int line, string what) =>
+            _report.Guarded.Add($"{_stmtFile.RelativePath}:{line} PART[{part.GetValues("name").FirstOrDefault()}] {what}");
+
         private void ApplyBody(ConfigNode target, IReadOnlyList<DialectItem> items)
         {
             // The chain of nodes from the top-level node down to 'target': what '..' in a variable reference walks up.
@@ -656,7 +723,21 @@ public static class PatchApplier
                         continue;
                     }
                     if (item is DialectValue v)
+                    {
+                        if (IsGuardedPart(target) is { } guard && guard.KeptPartKeys.Contains(v.Name, StringComparer.Ordinal))
+                        {
+                            Guarded(target, v.Line, "kept " + v.Name);
+                            continue;
+                        }
+                        if (string.Equals(v.Name, "name", StringComparison.Ordinal) && _chain.Count == 2 && string.Equals(target.Name, "MODULE", StringComparison.Ordinal)
+                            && GuardOf(_chain[0]) is { } moduleGuard && target.GetValues("name").FirstOrDefault()?.Trim() is { } current
+                            && moduleGuard.KeptModules.Contains(current, StringComparer.Ordinal))
+                        {
+                            Guarded(_chain[0], v.Line, "kept MODULE[" + current + "] name");
+                            continue;
+                        }
                         ApplyValue(target, v);
+                    }
                     else if (item is DialectNode c)
                         ApplyChild(target, c);
                 }
@@ -686,7 +767,14 @@ public static class PatchApplier
         private string? Resolve(IReadOnlyList<string> steps)
         {
             var path = new List<ConfigNode>(_chain);
-            for (var i = 0; i < steps.Count; i++)
+            var first = 0;
+            // A leading '/' starts at the root of the statement's tree (the part), as Module Manager reads it: #$/MODULE[x]/key$, #$/mass$.
+            if (steps.Count > 1 && steps[0].Trim().Length == 0 && path.Count > 0)
+            {
+                path = new List<ConfigNode> { path[0] };
+                first = 1;
+            }
+            for (var i = first; i < steps.Count; i++)
             {
                 var step = steps[i].Trim();
                 var last = i == steps.Count - 1;
@@ -837,8 +925,17 @@ public static class PatchApplier
                     break;
                 case DialectOp.DeleteBang:
                 case DialectOp.DeleteMinus:
+                    var guard = string.Equals(sel.Type, "MODULE", StringComparison.Ordinal) ? IsGuardedPart(target) : null;
                     foreach (var m in matches)
+                    {
+                        var moduleName = guard is null ? null : m.GetValues("name").FirstOrDefault()?.Trim();
+                        if (moduleName is not null && guard!.KeptModules.Contains(moduleName, StringComparer.Ordinal))
+                        {
+                            Guarded(target, c.Line, "kept MODULE[" + moduleName + "]");
+                            continue;
+                        }
                         target.Children.Remove(m);
+                    }
                     break;
                 case DialectOp.CopyPlus:
                 case DialectOp.CopyDollar:

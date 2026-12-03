@@ -7,6 +7,7 @@ using Periapsis.Sim.Craft;
 using Periapsis.Sim.Physics;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Time;
+using Periapsis.Sim.World;
 
 namespace Periapsis.GodotHead;
 
@@ -281,7 +282,11 @@ public sealed class FlightInput
 
     /// <summary>Reads the keyboard this frame and sets the session's controls and warp. Call once per frame before the step.</summary>
     /// <param name="dt">Wall-clock frame time in seconds (ramp rate).</param>
-    public void Apply(double dt) => Apply(ReadKeyboard(), dt);
+    public void Apply(double dt)
+    {
+        Claim = ExternalModules.Provider?.InputClaim();
+        Apply(ReadKeyboard(), dt);
+    }
 
     /// <summary>The keys as they are this frame. Reads every edge key once, so call it once per frame.</summary>
     private FlightKeyState ReadKeyboard()
@@ -607,14 +612,24 @@ public sealed class FlightInput
         _log("[Periapsis.Godot] " + log(result) + (result.Message is null ? "" : ": " + result.Message));
     }
 
-    private bool Held(string actionId) => _bindings.IsHeld(actionId);
+    private bool Held(string actionId) => !Suppressed(actionId) && _bindings.IsHeld(actionId);
 
     /// <summary>True on the frame an action's key goes down. Call once per action per frame (the memory is per action, so two actions on one key both see the press).</summary>
     private bool Edge(string actionId)
     {
         var now = _bindings.IsHeld(actionId);
         _previous.TryGetValue(actionId, out var was);
+        // The raw state is remembered while the action is suppressed, so a key still down when the mod lets go of it is not a new press.
         _previous[actionId] = now;
-        return now && !was;
+        return now && !was && !Suppressed(actionId);
     }
+
+    /// <summary>
+    /// Plan 2119 (slice 2): what a mod reading the keyboard has claimed this frame (<see cref="IExternalModuleProvider.InputClaim"/>), read once at the top of
+    /// <see cref="Apply(double)"/>; null when none does. The head forwards the keys to the mod while it is not null (<see cref="ExternalInputForwarder"/>).
+    /// </summary>
+    public ExternalInputClaim? Claim { get; private set; }
+
+    /// <summary>Plan 2119: true when the mod's claim takes the action's key this frame (<see cref="ExternalInputRules.Suppresses"/>).</summary>
+    private bool Suppressed(string actionId) => Claim is not null && ExternalInputRules.Suppresses(Claim, actionId, _bindings.NameOf(actionId));
 }

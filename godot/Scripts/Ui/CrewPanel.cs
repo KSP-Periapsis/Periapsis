@@ -361,11 +361,15 @@ public sealed partial class CrewPanel : DraggablePanel
                 if (_session.EvaExperimentAvailable(DemoFreePlaySession.EvaScienceExperimentId))
                     AddEvaButton("EvaScience", Txt.Get("#PERI_crew_eva_science"), Txt.Get("#PERI_crew_perform_eva_science_with_the_kit_you"), () => _session.EvaExperimentRefusal(DemoFreePlaySession.EvaScienceExperimentId), () => _session.RunEvaExperiment(DemoFreePlaySession.EvaScienceExperimentId), science: () => _session.EvaExperimentScienceRemaining(DemoFreePlaySession.EvaScienceExperimentId));
                 // Plan 1460: EVA construction mode (the wiki's crane hook), for an engineer; the others see the button disabled with the reason.
-                AddEvaButton("Construction", _session.ConstructionMode ? Txt.Get("#PERI_crew_leave_construction_mode") : Txt.Get("#PERI_crew_construction"),
-                    Txt.Get("#PERI_crew_attach_move_and_take_off_parts_of_a"),
-                    () => _session.ConstructionMode ? null : _session.ConstructionRefusal(),
-                    () => _session.SetConstructionMode(!_session.ConstructionMode));
-                AddConstructionRows();
+                // Plan 2119 (slice 8): a person with a mod's own backpack builds with its tools; the crane button is not offered for them.
+                if (!_session.PersonUsesExternalInventory)
+                {
+                    AddEvaButton("Construction", _session.ConstructionMode ? Txt.Get("#PERI_crew_leave_construction_mode") : Txt.Get("#PERI_crew_construction"),
+                        Txt.Get("#PERI_crew_attach_move_and_take_off_parts_of_a"),
+                        () => _session.ConstructionMode ? null : _session.ConstructionRefusal(),
+                        () => _session.SetConstructionMode(!_session.ConstructionMode));
+                    AddConstructionRows();
+                }
                 break;
             case CrewPanelMode.Aboard:
                 var rows = new Dictionary<string, CrewPanelRow>();

@@ -261,6 +261,10 @@ public sealed partial class PartPreviewRenderer : Node
     private bool SetUp(Slot slot, string name)
     {
         var holder = _models.Instance(name, false);
+        // Plan 2110: a part whose DLL module generates its mesh (Procedural Parts) is pictured as the module builds it, as the editor draws it once placed.
+        if (_models.Definition(name) is { } generatedDefinition
+            && Periapsis.Sim.World.ExternalModules.PartScale(generatedDefinition, null) is { GeneratedMeshes: { Count: > 0 } generatedMeshes } generatedScale)
+            _models.ReplaceWithGeneratedMeshes(holder, generatedMeshes, generatedScale.ModelObjects);
         // Plan 327: the pose the editor gives a part with an identity rotation (EditorFrames.PartTransform): the import's own frame undone, so the part stands as the editor shows it
         // (stack axis up). Without it each part was drawn in the import frame, and a pod looked at from below or the side.
         var definition = _models.Definition(name);

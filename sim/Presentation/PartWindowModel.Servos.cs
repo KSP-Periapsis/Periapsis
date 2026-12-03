@@ -38,6 +38,9 @@ public sealed partial class PartWindowModel
     /// <summary>plan 459: the KAL's "edit program" button: the head opens the KAL window for the part.</summary>
     public const string EditorActionKalOpen = "editor.kal.open";
 
+    /// <summary>Plan 2132: a button a mod's module shows for the part in the editor (<c>guiActiveEditor</c>: KIS's "Inventory"); the rest of the id is the provider's.</summary>
+    public const string EditorActionExternalEventPrefix = "editor.ext.event:";
+
     /// <summary>The one line the editor's part window shows for a KAL's program: "3 tracks, 12 key frames, 10.0 s, loop".</summary>
     public static string KalProgramText(KalProgram program)
     {

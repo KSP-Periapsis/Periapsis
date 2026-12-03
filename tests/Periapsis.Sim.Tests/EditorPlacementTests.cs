@@ -387,6 +387,29 @@ public class EditorPlacementTests
     }
 
     [Fact]
+    public void Commit_of_a_picked_up_part_keeps_its_kept_module_nodes_on_the_new_entry()
+    {
+        // Plan 1806: a part picked up with its module size (the kept MODULE nodes that carry TweakScale's scale) keeps them when it is attached.
+        var kept = new List<Periapsis.Data.Config.ConfigNode>
+        {
+            new("MODULE", new Periapsis.Data.Config.ConfigElement[] { new Periapsis.Data.Config.ConfigPair("name", "ModuleTweakScale") }),
+        };
+        var source = new EditorAssemblyDraft();
+        var heldId = source.PlaceFree("tankA", new Pose(new Vec3(9, 9, 9), Quat.Identity), 1.0);
+        source.SetKeptModules(heldId, kept);
+        var held = source.Entries.First(e => e.EntryId == heldId);
+
+        var draft = new EditorAssemblyDraft();
+        var podId = draft.PlaceRoot("podA");
+        var candidate = new EditorCandidate(podId, Node(Pod, "node_stack_bottom"), Node(Tank, "node_stack_top"), Surface: false);
+        var result = EditorPlacement.Commit(draft, Lookup(Pod, Tank), new EditorInHand(Tank, new[] { held }), candidate, new Pose(new Vec3(3, 3, 3), Quat.Identity), null, Vec3.UnitY);
+
+        var placed = draft.Entries.First(e => e.EntryId == result.RootEntryId);
+        var module = Assert.Single(placed.KeptModules!);
+        Assert.Equal("ModuleTweakScale", module.GetValues("name")[0]);
+    }
+
+    [Fact]
     public void Commit_of_a_radial_three_surface_mount_lands_three_grouped_copies()
     {
         var draft = new EditorAssemblyDraft();

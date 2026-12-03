@@ -121,6 +121,48 @@ public class Airlock362Tests
         return (answer, aboard, session.Messages.NewestFirst().Any(m => m.Title == "Hatch obstructed"));
     }
 
+    /// <summary>
+    /// 1752: going outside makes the person the controlled vessel at index 0 and moves the craft to a later index. A part is found by its id at the index it is on
+    /// now (the sweep read index 0 after a Go EVA press and reported every other part of the craft as having no part info).
+    /// </summary>
+    [Fact]
+    public void A_part_is_found_at_its_new_vessel_index_after_a_crew_member_goes_outside()
+    {
+        var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + PodPart);
+        var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-airlock-" + System.Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var craftPath = Path.Combine(dir, "pod.craft");
+        File.WriteAllText(craftPath, CraftText);
+        var session = DemoFreePlaySession.Create(
+            bodyId: 2,
+            altitudeAboveSurface: DemoFreePlaySession.DefaultAltitudeMetres,
+            bodiesConfigText: BodyText,
+            spawnOnPad: false,
+            elevationSampler: null,
+            externalCraftPath: craftPath,
+            externalPartCatalogue: catalogue,
+            externalResourceDensities: densities,
+            physicsConfig: DemoFreePlayRotationTests.MinimalPhysics());
+        var position = new Vec3(Radius + 1.5, 0, 0);
+        session.SetPrimaryPhysics(new Periapsis.Sim.Physics.PhysicsState(2, position, BodyFixedFrame.SurfaceVelocity(position, 21600.0),
+            session.UniversalTime, session.PrimaryInventory?.TotalMassKg ?? 800));
+        session.SetPrimaryAttitude(Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2));
+        for (var i = 0; i < 150; i++)
+            session.Step(0.02);
+        var podId = session.World.Vessels[0].AssemblyParts![0].PartInstanceId;
+        Assert.Equal(0, session.VesselIndexOfPart(podId));
+        Assert.NotNull(session.GetPartInfo(0, podId));
+        var name = session.PrimaryCrew.Values.Single().Single();
+        Assert.Null(session.GoEva(name));
+
+        var index = session.VesselIndexOfPart(podId);
+        Assert.True(index > 0, $"the pod should move off index 0 when the person takes control, found {index}");
+        Assert.NotNull(session.GetPartInfo(index, podId));
+        Assert.Null(session.GetPartInfo(0, podId));
+        Assert.Equal(-1, session.VesselIndexOfPart("no-such-part"));
+    }
+
     [Fact]
     public void A_hatch_against_the_ground_keeps_the_person_inside_and_the_other_hatches_let_them_out()
     {

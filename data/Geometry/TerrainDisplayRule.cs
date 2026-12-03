@@ -22,6 +22,13 @@ public static class TerrainDisplayRule
     public static readonly IReadOnlyCollection<int> OceanBodyIds = new[] { 5, 3, 12 };
 
     /// <summary>
+    /// Plan 1646: a body drawn with water at its datum: a stock sea body (<see cref="OceanBodyIds"/>) or a planet pack body whose surface says it has an
+    /// ocean (<see cref="Periapsis.Data.Scene.BodySurface.HasOcean"/>, read once per config database). The heads ask this, not the list.
+    /// </summary>
+    public static bool IsOceanBody(int bodyId) =>
+        OceanBodyIds.Contains(bodyId) || Periapsis.Data.Scene.BodySurfaces.For(bodyId) is { HasOcean: true };
+
+    /// <summary>
     /// True when the camera is close enough for terrain. Both distances must be in the same unit; the focus condition
     /// (only the focused body) stays with the head.
     /// </summary>

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Parts;
 using Periapsis.Sim.Math;
 using Periapsis.Sim.Physics;
 
@@ -68,6 +69,39 @@ public class ControlHandover2083Tests
     }
 
     [Fact]
+    public void A_saturated_press_does_not_wind_the_lag_up_past_what_the_craft_can_make()
+    {
+        // Plan 2093 (B). A heavy craft with small wheels: a full key asks for 3,140 times the wheels' torque. The lag's state is held inside what the wheels can
+        // make, so it never passes the capacity, and when the key is let go (assist off: no demand) the torque falls with the lag's own time constant from the first
+        // tick. Before, the state followed the raw demand, and the wheels stayed at full torque for 0.15 s * ln(3140) = 1.2 s after the release.
+        const double inertia = 1e6, capacity = 1000;
+        var wheels = new Periapsis.Data.Parts.ReactionWheelData.TorquePerAxis(capacity, capacity, capacity);
+        var still = new AttitudeState(Quat.Identity, Vec3.Zero);
+        var handover = new ControlHandover();
+        var pressed = new FlightControls(0.0, Quat.Identity) with { PitchRate = 0.7854 };
+        var torque = 0.0;
+        for (var i = 0; i < 30; i++)
+        {
+            torque = FlightControls.ControlTorque(pressed, still, inertia, wheels, null, false, handover: handover, deltaTime: Tick).Torque.X;
+            Assert.True(System.Math.Abs(handover.Delivered.X) <= capacity + 1e-9, $"tick {i}: the lag holds {handover.Delivered.X:F1} N m of a {capacity} N m craft");
+        }
+        Assert.True(torque > 0.99 * capacity, $"a held key reaches the capacity: {torque:F1} N m after 1 s");
+        // A demand far over the capacity reaches the stop within two ticks (the raw demand drives the lag; only its state is held), so a short key tap keeps its
+        // push (owner, 2026-11-28: taps are how most players steer).
+        var rise = new ControlHandover();
+        var afterTwoTicks = 0.0;
+        for (var i = 0; i < 2; i++)
+            afterTwoTicks = FlightControls.ControlTorque(pressed, still, inertia, wheels, null, false, handover: rise, deltaTime: Tick).Torque.X;
+        Assert.True(afterTwoTicks > 0.99 * capacity, $"two ticks after a saturated press: {afterTwoTicks:F1} N m");
+
+        var released = new FlightControls(0.0, Quat.Identity);
+        for (var i = 0; i < 5; i++)
+            torque = FlightControls.ControlTorque(released, still, inertia, wheels, null, false, handover: handover, deltaTime: Tick).Torque.X;
+        var expected = capacity * System.Math.Exp(-5 * Tick / ControlHandover.ActuatorLagSeconds);
+        Assert.True(System.Math.Abs(torque - expected) < 0.02 * capacity, $"5 ticks after the release: {torque:F1} N m, the lag alone gives {expected:F1}");
+    }
+
+    [Fact]
     public void A_nozzle_swings_toward_its_commanded_angle_at_its_response_speed()
     {
         var handover = new ControlHandover();
@@ -80,6 +114,38 @@ public class ControlHandover2083Tests
             previous = fraction;
         }
         Assert.Equal(1.0, previous, 9);
+    }
+
+    /// <summary>Plan 2105: the hold's demand, one tick and thirty ticks into a steady state (the craft turning at 0.05 rad/s with the hold at the attitude).</summary>
+    private static (double First, double Last) HoldDemandOverTime(ReactionWheelData.TorquePerAxis wheels, Vec3 surfaceAuthority, bool surfaceCommand)
+    {
+        var handover = new ControlHandover();
+        var state = new AttitudeState(Quat.Identity, new Vec3(0.05, 0, 0));
+        var controls = new FlightControls(0, Quat.Identity);
+        double first = 0, last = 0;
+        for (var i = 0; i < 30; i++)
+        {
+            var r = FlightControls.ControlTorque(controls, state, 1000.0, wheels, null, false, FlightControls.DefaultResponseTimeSeconds,
+                stabilityAssist: true, gimbalMounts: null, throttle: 0, holdAttitude: Quat.Identity, isGroundedAndWheeled: false,
+                surfaceAuthority: surfaceAuthority, handover: handover, deltaTime: Tick);
+            var value = surfaceCommand ? r.SurfaceCommand.X : r.Torque.X;
+            if (i == 0) first = value;
+            last = value;
+        }
+        return (first, last);
+    }
+
+    [Fact]
+    public void An_axis_the_surfaces_fly_is_not_lagged_a_second_time_and_a_wheel_axis_still_is()
+    {
+        // Plan 2105: the surfaces' own lag is in the aerodynamics (ours or the mod's); the actuator lag of plan 2083 was a second one on the plane's loop.
+        var surfaces = HoldDemandOverTime(new ReactionWheelData.TorquePerAxis(0, 0, 0), new Vec3(40_000, 20_000, 20_000), surfaceCommand: true);
+        Assert.True(System.Math.Abs(surfaces.Last) > 1e-6);
+        Assert.True(System.Math.Abs(surfaces.First) >= 0.9 * System.Math.Abs(surfaces.Last), $"surface command {surfaces.First} on the first tick, {surfaces.Last} at the end");
+
+        var wheels = HoldDemandOverTime(new ReactionWheelData.TorquePerAxis(5_000, 5_000, 5_000), Vec3.Zero, surfaceCommand: false);
+        Assert.True(System.Math.Abs(wheels.Last) > 1e-6);
+        Assert.True(System.Math.Abs(wheels.First) < 0.7 * System.Math.Abs(wheels.Last), $"wheel torque {wheels.First} on the first tick, {wheels.Last} at the end");
     }
 
     [Fact]

@@ -75,8 +75,10 @@ public sealed partial class DemoFreePlaySession
     /// Puts the active craft on the surface of <paramref name="bodyId"/> at the geodetic <paramref name="latitudeDegrees"/> and <paramref name="longitudeDegrees"/> (the
     /// numbers a flight readout shows), at rest on the ground: a rocket stands on its tail, a craft on wheels sits level on them with its nose north. False (with the
     /// reason in <paramref name="message"/>) when there is no craft in flight or the body is unknown. Landing legs and retractable gear are put down.
+    /// Plan 1646: <paramref name="dropMetres"/> above 0 holds the craft that far above where it would rest, moving with the ground and not landed, so it
+    /// falls and touches down by the flight's own contact (a dropped landing).
     /// </summary>
-    public bool DebugLandOnSurface(int bodyId, double latitudeDegrees, double longitudeDegrees, out string message)
+    public bool DebugLandOnSurface(int bodyId, double latitudeDegrees, double longitudeDegrees, out string message, double dropMetres = 0)
     {
         if (!DebugCanPlace(out message))
             return false;
@@ -117,10 +119,11 @@ public sealed partial class DemoFreePlaySession
         }
         SetPrimaryAttitude(attitude);
         var clearance = LowestPointBelowComMetres(up);
-        var position = up * (groundRadius + clearance);
+        var drop = dropMetres > 0 && !double.IsNaN(dropMetres) ? dropMetres : 0.0;
+        var position = up * (groundRadius + clearance + drop);
         SetPrimaryPhysics(new PhysicsState(body.Id, position, BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod), UniversalTime, mass));
         SetPrimaryAttitude(attitude);
-        IsLanded = true;
+        IsLanded = drop <= 0;
         _groundClearanceMetres = clearance;
         SpawnedOnPad = false;
         message = $"Landed on {DebugBodyName(body)} at {latitudeDegrees:F3}, {longitudeDegrees:F3}.";
@@ -198,4 +201,65 @@ public sealed partial class DemoFreePlaySession
         MarkClampFixtures(firstNew);
         RecomputeThrusterFromActivated();
     }
+
+    /// <summary>Plan 2093 (diagnostics): the aerodynamic moment about the centre of mass the last powered step applied (drag plus lift), N m, body frame.</summary>
+    public Vec3 LastAeroTorqueBody => _flight is { } f ? f.LastDragTorqueBodyFrame + f.LastLiftTorqueBodyFrame : Vec3.Zero;
+
+    /// <summary>
+    /// Plan 2093 (diagnostics): the last stress pass's load on the joint of the part named <paramref name="partName"/> (the one with the highest ratio), split by what
+    /// loads it: the whole pass; thrust and the control loads alone (deflected nozzles, wheels, RCS); the aerodynamics alone (ours or a hosted mod's). Each is the
+    /// pass run on those loads only, with the rotation they alone give the craft. The solver is linear in the loads, so the parts add as vectors before the ratio's
+    /// norm. Also the angular acceleration the pass charged and what was left at the root (N m; zero for a consistent frame). Needs
+    /// <see cref="StressBreakdownWanted"/>; null when no pass ran.
+    /// </summary>
+    public (double Full, double ThrustAndControl, double AeroOnly, int Struts, string Parent, double AlphaMagnitude, double RootMoment)? DebugStressBreakdown(string partName)
+    {
+        if (_stressTopology is not { } topology || _stressFrame.Count != topology.Count || StressWorstRatio <= 0 || _stressAeroOnlyForce.Length < topology.Count)
+            return null;
+        var n = topology.Count;
+        var index = -1;
+        for (var i = 0; i < n; i++)
+        {
+            if (topology.Names[i] == partName && topology.Parent[i] >= 0 && (index < 0 || _stressResult.Ratio[i] > _stressResult.Ratio[index]))
+                index = i;
+        }
+        if (index < 0)
+            return null;
+        var source = _stressFrame;
+        var frame = new StressFrame();
+        frame.Resize(n);
+        System.Array.Copy(source.Mass, frame.Mass, n);
+        System.Array.Copy(source.Position, frame.Position, n);
+        frame.Strength = source.Strength;
+        frame.DeriveAlpha = true;
+        var result = new StressResult();
+        double Run(int mode)
+        {
+            for (var i = 0; i < n; i++)
+            {
+                // 0 everything, 1 thrust and control only, 2 aerodynamics only.
+                frame.Force[i] = mode == 0 ? source.Force[i] : mode == 1 ? source.Force[i] - _stressAeroOnlyForce[i] : _stressAeroOnlyForce[i];
+                frame.Torque[i] = mode == 0 ? source.Torque[i] : mode == 1 ? source.Torque[i] - _stressAeroOnlyTorque[i] : _stressAeroOnlyTorque[i];
+            }
+            frame.Omega = mode == 0 ? source.Omega : Vec3.Zero;
+            JointStressSolver.Solve(topology, frame, result);
+            return result.Ratio[index];
+        }
+        var thrust = Run(1);
+        var aero = Run(2);
+        var full = Run(0);
+        return (full, thrust, aero, topology.StrutsAcross[index], topology.Names[topology.Parent[index]], result.Alpha.Magnitude, result.RootMoment.Magnitude);
+    }
+
+    /// <summary>Plan 2093 (diagnostics): the gimbal torque the last powered step applied, N m, body frame.</summary>
+    public Vec3 LastGimbalTorqueBody => _flight?.LastGimbalTorqueBodyFrame ?? Vec3.Zero;
+
+    /// <summary>Plan 2093 (diagnostics): the angular acceleration the last stress pass charged (derived from its own loads), rad/s^2, body frame.</summary>
+    public Vec3 LastStressAlpha => _stressResult.Alpha;
+
+    /// <summary>Plan 2093 (diagnostics): the moment left at the root by the last stress pass, N m (zero for a consistent frame).</summary>
+    public double LastStressRootMoment => _stressResult.RootMoment.Magnitude;
+
+    /// <summary>Plan 2093 (diagnostics): the nozzle deflection of the last powered step (pitch X, yaw Y), radians.</summary>
+    public Vec3 LastGimbalAnglesRadians => _flight is { } g ? new Vec3(g.LastGimbalPitchRadians, g.LastGimbalYawRadians, 0) : Vec3.Zero;
 }

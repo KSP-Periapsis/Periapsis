@@ -33,6 +33,47 @@ public class EngineEffects357Tests
         Assert.Equal(1.0, new EngineFlame(null, null, System.Array.Empty<(double, double)>(), false).EmissionAt(0.4), 9);
     }
 
+    [Fact]
+    public void A_jet_whose_effects_are_a_mods_particle_kind_gets_no_plume_of_ours()
+    {
+        // Plan 2112: B9's F119 declares its flame and smoke as SmokeScreen's MODEL_MULTI_SHURIKEN_PERSIST. Read as "no particle entry", the engine fell back to its propellant style
+        // (air-breathing: an orange cone with a round disc at its square nozzle) beside the mod's own particles.
+        var def = PartDefinition.Parse(@"
+PART
+{
+    name = jet
+    mass = 1
+    EFFECTS
+    {
+        power_wet
+        {
+            MODEL_MULTI_SHURIKEN_PERSIST
+            {
+                name = flame
+                modelName = B9_Aerospace/FX/HR/flamejet3
+                transformName = thrust_transform
+            }
+        }
+    }
+    MODULE
+    {
+        name = ModuleEnginesFX
+        engineID = Wet
+        powerEffectName = power_wet
+        PROPELLANT { name = LiquidFuel }
+        PROPELLANT { name = IntakeAir }
+    }
+}");
+        var flame = EngineEffects.Resolve(def, false);
+        Assert.Null(flame.Style);
+        Assert.True(EngineEffects.IsParticleEntry("MODEL_MULTI_SHURIKEN_PERSIST"));
+        Assert.True(EngineEffects.IsParticleEntry("MODEL_PARTICLE"));
+        Assert.False(EngineEffects.IsParticleEntry("AUDIO"));
+        // The same engine with no EFFECTS keeps the propellant style.
+        var plain = PartDefinition.Parse("PART\n{\n name = jet\n mass = 1\n MODULE\n {\n  name = ModuleEnginesFX\n  PROPELLANT { name = LiquidFuel }\n  PROPELLANT { name = IntakeAir }\n }\n}");
+        Assert.Equal(PlumeStyle.AirBreathing, EngineEffects.Resolve(plain, false).Style);
+    }
+
     [Trait("Tier", "Install")]
     [InstallFact]
     public void Each_stock_engine_shows_the_exhaust_its_effects_define()

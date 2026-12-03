@@ -194,6 +194,14 @@ public sealed class PartDefinition
     /// </summary>
     public string? B9ExtentKey { get; private set; }
 
+    /// <summary>
+    /// Plan 2121: whether a head has to keep this part's model objects by name, because a B9 switcher (a subtype's <c>transform</c> lines, a disable-transform module) or the mount layout
+    /// shows or hides some of them. A head that collapses the model into nameless meshes for speed must not do it for such a part, or every subtype is drawn at once.
+    /// </summary>
+    public bool ShowsObjectsByName =>
+        B9HiddenTransforms.Count > 0 || System.Linq.Enumerable.Any(B9Modules, m => System.Linq.Enumerable.Any(m.Subtypes, s => s.Transforms.Count > 0))
+        || DynamicNodesData.HiddenObjects(this).Count > 0 || DynamicNodesData.ShownObject(this) is not null;
+
     /// <summary>The names of the child objects the part's B9 switchers hide in the bound state (plan 673).</summary>
     public IReadOnlyCollection<string> B9HiddenTransforms => B9State?.HiddenTransforms ?? Array.Empty<string>();
 
@@ -284,8 +292,56 @@ public sealed class PartDefinition
     /// A copy bound to the subtypes a placed part keeps in its saved module nodes (plan 678; a flight part's or a draft entry's <c>KeptModules</c>); this instance for a part with no switcher
     /// or nodes that hold no choice.
     /// </summary>
+    /// <summary>
+    /// Plan 1778: a copy whose dry mass is the one a mod module reports for this placed part (a Procedural Parts tank sized by its shape module weighs what the
+    /// module gives it, not the config's mass). This instance when the mass is already that.
+    /// </summary>
+    public PartDefinition WithModuleMass(double massTonnes)
+    {
+        if (MassTonnes is double current && Math.Abs(current - massTonnes) < 1e-12)
+            return this;
+        var copy = (PartDefinition)MemberwiseClone();
+        copy._boundCache = null;
+        copy._settingCache = null;
+        copy.MassTonnes = massTonnes;
+        return copy;
+    }
+
     public PartDefinition WithSavedB9(IReadOnlyList<Periapsis.Data.Config.ConfigNode>? keptModules) =>
         (_b9 is null && DynamicNodesData.ReadPart(this) is null ? this : WithB9Choices(B9PartSwitch.ChoicesOf(keptModules))).WithModuleSettings(keptModules);
+
+    /// <summary>
+    /// Plan 1776: a copy whose stack nodes sit where the part's kept <c>ATTACHNODE</c> nodes put them (<c>id</c>, <c>pos</c> = x,y,z): a mod's rescale moved
+    /// them, and a draft stacks a part on those positions. This instance when the part kept none.
+    /// </summary>
+    public PartDefinition WithSavedAttachNodes(IReadOnlyList<Periapsis.Data.Config.ConfigNode>? keptModules)
+    {
+        if (keptModules is null || keptModules.Count == 0)
+            return this;
+        var saved = new Dictionary<string, (double X, double Y, double Z)>(StringComparer.Ordinal);
+        foreach (var node in keptModules)
+        {
+            if (node.Name != "ATTACHNODE" || node.GetValues("id") is not { Count: > 0 } ids || node.GetValues("pos") is not { Count: > 0 } pos)
+                continue;
+            var parts = pos[0].Split(',');
+            if (parts.Length != 3
+                || !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var x)
+                || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var y)
+                || !double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var z))
+                continue;
+            saved["node_stack_" + ids[0].Trim()] = (x, y, z);
+        }
+        if (saved.Count == 0)
+            return this;
+        var copy = (PartDefinition)MemberwiseClone();
+        copy._boundCache = null;
+        copy._settingCache = null;
+        var nodes = new List<AttachmentNode>();
+        foreach (var n in GetAttachmentNodes())
+            nodes.Add(saved.TryGetValue(n.Key, out var p) ? n with { PosX = p.X, PosY = p.Y, PosZ = p.Z } : n);
+        copy._attachmentNodes = nodes;
+        return copy;
+    }
 
     private System.Collections.Concurrent.ConcurrentDictionary<string, PartDefinition>? _settingCache;
 

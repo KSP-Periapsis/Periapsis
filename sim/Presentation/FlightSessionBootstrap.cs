@@ -272,6 +272,9 @@ public static class FlightSessionBootstrap
 
         // Plan 688: a real game spawns asteroids around the home body (docs/41); a scripted run asks for it.
         session.SpaceObjectSpawning = request.SpawnSpaceObjects;
+        // Plan 1646: a planet pack's own asteroid groups around its bodies (read only when spawning is on; empty with no pack).
+        if (request.SpawnSpaceObjects)
+            session.SpaceObjectGroups = Periapsis.Data.Scene.SpaceObjectSpawnGroups.ForInstall(root, log.Warn);
 
         // Plan 404: the science definitions and each body's multipliers and thresholds, read once (no gameplay yet; the debug window shows the subject).
         // Plan 408: the crew traits (what each trait does at a level). Plan 407: the tech tree (nodes, links, costs) and the catalogue its nodes list their parts from.

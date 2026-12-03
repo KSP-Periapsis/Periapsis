@@ -44,6 +44,9 @@ public sealed class BodyElevationCatalog
     /// <summary>Plan 347: procedural terrain of the bodies that have no stored height map, by body id (ids 4, 7, 9, 15, 16 in the install).</summary>
     public IReadOnlyDictionary<int, ProceduralBodyTerrain> ProceduralTerrains { get; }
 
+    /// <summary>Plan 1646: planet pack bodies with a sea (<see cref="BodySurface.HasOcean"/>); empty without a pack.</summary>
+    public IReadOnlyCollection<int> OceanBodyIds { get; private init; } = Array.Empty<int>();
+
     /// <summary>
     /// The CPU-side elevation query, built on first use from <see cref="Bindings"/> and <see cref="Decals"/>. There is one
     /// instance per catalogue, so anything registered on it (site flattens, terrain detail) is seen by every reader.
@@ -70,6 +73,8 @@ public sealed class BodyElevationCatalog
                     RegisterSmallBodyTopographies(sampler);
                     foreach (var (bodyId, terrain) in ProceduralTerrains)
                         sampler.SetProceduralTerrain(bodyId, terrain);
+                    foreach (var bodyId in OceanBodyIds)
+                        sampler.SetOcean(bodyId);
                     _sampler = sampler;
                 }
                 return _sampler;
@@ -359,7 +364,25 @@ public sealed class BodyElevationCatalog
             // rather than assume it silently (CLAUDE.md working agreements — numbers need a denominator).
             log?.Invoke($"[Periapsis] Elevation map bindings: {bindings.Count} of 11 expected resolved");
             log?.Invoke($"[Periapsis] Launch-site decal bindings: {decals.Count} resolved");
-            return new BodyElevationCatalog(bindings, decals, biomes, procedural);
+
+            // Plan 1645: a planet pack's bodies (an installed body system source) bring their own terrain and biome maps.
+            var surfaces = BodySurfaces.ForInstall(installRoot, log, warn);
+            // Plan 1650: a visual mod's clouds and night lights, read on a worker (the heads pick them up when ready).
+            BodyOverlays.StartForInstall(installRoot, log, warn);
+            var oceans = surfaces.Values.Where(s => s.HasOcean).Select(s => s.BodyId).ToArray();
+            if (surfaces.Count > 0)
+            {
+                var merged = new Dictionary<int, ProceduralBodyTerrain>(procedural);
+                foreach (var s in surfaces.Values)
+                    if (s.Terrain is { } t)
+                        merged[s.BodyId] = t;
+                procedural = merged;
+                var modBiomes = surfaces.Values.Where(s => s.Biomes is not null).Select(s => (s.BodyId, s.BodyName, s.Biomes!)).ToList();
+                if (modBiomes.Count > 0)
+                    biomes = (biomes ?? BiomeCatalogue.FromMaps(Array.Empty<(int, string, BiomeMapData)>())).With(modBiomes);
+                log?.Invoke($"[Periapsis] Planet pack surfaces: {surfaces.Count} bodies, {surfaces.Values.Count(s => s.Terrain is not null)} with terrain, {modBiomes.Count} with biome maps");
+            }
+            return new BodyElevationCatalog(bindings, decals, biomes, procedural) { OceanBodyIds = oceans };
         }
         catch (Exception ex)
         {

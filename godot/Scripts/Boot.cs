@@ -13,6 +13,7 @@ using Periapsis.Sim.Bodies;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
+using Periapsis.Sim.World;
 
 namespace Periapsis.GodotHead;
 
@@ -49,6 +50,9 @@ public partial class Boot : Node3D
     /// <summary>The session, null until it is built. The boot check reads it.</summary>
     public DemoFreePlaySession? Session => _session;
 
+    /// <summary>Plan 1681: a harness pilot: called each frame after the keys, its controls (when not null) are the ones the step flies with.</summary>
+    public System.Func<DemoFreePlaySession, Periapsis.Sim.Physics.FlightControls?>? ScriptedControls { get; set; }
+
     /// <summary>The flight's sound (plan 315), or null before the flight is built.</summary>
     public FlightSound? Sound => _sound;
 
@@ -82,6 +86,18 @@ public partial class Boot : Node3D
     private BodyNodes? _bodies;
     private string _harnessViewLevels = "";
     private VesselNodes? _vessel;
+    private ExternalWorldObjectNodes? _externalObjects; // plan 2119 (slice 5)
+
+    /// <summary>Plan 2119 (slice 5): what a mod's placement pointer draws now (the harness reads it).</summary>
+    public ExternalWorldObjectNodes? ExternalObjects => _externalObjects;
+
+    /// <summary>Plan 2119 (slice 7): the install's figure of the person outside when the primary vessel is one (the harness reads its bones).</summary>
+    public CrewFigureActor? PrimaryCrewFigure => _vessel?.PrimaryCrewFigure;
+
+    /// <summary>Harness (plan 2136): the definition of a part by name, from the flight's part catalogue.</summary>
+    public Periapsis.Data.Parts.PartDefinition? PartDefinitionNamed(string name) => _boot?.PartCatalogue is { } catalogue && catalogue.TryGet(name, out var definition) ? definition : null;
+    private ModParticleNodes? _modParticles;
+    private ModRenderNodes? _modRenders; // plan 1765
     private FlagNodes? _flags;
     private AsteroidNodes? _asteroids; // plan 688
     private CometNodes? _comets; // plan 799
@@ -99,6 +115,9 @@ public partial class Boot : Node3D
     private OrbitCamera? _camera;
     private Iva.IvaView? _iva;
     private Hud? _hud;
+
+    /// <summary>Plan 2119 (slice 2): the player's keyboard and mouse on their way to a mod's stand-in input (the harness gives it a script).</summary>
+    public ExternalInputForwarder ExternalInput { get; } = new();
     private bool _hudWasVisible;
     private PartPicker? _picker;
     private CrewWarmup? _crewWarmup;
@@ -159,7 +178,11 @@ public partial class Boot : Node3D
     private MessagesCheck? _messagesCheck;
     private HudLayoutCheck? _hudLayoutCheck;
     private RailFitCheck? _railFitCheck;
+    private KerFlightDragCheck? _kerFlightDragCheck; // plan 2086
     private AscentCheck? _ascentCheck;
+    private KasCableCheck? _kasCableCheck; // plan 1762
+    private Basis? _kasHookBasis; // plan 2120: the hook view's fixed frame
+    private ScansatFlightCheck? _scansatFlightCheck; // plan 1795
     private EffectsCheck? _effectsCheck;
     private MirrorParityCheck? _mirrorCheck;
     private TurnCheck? _turnCheck;
@@ -293,7 +316,8 @@ public partial class Boot : Node3D
     }
 
     /// <summary>The level a roster node is built at: its building's level in a leveled (career) game, the game's one tier otherwise (plan 417).</summary>
-    public int LevelOfNode(string nodeName) => _session?.Facilities?.LevelOf(nodeName) ?? FacilityTier;
+    // Plan 1666: the models have three tiers; a building with another level count is drawn at the stock level of the same fraction.
+    public int LevelOfNode(string nodeName) => _session?.Facilities?.StockLevelOf(nodeName) ?? FacilityTier;
 
     private void CreateFacilityLevels(string? limitsFile)
     {
@@ -307,6 +331,15 @@ public partial class Boot : Node3D
             foreach (var problem in problems)
                 GD.PushWarning($"[Periapsis.Godot] facility limits file: {problem}");
             GD.Print($"[Periapsis.Godot] facility limits from {limitsFile}: {FacilityLimitsTable.Current.RecordedCount} figures");
+        }
+        else if (FacilityLevelSources.Installed.Count > 0 && !string.IsNullOrEmpty(_installRoot))
+        {
+            // Plan 1643: an installed facility-level mod's prices and limits over the stock ones (always from the default table, so a second scene does not stack them).
+            var warnings = new List<string>();
+            (FacilityLimitsTable.Current, prices) = FacilityLevelSources.Apply(FacilityLimitsTable.Default, prices,
+                Periapsis.Data.Content.ConfigDatabase.ForInstall(_installRoot), warnings);
+            foreach (var warning in warnings)
+                GD.PushWarning(warning);
         }
         var levels = new FacilityLevels(_session.GameMode, CareerFiles.State, FacilityTier, prices, _session.Funds, CareerFiles.Save, null,
             () => _session.Difficulty.FundsLossMultiplier * (_session.Strategies?.ChargeFactor(StrategyReasons.StructureConstruction) ?? 1.0));
@@ -462,7 +495,31 @@ public partial class Boot : Node3D
         else if (ReturnToMenu is { } back)
             back(LoadError);
         else
-            GetTree().Quit(1);
+            ShowLoadFailure(LoadError); // plan 2051: the loading bar is not left up with no way out
+    }
+
+    /// <summary>
+    /// Plan 2051: a failed load with no flow to recover through (the harness, or a run with no menu) shows its reason and one button over the loading
+    /// screen: back to the main menu when the boot flow has one, else quit. The loading screen's bar otherwise stayed up with nothing to press.
+    /// </summary>
+    private void ShowLoadFailure(string reason)
+    {
+        var layer = new CanvasLayer { Layer = 128, Name = "LoadFailure" };
+        AddChild(layer);
+        var column = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        column.AddChild(UiKit.Text(reason, size: UiTheme.FontBody));
+        var back = UiKit.ActionButton(ReturnToMenu is null ? Txt.Get("#PERI_boot_load_failed_quit") : Txt.Get("#PERI_boot_load_failed_menu"));
+        back.Pressed += () =>
+        {
+            if (ReturnToMenu is { } menu)
+                menu(reason);
+            else
+                GetTree().Quit(1);
+        };
+        column.AddChild(back);
+        var panel = UiKit.Panel(column);
+        panel.SetAnchorsPreset(Control.LayoutPreset.Center);
+        layer.AddChild(panel);
     }
 
     /// <summary>Plan 1657: called once when the load throws, with the message for the player; the boot flow sets it.</summary>
@@ -546,6 +603,14 @@ public partial class Boot : Node3D
         }
         var args = OS.GetCmdlineUserArgs();
 
+        // Plan 1925: the mods' overlay root and the harness protection are set before the first mod provider is built. The start menu's body
+        // sources (BootFlow) build one before this node reaches the flight; that provider loads the DLLs from the install and its mods write
+        // their logs and settings then (Kopernicus, ToolbarControl, KerbalEngineer, SCANsat, Kerbal Alarm Clock, MechJeb's PluginData).
+        if (ReadArg(args, "-saves") is { Length: > 0 } earlySaves)
+            Periapsis.ModHost.Native.NativeModuleProvider.SetModOverlayRoot(System.IO.Path.GetFullPath(earlySaves).TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar) + "-mod-overlay");
+        if (ReadArg(args, "-harness") is not null && (Request?.InstallRoot ?? ReadArg(args, "-install")) is { Length: > 0 } earlyInstall)
+            Periapsis.ModHost.Native.NativeModuleProvider.ProtectHarnessInstall(earlyInstall);
+
         var harness = ReadArg(args, "-harness");
         // Plan 272/273: "boot", "hub" and "settings" are the boot flow's own scenarios (BootCheck, HubCheck, SettingsCheck); the flight they start runs as a player's would.
         if (BootFlow.IsFlowScenario(harness))
@@ -590,10 +655,10 @@ public partial class Boot : Node3D
             && harnessScenario != Harness.SiteScenario && harnessScenario != Harness.ContactsScenario
             && harnessScenario != Harness.ShadowsScenario && harnessScenario != Harness.GrassScenario && harnessScenario != Harness.GrassColourScenario && harnessScenario != Harness.DecalFightScenario && harnessScenario != Harness.FacilityAnimationScenario && harnessScenario != Harness.GearLightsScenario && harnessScenario != Harness.AtmosphereScenario
             && harnessScenario != Harness.GimbalScenario && harnessScenario != Harness.WheelsScenario
-            && harnessScenario != Harness.DeployScenario && harnessScenario != Harness.ChuteScenario && harnessScenario != Harness.LinkedScenario
+            && harnessScenario != Harness.DeployScenario && harnessScenario != Harness.ChuteScenario && harnessScenario != Harness.LinkedScenario && !KasCableCheck.IsScenario(harnessScenario) && !ScansatFlightCheck.IsScenario(harnessScenario)
             && harnessScenario != Harness.VariantsScenario && harnessScenario != Harness.HeatScenario && harnessScenario != Harness.NavballScenario
             && harnessScenario != Harness.StagingScenario && harnessScenario != Harness.WarpScenario && harnessScenario != Harness.ResourcesScenario
-            && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.HudLayoutScenario && harnessScenario != Harness.RailFitScenario && harnessScenario != Harness.AscentScenario
+            && harnessScenario != Harness.PartWindowScenario && harnessScenario != Harness.MessagesScenario && harnessScenario != Harness.HudLayoutScenario && harnessScenario != Harness.RailFitScenario && harnessScenario != Harness.KerFlightDragScenario && harnessScenario != Harness.AscentScenario
             && harnessScenario != Harness.MapScenario && harnessScenario != Harness.ManoeuvreScenario && !ShadeRayCheck.IsScenario(harnessScenario)
             && !EffectsCheck.IsEffectsScenario(harnessScenario) && !MirrorParityCheck.IsScenario(harnessScenario) && !TurnCheck.IsScenario(harnessScenario) && !AeroStressCheck.IsScenario(harnessScenario) && !WreckCheck.IsScenario(harnessScenario) && !CrashCheck.IsScenario(harnessScenario) &&!RoverTerrainCheck.IsScenario(harnessScenario) && !EvaCheck.IsScenario(harnessScenario) && !ScienceCheck.IsScenario(harnessScenario) && !KalCheck.IsScenario(harnessScenario) &&!VesselsCheck.IsScenario(harnessScenario) && !SurfaceCheck.IsScenario(harnessScenario) && !GimbalSenseCheck.IsScenario(harnessScenario) && !FuelFlowCheck.IsScenario(harnessScenario) && !CheatsCheck.IsScenario(harnessScenario) && !TransferCheck.IsScenario(harnessScenario) && !GlowCheck.IsScenario(harnessScenario) && !MapPlumeCheck.IsScenario(harnessScenario) && Periapsis.Sim.Presentation.Mods.ModHeads.FindScenario(harnessScenario) is null &&!Iva.IvaCheck.IsScenario(harnessScenario) && !SoundCheck.IsScenario(harnessScenario) && !PrecisionCheck.IsScenario(harnessScenario) && !AsymmetricPhysicsCheck.IsScenario(harnessScenario))
         {
@@ -749,6 +814,22 @@ public partial class Boot : Node3D
         // screen meanwhile and, in the same time, does the setup that does not need the session.
         yield return new LoadStep(0.08, Txt.Get("#PERI_boot_loading_the_game_s_data"), 0.42);
         DemoFreePlaySession.ParallelStartup = !LoadingMode.Legacy && Request is not null;
+        // Plan 1611 (ADR-020): part modules may come from mods' own DLLs. Plan 1781: on by default; the DLLs of the mods the player has enabled (none: nothing).
+        // Plan 1815: -mod-log info (or PERIAPSIS_MOD_LOG=info) writes mods' Info lines to this log, each prefixed with the assembly that logged it.
+        if (ReadArg(args, "-mod-log") is { } modLog)
+            Periapsis.ModHost.Native.NativeModuleProvider.ModInfoLines = modLog.Trim().Equals("info", StringComparison.OrdinalIgnoreCase);
+        // Plan 1920: a harness run's mods write into the run's overlay, never into the install it was given (Kopernicus's Logs folder included).
+        // Plan 1925: the same protection is set earlier, before the start menu's provider (see the top of _Ready); this covers an install that came from content-root.json.
+        if (harnessScenario is not null)
+            Periapsis.ModHost.Native.NativeModuleProvider.ProtectHarnessInstall(roots.InstallRoot);
+        var loadStepClock = System.Diagnostics.Stopwatch.StartNew(); // plan 2097: where the first step's time goes (this install call, the preload call, the session task)
+        if (Periapsis.Sim.World.ExternalModules.Provider is null && Periapsis.ModHost.Native.NativeModuleProvider.InstallIfEnabled(roots.InstallRoot, ModSelection.Loaded?.Folders) is { } nativeMods)
+            nativeMods.Log = (kind, text) =>
+            {
+                if (kind is "Exception" or "Error") GD.PushWarning("[modhost-native] " + (nativeMods.LogLineIsFirstOfGroup ? text : text.Split('\n')[0])); // plan 1638: the whole trace of each type and site's first
+                else if (kind is "Info" && Periapsis.ModHost.Native.NativeModuleProvider.ModInfoLines) GD.Print("[modhost-native] " + text); // plan 1815
+            };
+        var installCallMs = loadStepClock.ElapsedMilliseconds;
         var sessionRequest = new FlightSessionRequest
             {
                 InstallRoot = roots.InstallRoot,
@@ -780,9 +861,11 @@ public partial class Boot : Node3D
                 Log = msg => GD.Print(msg),
                 Warn = msg => GD.PushWarning(msg),
             };
+        var requestMs = loadStepClock.ElapsedMilliseconds;
         var createTask = System.Threading.Tasks.Task.Run(() => FlightSessionBootstrap.Create(sessionRequest));
         while (!createTask.IsCompleted)
             yield return LoadStep.Wait;
+        GD.Print($"[Periapsis] load step 'Loading the game's data' (ms): native mod host install call {installCallMs}, request and data preload call {requestMs - installCallMs}, session task {loadStepClock.ElapsedMilliseconds - requestMs} (waiting frames included)");
         try
         {
             _boot = createTask.GetAwaiter().GetResult();
@@ -814,6 +897,7 @@ public partial class Boot : Node3D
             // Plan 364: the game's messages are kept in its folder; the session posts into that one log.
             MessageStore.Use(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug);
             _session.UseMessageLog(MessageStore.Log);
+            LoadModScenarios(); // plan 1620: the native mod layer's scenario modules (only with the layer on)
             // Plan 1391: the alarm clock is kept in the game's folder as well (alarms.cfg).
             // Plan 1808: every mod that has session hooks is given the game's folder (its own save files by name); the alarm clock reads its alarms.cfg here.
             Periapsis.Sim.Presentation.Mods.ModSessions.AttachAll(_session, new Periapsis.Sim.Presentation.Mods.ModGameFiles(ActiveGameSlug is null ? null : GameFolderOrOpen(), ActiveGameSlug));
@@ -964,7 +1048,7 @@ public partial class Boot : Node3D
             () => _hubActive);
         _camera.Constrain = _cameraCollision.Constrain;
         // Plan 709: the camera may go under the sea; under it the scene is tinted and fogged by distance.
-        _underwater = new UnderwaterView(world => Periapsis.Data.Geometry.TerrainDisplayRule.OceanBodyIds.Contains(CollisionBodyId) ? _cameraCollision.HeightAboveSea(world) : null);
+        _underwater = new UnderwaterView(world => Periapsis.Data.Geometry.TerrainDisplayRule.IsOceanBody(CollisionBodyId) ? _cameraCollision.HeightAboveSea(world) : null);
         _camera.AddChild(_underwater);
         // Plan 272: a resumed flight frames the craft as it was saved (distance and pitch; the yaw zero is each head's own).
         if (resumeContent?.Camera is { } savedCamera)
@@ -1106,6 +1190,7 @@ public partial class Boot : Node3D
             _camera.InputEnabled = !shown;
             _picker.Enabled = !shown;
             _hud.SetMapMode(shown);
+            SupplyModGameState(shown); // plan 1625
             if (!shown)
             {
                 _camera.MakeCurrent();
@@ -1134,6 +1219,9 @@ public partial class Boot : Node3D
         // Plan 850: a flight entered from a save point has that point as its last save (loading it again, untouched, loses nothing).
         if (resumeContent is not null)
             _quick.LastSavedUt = _session!.UniversalTime;
+        // Plan 1647: a save of the game writes the native mod layer's scenario modules too (Boot.ModScenes.cs; nothing when the layer is off).
+        _quick.Saved += () => SaveModScenarios(_quick.ActiveGame);
+        _quick.Autosaved += _ => SaveModScenarios(_quick.ActiveGame);
         // Plan 273: the hub, the flight menu, the settings and the bindings the input reads.
         yield return new LoadStep(0.80, Txt.Get("#PERI_boot_building_the_space_centre"), 0.88);
         // As after the yield above: _session, _hud and _camera were assigned before it and are not reset.
@@ -1235,10 +1323,23 @@ public partial class Boot : Node3D
             _messagesCheck = new MessagesCheck(_hud, _input, () => _harness!.FinishNow(), SaveShot, outDir);
         if (harnessScenario == Harness.HudLayoutScenario)
             _hudLayoutCheck = new HudLayoutCheck(_hud, () => _harness!.FinishNow(), SaveShot, outDir);
+        if (harnessScenario == Harness.KerFlightDragScenario)
+            _kerFlightDragCheck = new KerFlightDragCheck(() => _harness!.FinishNow(), SaveShot, outDir); // plan 2086
         if (harnessScenario == Harness.RailFitScenario)
-            _railFitCheck = new RailFitCheck(_hud, _map, int.TryParse(ReadArg(args, "-rail-extra"), out var railExtra) ? railExtra : 0, () => _harness!.FinishNow(), SaveShot, outDir);
+            _railFitCheck =new RailFitCheck(_hud, _map, int.TryParse(ReadArg(args, "-rail-extra"), out var railExtra) ? railExtra : 0, () => _harness!.FinishNow(), SaveShot, outDir);
         if (harnessScenario == Harness.AscentScenario)
             _ascentCheck = new AscentCheck(_session, _hud, _input, () => _harness!.FinishNow(), SaveShot, outDir, Log);
+        if (ScansatFlightCheck.IsScenario(harnessScenario))
+            _scansatFlightCheck = new ScansatFlightCheck(Periapsis.Sim.World.ExternalModules.Provider as Periapsis.ModHost.Native.NativeModuleProvider,
+                owner => _hud?.Rail?.ExternalButtons.FirstOrDefault(b => b.Model.Owner.Contains(owner, StringComparison.Ordinal)).Button,
+                outDir, SaveShot, Log, () => _harness!.FinishNow());
+        if (KasCableCheck.IsScenario(harnessScenario))
+            _kasCableCheck = new KasCableCheck(_session, _boot.PartCatalogue, _session.ResourceDensitiesKgPerUnit, outDir, SaveShot, Log,
+                () => { if (_kasCableCheck?.Failed == true) GetTree().Quit(1); else _harness!.FinishNow(); }, // plan 2125: the EVA check's failed step is the exit code
+                () => (_modRenders?.DrawnCount ?? -1, _modRenders?.Builds ?? -1), () => FrameKasCable())
+            {
+                Input = _input, Forwarder = ExternalInput, DrawnObjects = () => _modRenders?.DrawnInfo() ?? System.Array.Empty<(string, string?, bool, bool, double)>(),
+            };
         if (harnessScenario == Harness.MapScenario)
             _mapCheck = new Map.MapCheck(_session, _map, _camera, () => _harness!.FinishNow(), SaveShot, outDir, Log)
             {
@@ -1350,6 +1451,7 @@ public partial class Boot : Node3D
         {
             _scienceCheck = new ScienceCheck(_session, _hud, _input, () => _harness!.FinishNow(), SaveShot, outDir, Log, ReadArg(args, "-science-script") ?? "pad");
             _scienceCheck.UseVesselNodes(_vessel!);
+            _scienceCheck.SaveGame = () => _quick?.Save() == true; // plan 1647: F5's save, for a script that checks a second launch
             _scienceCheck.UseOtherNodes(i => _others?.NodesFor(i));
             _scienceCheck.UseSoundShots(() => _sound?.ShotsWithClip("repairKit_repair") ?? 0);
         }
@@ -1464,6 +1566,12 @@ public partial class Boot : Node3D
             _harness = new Harness(harnessScenario, _boot.Session, craft, outDir, Log, SurfaceSiteArg(site) is { } surfaceStart && surfaceStart.IsRunway() ? "runway" : site,
                 ReadArg(args, "-settle") is { } settle && double.TryParse(settle, NumberStyles.Float, CultureInfo.InvariantCulture, out var settleSeconds)
                     ? settleSeconds : Harness.ContactsSettleSeconds);
+        // Plan 1858: a run that ends without its report still writes the JSON, with the reason (HarnessGuard).
+        if (_harness is not null)
+            HarnessGuard.Arm(_harness.Scenario, _harness.OutputPath("json"));
+        // Plan 1786: -frames N runs the scenario for N rendered frames (a long freeze check).
+        if (_harness is not null && ReadArg(args, "-frames") is { } framesArg && int.TryParse(framesArg, NumberStyles.Integer, CultureInfo.InvariantCulture, out var frameLimit))
+            _harness.UseFrameLimit(frameLimit);
         if (_harness is not null)
             _harness.PivotReader = () => PivotCheck.Read(_vessel, _boot.Session); // plan 2088: the launch harness's pivot trace
         // Plan 279: a new flight's camera starts behind the craft (a resume keeps the saved pose; -cam-heading pins its own).
@@ -1474,11 +1582,24 @@ public partial class Boot : Node3D
             _session.PostMessage(Periapsis.Sim.Messages.MessageCategory.General, Periapsis.Sim.Messages.MessageSeverity.Warning, Txt.Get("#PERI_boot_load_failed_title"), loadError, toast: true);
         if (startInHub)
         {
+            // Plan 2098: the mods start a few to a frame under this screen (the hub's first frame comes after the load).
+            foreach (var modStep in ModStartSteps(0.90, 0.07))
+                yield return modStep;
+            var enterClock = System.Diagnostics.Stopwatch.StartNew();
             EnterHub();
+            if (enterClock.ElapsedMilliseconds >= 100)
+                GD.Print($"[Periapsis] EnterHub took {enterClock.ElapsedMilliseconds} ms (one frame)");
             // Plan 328: a new game writes its persistent save as the hub opens, so it has a save point to load from the first moment.
             if (resumePoint is null && Request?.GameSlug is not null && _quick is not null)
                 _quick.Autosave("new game");
         }
+    }
+
+    /// <summary>Plan 1858: a window close (the close button, a console close) during a harness run leaves the partial report before the quit.</summary>
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMCloseRequest)
+            HarnessGuard.Abort("window close request");
     }
 
     public override void _Process(double delta)
@@ -1543,6 +1664,21 @@ public partial class Boot : Node3D
                 _input.Apply(rateCheck.Keys(), delta);
             else
                 _input.Apply(delta);
+            // Plan 1681: a harness pilot's stick and throttle replace the keys' (null when no script flies).
+            if (ScriptedControls?.Invoke(_session) is { } scripted)
+                _session.SetControls(scripted);
+        }
+        // Plan 2119 (slice 2): the keys and mouse of the player go to a mod that reads them (KIS's kerbal) for the physics tick this frame ends in; nothing happens without a claim.
+        ExternalInput.Update(ExternalModules.Provider, _input.Claim, _input.Bindings, GetViewport(),
+            blocked: _settingsWindow is not null || DebugTyping || _loadingHold || _hud?.ExternalGui?.Typing is not null || KeyBindings.TextInputHasFocus());
+        ExternalInput.SendCamera(ExternalModules.Provider, _input.Claim, _camera, GetViewport());
+        // Plan 2119 (slice 7): the poses of the person's figure's bones, so what the mod holds in the hand is where the player sees the hand.
+        ExternalInput.SendBones(ExternalModules.Provider, _input.Claim, _vessel?.PrimaryCrewFigure);
+        // Plan 2119 (slice 5): what the mod shows in the world (KIS's placement pointer) is drawn while it has the keyboard.
+        if (_vessel is not null && (_externalObjects is not null || _input.Claim is not null))
+        {
+            _externalObjects ??= new ExternalWorldObjectNodes(this, _vessel);
+            _externalObjects.Update(ExternalModules.Provider, _input.Claim is not null);
         }
         var warp = _input.Warp;
         try
@@ -1686,6 +1822,7 @@ public partial class Boot : Node3D
     private void Leave(string reason)
     {
         _loadFailed = true;
+        HarnessGuard.Abort("the flight did not load: " + reason);
         GD.PushError($"[Periapsis.Godot] {reason}");
         if (ReturnToMenu is { } back)
             back(reason);
@@ -1870,6 +2007,19 @@ public partial class Boot : Node3D
                 }
             }
             _forces?.Update(primary);
+            if (Periapsis.Sim.World.ExternalModules.Provider is not null)
+            {
+                // Plan 1633: particles a mod's own code recorded (SmokeScreen from its DLL); nothing is made while no mod layer runs.
+                if (_modParticles is null)
+                    AddChild(_modParticles = new ModParticleNodes { Name = "ModParticles" });
+                using (PerfLog.Begin("mod-particles"))
+                    _modParticles.Update(primary, _vessel);
+                // Plan 1765: mesh and line objects a mod's code made (a KAS cable); a frame with no change is one reference compare.
+                if (_modRenders is null)
+                    AddChild(_modRenders = new ModRenderNodes { Name = "ModRenders" });
+                using (PerfLog.Begin("mod-renders"))
+                    _modRenders.Update(primary, _vessel, _others?.Drawn, frame, _session is { } keyed ? keyed.ExternalVesselKey : null);
+            }
             if (home is { } body)
             {
                 var bc = body.CameraLocalPosition;
@@ -1982,6 +2132,7 @@ public partial class Boot : Node3D
         }
         _atmosphere.MapViewActive = _map is { Active: true };
         _atmosphere.Update(frame, _session.World, _bodies.NodeFor, _camera, _sun.DirectionToSun, focus, craftFromCentre, towardsSunSim, _bodies.GlobeMaterialFor);
+        SkyTrace.Write(_atmosphere, _camera, craftFromCentre, frame, _bodies.SurfaceState(focus), _vessel?.Root, _bodies.NodeFor(focus));
         _sun.Level = _atmosphere.SunLevel;
         _sun.Tint = AtmosphereRules.LightTint(_atmosphere.Sunlight);
         _smoke?.SetLight((float)_atmosphere.SunLevel);
@@ -2256,6 +2407,7 @@ public partial class Boot : Node3D
             return;
         }
 
+        HarnessGuard.Beat(_harness!.SimSeconds);
         var start = Time.GetTicksUsec();
         var allocatedAtStart = PerfLog.Profiling ? GC.GetAllocatedBytesForCurrentThread() : 0L;
         try
@@ -2352,6 +2504,8 @@ public partial class Boot : Node3D
             _partWindowCheck?.DriveBeforeStep(_harness.SimSeconds);
             _shadeRayCheck?.DriveBeforeStep(_harness.SimSeconds);
             _ascentCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _kasCableCheck?.DriveBeforeStep(_harness.SimSeconds);
+            _scansatFlightCheck?.DriveBeforeStep(_harness.SimSeconds);
             _effectsCheck?.DriveBeforeStep(_harness.SimSeconds);
             _mirrorCheck?.DriveBeforeStep(_harness.SimSeconds);
             _turnCheck?.DriveBeforeStep(_harness.SimSeconds);
@@ -2381,10 +2535,12 @@ public partial class Boot : Node3D
             // Plan 286: an open flight report stops the sim as it does in the player's loop.
             if ((_effectsCheck?.StepSession ?? true) && _report is null)
             {
+                HarnessGuard.Mark("session step");
                 using var stepScope = PerfLog.Begin("session-step");
                 // Plan 1485: a harness frame feeds the clock exactly one tick of real time, so it takes the ticks the game takes (N at warp N) and rails warp one step.
                 _session!.StepFrame(_warpCheck?.StepDelta ?? Harness.FixedStepSeconds, stepWarp); // plan 1486: the warp scenario's tick-health phases feed their own frame time
             }
+            HarnessGuard.Mark("harness advance");
             _harness.Advance();
             _animCheck?.DriveAfterStep(_harness.SimSeconds);
 
@@ -2411,6 +2567,7 @@ public partial class Boot : Node3D
             _messagesCheck?.Sample(_harness.SimSeconds);
             _hudLayoutCheck?.Sample(_harness.SimSeconds);
             _railFitCheck?.Sample(_harness.SimSeconds);
+            _kerFlightDragCheck?.Sample(_harness.SimSeconds);
             _ascentCheck?.Sample(_harness.SimSeconds);
             _navCheck?.Sample(_harness.SimSeconds, Harness.FixedStepSeconds);
             _stagingCheck?.Sample(_harness.SimSeconds);
@@ -2659,6 +2816,63 @@ public partial class Boot : Node3D
             Path.GetDirectoryName(_harness!.OutputPath("json"))!, SaveShot, msg => GD.Print(msg), () => _ground?.UpNormal ?? Vector3.Up);
     }
 
+    /// <summary>
+    /// Plan 1765: the kas-cable picture's camera: beside the controlled craft, 9 m off its side and 3.5 m up, looking at the deck where the cable
+    /// runs out of it (along the craft's own X axis, where the port craft stands). The craft's own axes give the frame; no site is needed.
+    /// </summary>
+    private void FrameKasCable()
+    {
+        if (_vessel is null || _camera is null)
+            return;
+        var basis = _vessel.Root.GlobalBasis;
+        if (KasCableCheck.HookMode)
+        {
+            // Plan 2118: the winch craft is one body with a hook under it: a close view of the winch and the hook from the side.
+            // Plan 2120: the view is fixed from the first frame (a craft that tips over must not turn the camera with it).
+            _kasHookBasis ??= basis;
+            basis = _kasHookBasis.Value;
+            // PERIAPSIS_KAS_CAM_UP (metres, default -0.8) raises the aim point; PERIAPSIS_KAS_CAM_BACK (default 2.6) is the distance.
+            var up = float.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_KAS_CAM_UP"), NumberStyles.Float, CultureInfo.InvariantCulture, out var u) ? u : -0.8f;
+            var back = float.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_KAS_CAM_BACK"), NumberStyles.Float, CultureInfo.InvariantCulture, out var b) ? b : 2.6f;
+            var below = _vessel.Root.GlobalPosition + basis.Y * up;
+            _camera.SetFreeView(below + basis.Z * back + basis.X * (back * 0.3f) + basis.Y * 0.6f, below, basis.Y);
+            return;
+        }
+        if (KasCableCheck.EvaMode)
+        {
+            // Plan 2125: close to the person (the root is the person's), a little above, so the carried connector and the cable behind are in the picture.
+            // From behind the person, looking back along the cable toward the farthest other craft drawn (the winch's or the socket's: both are on the pad), the cable in view.
+            var person = _vessel.Root.GlobalPosition;
+            Godot.Vector3? target = null;
+            var best = 0.0;
+            var farUp = basis.Y;
+            foreach (var (_, nodes) in _others?.Drawn ?? System.Array.Empty<(int, VesselNodes)>())
+            {
+                var d = person.DistanceTo(nodes.Root.GlobalPosition);
+                if (d > best)
+                {
+                    best = d;
+                    target = nodes.Root.GlobalPosition;
+                    farUp = nodes.Root.GlobalBasis.Y;
+                }
+            }
+            if (target is { } far && best > 3f)
+            {
+                // The person's own axes lie down (the figure is drawn in the model's); a craft standing on the pad has the world's up for its Y.
+                var along = (far - person);
+                along -= farUp * along.Dot(farUp);
+                along = along.Normalized();
+                _camera.SetFreeView(person - along * 3.0f + farUp * 1.8f, person + along * 4f + farUp * 0.4f, farUp);
+                return;
+            }
+            var at = person + basis.Y * 0.6f;
+            _camera.SetFreeView(at + basis.X * 3.0f + basis.Z * 3.0f + basis.Y * 2.2f, at, basis.Y);
+            return;
+        }
+        var mid = _vessel.Root.GlobalPosition + basis.X * 2f;
+        _camera.SetFreeView(mid + basis.Z * 9f + basis.Y * 3.5f, mid + basis.Y * 1f, basis.Y);
+    }
+
     private void BeginLookCheck()
     {
         if (_siteNodes is null || _vessel is null || _camera is null || _sun is null || _hud is null)
@@ -2679,17 +2893,19 @@ public partial class Boot : Node3D
             {
                 var radius = 0.0;
                 var ratio = 1.0;
+                // Plan 1653: PERIAPSIS_ATMO_LIMB_BODY=<id> photographs another body's limb (a mod's cloud layer on it).
+                var limbBody = int.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_ATMO_LIMB_BODY"), out var lb) ? lb : _boot.BodyId;
                 foreach (var b in _lastHarnessFrame!.Bodies)
                 {
-                    if (b.Id == _boot.BodyId)
+                    if (b.Id == limbBody)
                         radius = b.RadiusMetres;
                 }
                 foreach (var b in _session.World.Bodies)
                 {
-                    if (b.Id == _boot.BodyId && b.AtmosphereVisual is { } visual && radius > 0)
+                    if (b.Id == limbBody && b.AtmosphereVisual is { } visual && radius > 0)
                         ratio = AtmosphereRules.ShellRatio(radius, visual.OuterAltitudeMetres);
                 }
-                return (_bodies?.NodeFor(_boot.BodyId), radius, ratio);
+                return (_bodies?.NodeFor(limbBody), radius, ratio);
             },
             elevation, Path.GetDirectoryName(_harness!.OutputPath("json"))!, () => GetViewport().GetTexture().GetImage(), msg => GD.Print(msg));
         _atmosphereCheck.StarWorld = () => _bodies?.NodeFor(1)?.GlobalPosition;
@@ -2747,11 +2963,17 @@ public partial class Boot : Node3D
         _harness!.WriteReport(
             frame, _boot!.BodyId, _bodies?.NodeFor(_boot.BodyId), _vessel!.Root, _boot.ResolvedCraftPath, _camera, _vessel,
             _terrainCheck?.Report(), _siteCheck?.Report() ?? _surfaceObjectsCheck?.Report() ?? _bodyLookCheck?.Report() ?? _terrainLodCheck?.Report() ?? _lookCheck?.Report() ?? _atmosphereCheck?.Report(), _effectsCheck?.Report() ?? _mirrorCheck?.Report() ?? _turnCheck?.Report() ?? _aeroStressCheck?.Report() ?? _wreckCheck?.Report() ?? _crashCheck?.Report() ?? _roverTerrainCheck?.Report() ?? _evaCheck?.Report() ?? _vesselsCheck?.Report() ?? _surfaceCheck?.Report() ?? _ivaCheck?.Report() ?? _gimbalSenseCheck?.Report() ?? _precisionCheck?.Report() ?? _asymPhysicsCheck?.Report() ?? _partCheck?.Report() ?? _animCheck?.Report(frame) ?? _navCheck?.Report() ?? _stagingCheck?.Report() ?? _warpCheck?.Report() ?? _resourcesCheck?.Report()
-                ?? _soundCheck?.Report() ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _hudLayoutCheck?.Report() ?? _railFitCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report() ?? _fuelFlowCheck?.Report() ?? _cheatsCheck?.Report() ?? _transferCheck?.Report() ?? _glowCheck?.Report() ?? _mapPlumeCheck?.Report() ?? _modHeadCheck?.Report() ?? _scienceCheck?.Report() ?? _kalCheck?.Report());
+                ?? _soundCheck?.Report() ?? _partWindowCheck?.Report() ?? _messagesCheck?.Report() ?? _hudLayoutCheck?.Report() ?? _railFitCheck?.Report() ?? _kerFlightDragCheck?.Report() ?? _ascentCheck?.Report() ?? _mapCheck?.Report() ?? _manoeuvreCheck?.Report() ?? _fuelFlowCheck?.Report() ?? _cheatsCheck?.Report() ?? _transferCheck?.Report() ?? _glowCheck?.Report() ?? _mapPlumeCheck?.Report() ?? _modHeadCheck?.Report() ?? _scienceCheck?.Report() ?? _kalCheck?.Report(), others: _others);
+        HarnessGuard.Reported();
         if (_terrainCheck is { Failed: true } || _bodyLookCheck is { Failed: true } || _terrainLodCheck is { Failed: true } || _surfaceObjectsCheck is { Failed: true } || _siteCheck is { Failed: true } || _lookCheck is { Failed: true } || _atmosphereCheck is { Failed: true } || _partCheck is { Failed: true } || _effectsCheck is { Failed: true } || _mirrorCheck is { Failed: true } || _turnCheck is { Failed: true } || _aeroStressCheck is { Failed: true } || _wreckCheck is { Failed: true } || _crashCheck is { Failed: true } || _roverTerrainCheck is { Failed: true } || _evaCheck is { Failed: true } || _vesselsCheck is { Failed: true } || _surfaceCheck is { Failed: true } || _ivaCheck is { Failed: true } || _gimbalSenseCheck is { Failed: true } || _precisionCheck is { Failed: true } || _asymPhysicsCheck is { Failed: true } || _animCheck is { Failed: true } || _navCheck is { Failed: true }
             || _fuelFlowCheck is { Failed: true } || _cheatsCheck is { Failed: true } || _mapPlumeCheck is { Failed: true } || _transferCheck is { Failed: true } || _stagingCheck is { Failed: true } || _warpCheck is { Failed: true } || _resourcesCheck is { Failed: true }
-            || _soundCheck is { Failed: true } || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _hudLayoutCheck is { Failed: true } || _railFitCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true } || _scienceCheck is { Failed: true } || _kalCheck is { Failed: true })
+            || _soundCheck is { Failed: true } || _partWindowCheck is { Failed: true } || _messagesCheck is { Failed: true } || _hudLayoutCheck is { Failed: true } || _railFitCheck is { Failed: true } || _kerFlightDragCheck is { Failed: true } || _ascentCheck is { Failed: true } || _mapCheck is { Failed: true } || _manoeuvreCheck is { Failed: true } || _scienceCheck is { Failed: true } || _kalCheck is { Failed: true })
             _harnessFailed = true;
+        if (_harness.SwitchedObjectsWrong > 0)
+        {
+            GD.PushError($"[Periapsis.Godot] harness: {_harness.SwitchedObjectsWrong} model objects of B9-switched parts are not drawn as the bound subtype says (switchedObjects in the report)");
+            _harnessFailed = true; // plan 2121
+        }
     }
 
     private void UpdateHud(double warp, double deltaSeconds)

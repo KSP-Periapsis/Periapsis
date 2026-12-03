@@ -96,7 +96,8 @@ public static class CraftResourceBuilder
 
         densities ??= new Dictionary<string, double>(StringComparer.Ordinal);
 
-        var dryEst = CraftMassEstimate.EstimateDryMass(craft, partCatalogue);
+        // Plan 1778: the dry mass of a part a mod module sizes is the module's (the same number the launched craft's CraftAssembly takes).
+        var dryEst = CraftMassEstimate.EstimateDryMass(craft, partCatalogue, (cp, def) => CraftModuleMass.Bind(cp, def, partCatalogue));
         var dryMassKg = dryEst.TotalMassTonnes > 0 ? Units.MassUnits.TonnesToKg(dryEst.TotalMassTonnes) : 1.0;
 
         var tanks = new List<ResourceTank>();

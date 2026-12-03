@@ -86,17 +86,17 @@ public sealed class BootstrapData
     /// <summary>True when the reads run on threads of their own (a preload, or a parallel <see cref="Fresh"/>); false when they ran one after another in the constructor.</summary>
     public bool IsParallel { get; }
 
-    private BootstrapData(string installRoot, bool parallel)
+    private BootstrapData(string installRoot, bool parallel, string? partDatabasePath = null)
     {
         InstallRoot = installRoot;
         IsParallel = parallel;
         var root = installRoot;
         var gameData = Path.Combine(root, "GameData");
         var dataDirectory = Periapsis.Data.Content.InstallLayout.DataDirectory(root);
-        _bodies = Run("body catalogue", () => ReadBodies(dataDirectory));
         // Plan 625: every .cfg of GameData is parsed once (on parallel workers) and the catalogues below read their nodes from that database; the shared copy
         // (ConfigDatabase.ForInstall) is what the catalogues' own FromInstall calls use later, so nothing parses GameData twice.
         _configs = Run("config database", () => Directory.Exists(gameData) ? ConfigDatabase.ForInstall(root) : null);
+        _bodies = Run("body catalogue", () => ReadBodies(dataDirectory, _configs));
         _parts = Run("part catalogue", () => ReadParts(gameData, _configs));
         _densities = Run("resource densities", () => _configs.GetAwaiter().GetResult() is { } db
             ? Read<IReadOnlyDictionary<string, double>>((infos, _) =>
@@ -110,7 +110,7 @@ public sealed class BootstrapData
             ? Read<IReadOnlyDictionary<string, double>>((_, _) => ResourceDefinitionConfig.UnitCosts(db))
             : new BootstrapRead<IReadOnlyDictionary<string, double>>(null, Array.Empty<string>(), Array.Empty<string>(), null));
         _physics = Run("Physics.cfg", () => ReadPhysics(root));
-        _dragCubes = Run("drag cubes", () => AddComputedCubes(ReadDragCubes(root), _parts, root));
+        _dragCubes = Run("drag cubes", () => AddComputedCubes(ReadDragCubes(partDatabasePath ?? Path.Combine(root, "PartDatabase.cfg")), _parts, root));
         _localization = Run("localization", () => ReadLocalization(_configs));
         _definitions = Run("science, crew and tech definitions", () => ReadDefinitions(_configs, dataDirectory, _localization));
         _abundance = Run("resource abundance", () => _configs.GetAwaiter().GetResult() is { } db
@@ -140,7 +140,7 @@ public sealed class BootstrapData
     }
 
     /// <summary>Reads the data again for <paramref name="installRoot"/> and keeps nothing: the reads run at once, the result belongs to the one load.</summary>
-    public static BootstrapData Fresh(string installRoot, bool parallel = true) => new(installRoot, parallel);
+    public static BootstrapData Fresh(string installRoot, bool parallel = true, string? partDatabasePath = null) => new(installRoot, parallel, partDatabasePath);
 
     /// <summary>Forgets the kept data (a test, or an install that changed on disk).</summary>
     public static void Reset()
@@ -224,7 +224,7 @@ public sealed class BootstrapData
         }
     }
 
-    private static BootstrapRead<BodyData> ReadBodies(string dataDirectory) => Read<BodyData>((infos, _) =>
+    private static BootstrapRead<BodyData> ReadBodies(string dataDirectory, Task<ConfigDatabase?> configs) => Read<BodyData>((infos, warnings) =>
     {
         var stockBodies = Periapsis.Data.Scene.BodyCatalogue.BuildFromInstall(dataDirectory);
         // Pass the data directory: without it Generate emits only atmTop (the space/camera line) and no pressure/molar-mass/temperature keys, so BodyCatalogueConfig builds ZERO
@@ -245,13 +245,38 @@ public sealed class BootstrapData
             }
         }
         infos.Add($"[Periapsis] Bodies with orbital data: {withOrbits}/{stockBodies.Count}");
+        // Plan 1641: a planet pack (an installed body system source) adds and changes bodies from the patched config database.
+        if (BodySystemSources.Installed.Count > 0)
+            text = BodySystemSources.Apply(text, configs.GetAwaiter().GetResult(), infos, warnings);
         return new BodyData(stockBodies, text, infos);
     });
 
     /// <summary>
-    /// Plan 1714: one warning per <c>.cfg</c> file that did not parse, with its file and the parser's message. Such a file is left out of every catalogue
+    /// Plan 1714 (ported from 1711): one warning per <c>.cfg</c> file that did not parse, with its file and the parser's message. Such a file is left out of every catalogue
     /// (a broken file is reported, not tolerated). Capped like the patch skips.
     /// </summary>
+    /// <summary>
+    /// Plan 1779: one warning per top-level block a parsed file left out because the file ended inside it, with the file, the block's header and its line.
+    /// The file itself still loads, with every node before the block (never a brace inserted, never the block's contents read into the tree).
+    /// </summary>
+    public static IReadOnlyList<string> DroppedBlockWarnings(ConfigDatabase database)
+    {
+        var dropped = database.Files.SelectMany(f => f.DroppedBlocks.Select(b => (File: f, Block: b))).ToList();
+        var lines = new List<string>();
+        foreach (var (file, block) in dropped.Take(20))
+            lines.Add($"[Periapsis] Config block not loaded (not closed before end of file): {file.RelativePath} line {block.Line}: '{Truncate(block.Header, 120)}'; the nodes before it are kept");
+        if (dropped.Count > 20)
+            lines.Add($"[Periapsis] Config block not loaded: {dropped.Count - 20} more");
+        var skipped = database.Files.SelectMany(f => f.SkippedNamelessBlocks.Select(b => (File: f, Block: b))).ToList();
+        foreach (var (file, block) in skipped.Take(20))
+            lines.Add($"[Periapsis] Config block with no name skipped: {file.RelativePath} line {block.Line}; the rest of the file is kept");
+        if (skipped.Count > 20)
+            lines.Add($"[Periapsis] Config block with no name skipped: {skipped.Count - 20} more");
+        return lines;
+    }
+
+    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max] + "…";
+
     public static IReadOnlyList<string> UnparsedFileWarnings(ConfigDatabase database)
     {
         var failed = database.FailedFiles.ToList();
@@ -275,6 +300,7 @@ public sealed class BootstrapData
                 warnings.Add($"[Periapsis] Part catalogue errors: {errors.Count} files failed to parse");
             infos.Add($"[Periapsis] Config database: {database.Files.Count} cfg files, {database.FailedFiles.Count()} failed to parse, {database.PatchNodes.Count} patch statements");
             warnings.AddRange(UnparsedFileWarnings(database));
+            warnings.AddRange(DroppedBlockWarnings(database));
             // Plan 660: the patch dialect is applied to that database at load; what it skipped is listed with file and line (never stops boot).
             infos.Add("[Periapsis] Patches: " + database.PatchReport.Summary());
             foreach (var skip in database.PatchReport.Skips.Take(20))
@@ -312,10 +338,10 @@ public sealed class BootstrapData
         }
     }
 
-    private static BootstrapRead<DragCubeSet> ReadDragCubes(string root)
+    private static BootstrapRead<DragCubeSet> ReadDragCubes(string path)
     {
         // Drag cubes live in PartDatabase.cfg in the install root, not in the part .cfg files (only 33 of 358 stock parts carry an inline DRAG_CUBE node).
-        var path = Path.Combine(root, "PartDatabase.cfg");
+        // The path is the install root's file unless a caller names another (a test fixture, plan 2058).
         var infos = new List<string>();
         var warnings = new List<string>();
         try
@@ -392,6 +418,9 @@ public sealed class BootstrapData
         {
             experiments = Periapsis.Data.Science.ExperimentCatalogue.FromDatabase(database, localization);
             bodyScience = Periapsis.Data.Science.BodyScienceReader.ReadFromDataDirectory(dataDirectory);
+            // Plan 1643: a planet pack's bodies take the science blocks of their configs.
+            if (BodySystemSources.Installed.Count > 0)
+                bodyScience = BodySystemSources.ApplyScience(bodyScience, database, warnings);
         }
         catch (Exception ex)
         {

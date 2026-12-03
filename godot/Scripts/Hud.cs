@@ -125,11 +125,17 @@ public partial class Hud : CanvasLayer
     /// <summary>Plan 323: the "B Board" prompt, shown while the controlled person could board something now (the sim's own rule); null until the node is in the tree.</summary>
     public Label? BoardPrompt { get; private set; }
 
+    /// <summary>Plan 2125: the mods' on-screen messages (a hint such as KAS's "[Y]: Pickup connector"), one label above the board prompt; hidden while no mod has one up.</summary>
+    public Label? ModHint { get; private set; }
+
     /// <summary>The display name of the take-control key, for the vessels panel (the boot node sets it from the bindings).</summary>
     public Func<string> TakeControlKeyName { get; set; } = () => "P";
 
     /// <summary>The part windows (plan 268); null until the node is in the tree.</summary>
     public PartWindows? Windows { get; private set; }
+
+    /// <summary>Plan 1617: the external modules' immediate-mode windows.</summary>
+    public ExternalGuiLayer? ExternalGui { get; private set; }
 
     /// <summary>The science dialog (plan 405); null until the node is in the tree.</summary>
     public ScienceDialog? Science { get; private set; }
@@ -310,6 +316,7 @@ public partial class Hud : CanvasLayer
         var assets = NavballAssets.Load(_installRoot, new TextureCache(_log), _log);
         Navball = new NavballView(assets);
         root.AddChild(Navball);
+        ModReservedHud.Add(Navball); // plan 2078: the navball is a head panel a mod window first shown (or later placed) stays off, as the other flight panels
         Readouts = new FlightReadouts(
             mode =>
             {
@@ -338,11 +345,15 @@ public partial class Hud : CanvasLayer
         // Plan 2029: the flight panels the enabled mods draw (the readouts mod's orbit and thrust box), in the readouts' layer; a switched-off mod has none.
         foreach (var panel in ModFlightPanels.All)
             root.AddChild(panel.Control);
+        // Plan 2082: the altitude box is now the readouts mod's; a mod window first shown keeps off it as it did off the core box (plan 2065).
+        foreach (var leftBox in ModFlightPanels.LeftOfCentreControls())
+            ModReservedHud.Add(leftBox);
 
         Stack = new StageStackView(new StageIconAtlas(_catalog, _log));
         root.AddChild(Stack);
         WarpBar = new TimeWarpBar(_requestWarp);
         root.AddChild(WarpBar);
+        ModReservedHud.Add(WarpBar); // plan 2065: a mod window first shown over the warp bar moves off it, as over the other flight panels
         Resources = new ResourcesPanel();
         root.AddChild(Resources);
         Crew = new CrewPanel(_session, () => GoOutsideKeyName(), Periapsis.Data.Content.InstallLayout.DataDirectory(_installRoot), _log, () => _crewMood);
@@ -395,6 +406,9 @@ public partial class Hud : CanvasLayer
                 ShowManoeuvre(!ManoeuvreOpen);
         }, contracts: ContractTracker is not null);
         root.AddChild(Rail);
+        // Plan 2043: the tool rail is a head panel a mod window first shown or moved over is placed off. The window layer clamps a window off the rail when it
+        // draws; a window placed before that clamp must already clear the rail, or the clamp moves it onto a window beside it.
+        Periapsis.GodotHead.Ui.ModReservedHud.Add(Rail);
         // Plan 1808 pass A: a mod's tool goes on the rail with the label and tooltip its keys name, under its key as the rail id. Pass B: in front of the stock
         // tool its contribution names (RailBefore), or after the stock tools when it names none.
         // Plan 2044: a tool with no rail button (RailButton false) is opened by another window; it gets no button here.
@@ -435,6 +449,10 @@ public partial class Hud : CanvasLayer
         BoardPrompt.Name = "BoardPrompt";
         BoardPrompt.Visible = false;
         root.AddChild(BoardPrompt);
+        ModHint = UiKit.WorldOutlined(UiKit.Text("", UiTheme.FontHeading, UiTheme.Text));
+        ModHint.Name = "ModHint";
+        ModHint.Visible = false;
+        root.AddChild(ModHint);
         ForceNote = UiKit.WorldOutlined(UiKit.Text(Txt.Get("#PERI_hud_force_note"), UiTheme.FontCaption, UiTheme.TextDim));
         ForceNote.Name = "ForceNote";
         ForceNote.Visible = false;
@@ -457,6 +475,9 @@ public partial class Hud : CanvasLayer
         // Last, so the windows are drawn over everything else.
         Windows = new PartWindows(_session, _log);
         root.AddChild(Windows);
+        // Plan 1617: the native mod layer's immediate-mode windows (empty, and passing every click through, without a provider), over the part windows.
+        ExternalGui = new ExternalGuiLayer { Rail = Rail }; // plan 1619: a mod's toolbar buttons go into the tool rail
+        root.AddChild(ExternalGui);
         // Plan 416: the vessel popup is over the part windows.
         TargetPopup = new TargetMenu();
         root.AddChild(TargetPopup);
@@ -766,6 +787,9 @@ public partial class Hud : CanvasLayer
         // Plan 323: the board prompt, centred above the navball.
         if (BoardPrompt is not null)
             BoardPrompt.Position = new Vector2(Navball.Position.X + (footprint.X - BoardPrompt.Size.X) * 0.5f, Navball.Position.Y - BoardPrompt.Size.Y - gap);
+        // Plan 2125: the mods' hint, centred above the board prompt's place.
+        if (ModHint is not null && BoardPrompt is not null)
+            ModHint.Position = new Vector2(Navball.Position.X + (footprint.X - ModHint.Size.X) * 0.5f, BoardPrompt.Position.Y - ModHint.Size.Y - gap);
         // Plan 286: the force overlay's note, bottom left.
         if (ForceNote is not null)
             ForceNote.Position = new Vector2(margin, size.Y - margin - gap - UiTheme.Px(UiTheme.FontCaption) * 1.6f);
@@ -873,7 +897,24 @@ public partial class Hud : CanvasLayer
             Science.Dismiss();
     }
 
-    private int _boardFrames;
+    private int _boardFrames, _hintFrames;
+    private string _hintText = "";
+
+    /// <summary>Plan 2125: shows the mods' on-screen messages (read a few times a second; the label is rewritten and placed only when the text changes).</summary>
+    private void RefreshModHint()
+    {
+        if (ModHint is null)
+            return;
+        if (_hintFrames++ % 4 != 0)
+            return;
+        var text = string.Join("\n", _session.ExternalScreenMessages());
+        if (text == _hintText)
+            return;
+        _hintText = text;
+        ModHint.Text = text;
+        ModHint.Visible = text.Length > 0;
+        Place();
+    }
 
     /// <summary>Plan 323: shows or hides the board prompt from the sim's rule (null from <c>WhyCannotBoard</c> means the key would board), a few times a second.</summary>
     private void RefreshBoardPrompt()
@@ -914,6 +955,7 @@ public partial class Hud : CanvasLayer
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.navball", ref lap);
         _crewMood = CrewMoodOverride ?? CrewPortraitRules.NextMood(_crewMood, _session.CrewGLoad, _session.CrewSpinRate);
         RefreshBoardPrompt();
+        RefreshModHint(); // plan 2125
         Periapsis.Sim.Diagnostics.FrameProfiler.Lap("hudr.crew-board", ref lap);
         Readouts?.Refresh(snapshot, stage, universalTime, warp);
         // Plan 2029: the mods' flight panels (the readouts mod's orbit box) show the same snapshot.

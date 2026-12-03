@@ -19,6 +19,11 @@ takes effect on the next start). With it off:
 - the `readouts` harness scenario is not available (the head is not listed), and the core's `hud-layout` check finds no flight panel of any mod;
 - nothing else changes: the hold buttons, the status box, the burn box, the stage stack and the rail stay as they are.
 
+Plan 2056: with the switch off, two boxes still show at the top left of the flight, and neither is this mod's. The core altitude box (**Radar
+altitude / Sea level**, left of the centre) stays by design. The box with **Altitude (Terrain)**, **Vertical Speed**, **Horizontal Speed**, **Biome**
+and **Situation**, and the box with **Apoapsis Height**, **Periapsis Height** and **DeltaV**, are Kerbal Engineer's own flight readouts (its
+PopOut readouts, drawn by its DLL on the native host). They go when Kerbal Engineer is left out of the mod list; the bundled switch does not touch them.
+
 The saved switch is `DisabledBundledMods` in the Godot head's section of the settings file. A harness run can name the mods to switch off with
 `-bundled-disable Readouts` (a comma-joined list of ids), which is read before any mod.
 

@@ -82,6 +82,7 @@ public partial class Boot
         // The hub switched the map's input off (its M key belongs to the flight); the station's map takes its clicks, drag and wheel.
         _map?.SetProcessUnhandledInput(true);
         _tracking.Enter();
+        EnterModScene(Periapsis.Sim.World.ExternalScene.TrackingStation); // plan 1626
         GD.Print($"[Periapsis.Godot] tracking station: entered, {_session.VesselCount} vessel(s), UT {_session.UniversalTime.ToString("F1", CultureInfo.InvariantCulture)}");
     }
 
@@ -100,6 +101,7 @@ public partial class Boot
         _hub.SetInputEnabled(_craftPicker is null && _settingsWindow is null);
         _camera!.InputEnabled = true;
         _camera.MakeCurrent();
+        EnterModScene(Periapsis.Sim.World.ExternalScene.SpaceCentre); // plan 1626: back at the space centre (a Fly then leaves the mod scenes)
         GD.Print("[Periapsis.Godot] tracking station: left, back at the hub");
     }
 

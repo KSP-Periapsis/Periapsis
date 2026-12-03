@@ -503,6 +503,8 @@ public sealed partial class FlightSound : Node, Periapsis.GodotHead.Mods.IModSou
     /// <summary>Plays the button click (the interface volume).</summary>
     public void PlayUiClick()
     {
+        if (!GodotObject.IsInstanceValid(this)) // plan 2051: a click on a button of a freed scene
+            return;
         // Plan 477: the director's mix follows the settings only in a flight frame (Update); a click in the hub, the editor or a menu used the mix of the last flight frame, or the defaults before any,
         // so the interface played at the old master volume while the slider read 0 %. Read the settings now.
         _director.Mix = _settings?.Current.Sound ?? SoundSettings.CreateDefault();
@@ -676,6 +678,10 @@ public sealed partial class FlightSound : Node, Periapsis.GodotHead.Mods.IModSou
 
     private void PlayShot(SoundShot shot)
     {
+        // Plan 2051: a button keeps the callback of the sound that made it. After the scene that owned this sound is freed, a click on that button
+        // reached AddChild on the freed node (ObjectDisposedException on every click). A freed sound plays nothing.
+        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+            return;
         _shotCount++;
         var stream = StreamFor(shot.Clip, loop: false);
         if (stream is not null)

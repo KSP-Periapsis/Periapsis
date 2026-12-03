@@ -46,6 +46,12 @@ public interface IModPartWindowView
 
     /// <summary>The ids of its buttons, in order.</summary>
     IReadOnlyList<string> ButtonIds { get; }
+
+    /// <summary>Plan 1614: the text of each info line as drawn, in order.</summary>
+    IReadOnlyList<string> InfoTexts => Array.Empty<string>();
+
+    /// <summary>Plan 1614: the ids of its sliders, in order.</summary>
+    IReadOnlyList<string> SliderIds => Array.Empty<string>();
 }
 
 /// <summary>The science dialog of the head, as a script reads it.</summary>
@@ -84,6 +90,24 @@ public interface IModScienceHost
 
     /// <summary>The science dialog.</summary>
     IModScienceDialogView Dialog { get; }
+
+    /// <summary>
+    /// Plan 1617: a left click (press and release) at screen point (<paramref name="x"/>, <paramref name="y"/>) on the external modules' immediate-mode windows, as the
+    /// player gives it; true when a window took it. Default: none drawn.
+    /// </summary>
+    bool ClickExternalGui(double x, double y) => false;
+
+    /// <summary>Plan 1619: the provider's toolbar buttons as the head's tool rail shows them (owner, picture name, on), in order. Default: none.</summary>
+    IReadOnlyList<(string Owner, string Texture, bool On)> RailToolbarButtons() => Array.Empty<(string, string, bool)>();
+
+    /// <summary>Plan 1619: presses the rail's toolbar button of the first owner ending in <paramref name="ownerSuffix"/>, as the player clicks it; false when there is none.</summary>
+    bool PressRailToolbarButton(string ownerSuffix) => false;
+
+    /// <summary>Plan 1619: types <paramref name="text"/> into the focused external text field, one key at a time ('\b' is backspace, '←' left, '→' right); returns its text and cursor after, or null when none is focused.</summary>
+    (string Text, int Cursor)? TypeExternalGui(string text) => null;
+
+    /// <summary>Plan 1619: how many scroll views the head drew clipped in its last redraw of the external windows. Default: 0.</summary>
+    int ExternalGuiClippedViews => 0;
 }
 
 /// <summary>One harness scenario a mod head adds: its name, how long it runs (sim seconds) and the factory of its check.</summary>

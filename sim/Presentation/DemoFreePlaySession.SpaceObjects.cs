@@ -2,7 +2,9 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Periapsis.Data.Config;
+using Periapsis.Sim.Orbit;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Messages;
 using Periapsis.Sim.SpaceObjects;
@@ -31,6 +33,13 @@ public sealed partial class DemoFreePlaySession
     /// True when the game spawns asteroids (the original does; a harness or a test fixture leaves it off unless it is about asteroids). The host sets it for a real game.
     /// </summary>
     public bool SpaceObjectSpawning { get; set; }
+
+    /// <summary>
+    /// Plan 1646: a planet pack's asteroid groups around its bodies (<see cref="Periapsis.Data.Scene.SpaceObjectSpawnGroups"/>). With spawning on, each pass fills
+    /// a group up to its lower limit of untracked objects orbiting its body and, when the spawn time has come, adds one more below its upper limit [H: the pack
+    /// mod's interval and probability are not modelled; the stock spawn's clock is used].
+    /// </summary>
+    public IReadOnlyList<Periapsis.Data.Scene.SpaceObjectSpawnGroup> SpaceObjectGroups { get; set; } = Array.Empty<Periapsis.Data.Scene.SpaceObjectSpawnGroup>();
 
     private double _spaceObjectWorkUt;
 
@@ -255,6 +264,15 @@ public sealed partial class DemoFreePlaySession
             var due = SpaceObjectScenario.SpawnsDue(ut, untracked, nextSpawn, homeTelescopes);
             // Plan 1465: a group around a telescope's planet gets one object when the spawn time has come and the group is under its ceiling [H].
             var groupDue = groups.FindAll(g => SurveyTelescopeRules.GroupSpawnDue(ut, g.Untracked, nextSpawn, g.Ceiling));
+            // Plan 1646: a planet pack's groups around its bodies: filled to their lower limit at once, one more on a spawn below the upper limit.
+            var packTimeHasCome = due > 0 || double.IsNaN(nextSpawn) || ut >= nextSpawn;
+            if (SpaceObjectGroups.Count > 0)
+            {
+                var before = spawned;
+                spawned = SpawnPackGroups(seed, spawned, ut, packTimeHasCome, ref next);
+                if (spawned != before)
+                    SpaceObjectScenario.Write(scenario, nextSpawn, spawned);
+            }
             if (due > 0 || groupDue.Count > 0 || double.IsNaN(nextSpawn))
             {
                 foreach (var group in groupDue)
@@ -294,6 +312,45 @@ public sealed partial class DemoFreePlaySession
 
         // Nothing can change before the nearest of the two; ten minutes of rest is only a safety net (a tracking change wakes the pass at once; a telescope reaching space is seen within it).
         _spaceObjectWorkUt = System.Math.Min(double.IsInfinity(next) ? ut + 600.0 : next, ut + 600.0);
+    }
+
+    /// <summary>
+    /// Plan 1646: one pass over the planet pack's groups. A group counts the untracked objects whose orbit is about its body; below the lower limit it gets
+    /// objects until it reaches it, and when <paramref name="timeHasCome"/> one more while under the upper limit. Each object's elements are drawn uniformly from
+    /// the group's ranges from the game seed and the spawn count [H]; its class from A to E [H: the pack's size curve is not read]. Returns the new spawn count.
+    /// </summary>
+    private int SpawnPackGroups(int seed, int spawned, double ut, bool timeHasCome, ref double next)
+    {
+        foreach (var group in SpaceObjectGroups)
+        {
+            var body = World.Bodies.FirstOrDefault(b => b.Name == group.BodyName);
+            if (body.Name != group.BodyName || body.EquatorialRadius is not double radius)
+                continue;
+            var count = 0;
+            for (var i = PrimaryVesselIndex + 1; i < World.Vessels.Count; i++)
+                if (World.Vessels[i] is { Kind: VesselKind.SpaceObject, SpaceObject: { IsTracked: false } a } && a.Orbit.BodyRefId == body.Id)
+                    count++;
+            var wanted = count < group.MinUntracked ? group.MinUntracked - count : timeHasCome && count < group.MaxUntracked ? 1 : 0;
+            for (var k = 0; k < wanted; k++)
+            {
+                double U(ulong salt) => SpaceObjectRules.Unit(seed ^ (spawned * 7919), salt);
+                var sma = group.SemiMajorAxis.At(U(0xA1UL));
+                var ecc = group.Eccentricity.At(U(0xA2UL));
+                var orbit = OrbitalElements.FromSaveDegrees(sma, ecc, group.Inclination.At(U(0xA3UL)), group.ArgumentOfPeriapsis.At(U(0xA4UL)),
+                    group.LongitudeOfAscendingNode.At(U(0xA5UL)), group.MeanAnomalyAtEpoch.At(U(0xA6UL)) * System.Math.PI / 180.0, ut, body.Id);
+                var size = (int)System.Math.Min(4, U(0xA7UL) * 5);
+                var rock = AsteroidGenerator.GenerateAt(seed, spawned, ut, orbit, size);
+                spawned++;
+                // Never a rock that meets the body or leaves its sphere.
+                var periapsis = sma * (1.0 - ecc);
+                var apoapsis = sma * (1.0 + ecc);
+                if (!(periapsis > radius * 1.05) || !(apoapsis < body.SphereOfInfluenceRadius) || !double.IsFinite(sma))
+                    continue;
+                World.AddVessel(AsteroidEntry(rock, ut));
+                next = System.Math.Min(next, rock.ExpiresAt);
+            }
+        }
+        return spawned;
     }
 
     /// <summary>Plan 1465: the objects around a telescope's planet in one spawn pass: its name and orbit size, how many untracked objects pass near it and the ceiling the telescopes give it.</summary>

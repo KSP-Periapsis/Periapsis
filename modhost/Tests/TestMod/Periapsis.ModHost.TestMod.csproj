@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SPDX-License-Identifier: Apache-2.0 -->
+  <!-- Copyright 2026 Onack and the Periapsis contributors -->
+  <!-- Plan 1610: a tiny "mod" compiled against the stand-ins, loaded by the tests through NativeModLoader as a compiled mod DLL is. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <NoWarn>$(NoWarn);CS0649;CS0414</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Stubs\UnityEngine.CoreModule\UnityEngine.CoreModule.csproj" Private="false" />
+    <ProjectReference Include="..\..\Stubs\Assembly-CSharp\Assembly-CSharp.csproj" Private="false" />
+    <ProjectReference Include="..\..\Stubs\UnityEngine.AnimationModule\UnityEngine.AnimationModule.csproj" Private="false" />
+    <ProjectReference Include="..\..\Stubs\UnityEngine.IMGUIModule\UnityEngine.IMGUIModule.csproj" Private="false" />
+  </ItemGroup>
+</Project>

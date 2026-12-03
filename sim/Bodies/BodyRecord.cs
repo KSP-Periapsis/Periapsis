@@ -57,6 +57,12 @@ public readonly record struct BodyRecord(
     /// </summary>
     public BodyAtmosphereVisual? AtmosphereVisual { get; init; }
 
+    /// <summary>Plan 1641: the colour (r, g, b in 0 to 1) a body with no colour map of its own is drawn in (a planet pack's orbit colour). Null for the stock bodies.</summary>
+    public double[]? MapColour { get; init; }
+
+    /// <summary>Plan 1645: the name a player reads (a planet pack's localised name), or null to show <see cref="Name"/>.</summary>
+    public string? DisplayName { get; init; }
+
     /// <summary>
     /// Rotation angle at the given universal time: θ(t) = θ₀ + 2π · t / T_rot.
     /// Returns 0 when rotation is not defined.

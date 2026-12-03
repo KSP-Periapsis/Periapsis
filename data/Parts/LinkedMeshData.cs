@@ -28,7 +28,21 @@ public static class LinkedMeshData
     /// </summary>
     public static bool IsLinkedMeshModule(string? moduleName) => Periapsis.Data.Parts.Modules.ModuleFamilies.Is(ModuleName, moduleName);
 
-    /// <summary>True when <paramref name="part"/> carries a <c>CModuleLinkedMesh</c> module.</summary>
+    /// <summary>
+    /// True when a <c>MODULE</c> node is a compound part's linked-mesh module: the stock name, a mod's alias of it, or any module that names the same transforms
+    /// (plan 2073). A part-replacement mod's module keeps the stock keys under a name the alias table does not know (ReStock's <c>ModuleRestockLinkedMesh</c>, whose alias
+    /// went with the hand-written mod support in plan 1728): without this the duct is not compound and sits in the editor as a static lump.
+    /// </summary>
+    public static bool IsLinkedMeshNode(ConfigNode node)
+    {
+        Guard.ThrowIfNull(node);
+        var names = node.GetValues("name");
+        if (names.Count > 0 && IsLinkedMeshModule(names[0].Trim()))
+            return true;
+        return First(node, "lineObjName") is not null && First(node, "targetAnchorName") is not null;
+    }
+
+    /// <summary>True when <paramref name="part"/> carries a linked-mesh module (see <see cref="IsLinkedMeshNode"/>).</summary>
     public static bool HasLinkedMesh(PartDefinition? part) => part is not null && TryParse(part, out _);
 
     /// <summary>One part's linked-mesh transform names, or false when the part has no such module.</summary>
@@ -38,10 +52,7 @@ public static class LinkedMeshData
         spec = default;
         foreach (var node in part.SourceNode.Nodes)
         {
-            if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal))
-                continue;
-            var names = node.GetValues("name");
-            if (names.Count == 0 || !IsLinkedMeshModule(names[0].Trim()))
+            if (!string.Equals(node.Name, "MODULE", StringComparison.Ordinal) || !IsLinkedMeshNode(node))
                 continue;
             spec = new LinkedMeshSpec(
                 First(node, "lineObjName"),

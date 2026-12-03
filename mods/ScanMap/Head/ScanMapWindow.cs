@@ -40,6 +40,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
     private static readonly (string Label, ScanMapLayer Layer)[] Layers =
     {
         (Txt.Get("#PERI_scan_altimetry"), ScanMapLayer.Altimetry), (Txt.Get("#PERI_scan_slope"), ScanMapLayer.Slope), (Txt.Get("#PERI_scan_biome"), ScanMapLayer.Biome), (Txt.Get("#PERI_scan_resource"), ScanMapLayer.Resource),
+        (Txt.Get("#PERI_scan_imager"), ScanMapLayer.Imager),
     };
 
     /// <summary>The session the map shows.</summary>
@@ -599,6 +600,7 @@ public sealed partial class ScanMapWindow : DraggablePanel
     {
         ScanMapLayer.Altimetry or ScanMapLayer.Slope => g.Heights is not null,
         ScanMapLayer.Biome => g.Biomes is not null,
+        ScanMapLayer.Imager => true,
         _ => g.Resources.Count > 0,
     };
 
@@ -606,6 +608,9 @@ public sealed partial class ScanMapWindow : DraggablePanel
     private string CoverageLine(string body)
     {
         string P(int bits) => _session.ScanPercent(body, bits).ToString("0.0", CultureInfo.InvariantCulture) + " %";
+        // Plan 1699: the imager layer is its own coverage: its percent covered and nothing else.
+        if (_layer == ScanMapLayer.Imager)
+            return Txt.Get("#PERI_scan_imager_stats", P(ScanBits.VisualHiRes));
         var layerBits = _layer switch
         {
             ScanMapLayer.Altimetry => ScanBits.AltimetryLoRes | ScanBits.AltimetryHiRes,

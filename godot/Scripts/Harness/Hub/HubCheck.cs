@@ -39,9 +39,9 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
 
     private enum Step
     {
-        WaitMenu, WaitHub, Overview, HazeSet, HazeA, HazeB, HazeC, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, WarpKeyFaster, WarpKeyFasterRead, WarpKeyReset, WarpKeyResetRead, Overview2Done, Hover, Sweep, Research, Complex, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ClickPadResume, ReturnAgain,
+        WaitMenu, WaitHub, Overview, HazeSet, HazeA, HazeB, HazeC, Sky, LowShot, Overview2, ClockWarp, ClockBack, ClockStill, ClockSun, WarpKeyFaster, WarpKeyFasterRead, WarpKeyReset, WarpKeyResetRead, Overview2Done, Hover, Sweep, Research, Complex, ClickPad, PickerOwn, PickerStock, PickKerbal, WaitPadFlight, ReturnToHub, ReturnWarp, FarPress, FarOpen, ClickPadResume, ReturnAgain,
         FindRunway, ClickRunway, PickAeris, WaitRunwayFlight, CrewFlow,
-        PvNoon, PvMarker, PvDialog, PvLeft, PvFly, PvFlying, PvBack, PvLaunchPick, PvBlocked, PvAborted, PvCleared, PvLaunched, PvBack2, PvRecover, PvRecovered, Finished,
+        PvNoon, PvMarker, PvDialog, PvLeft, PvFly, PvFlying, PvBack, PvLaunchPick, PvBlocked, PvAborted, PvCleared, PvLaunched, PvBack2, PvRecover, PvRecovered, PvDebris, PvDebrisGone, Finished,
     }
 
     private BootFlow _flow = null!;
@@ -226,6 +226,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
                     Check(text is "08:00" or "07:59", $"after the sun button the local time must read 08:00, it reads {text}");
                     Check(flight.HubWarp == 1.0, "after the sun button the hub is back at 1x");
                     Shot("hub-morning.png");
+                    _report["windowsAfterWarp"] = WindowRows();
                     // Plan 1575: the flight's warp keys work in the hub (a key is held a few frames, the keys poll; Period is faster, Slash resets).
                     FlowCheckInput.Key(Key.Period, true);
                     Next(Step.WarpKeyFaster);
@@ -298,12 +299,46 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
             case Step.ReturnToHub when _frames >= 2:
                 OnReturned(flight!);
                 break;
+            case Step.ReturnWarp when _stepSeconds >= 0.5 && (flight!.HubSkipTargetUt is null || _stepSeconds > 60.0):
+                // Plan 2080: the sun button warps the hub again with the flight kept behind it; the windows are read before and after.
+                _report["windowsAfterReturnWarp"] = WindowRows();
+                Shot("hub-return-morning.png");
+                Next(Step.FarPress);
+                break;
+            case Step.FarPress when _frames >= SettleFrames:
+                // Plan 2080: FAR's rail button in the hub opens its window (its size is measured against its content).
+                if (Periapsis.Sim.World.ExternalModules.Provider is Periapsis.ModHost.Native.NativeModuleProvider native)
+                {
+                    var pressed = new List<string>();
+                    foreach (var b in native.ToolbarButtons().Where(x => x.Owner.StartsWith("FerramAerospaceResearch", StringComparison.Ordinal)).ToList())
+                    {
+                        native.ToolbarPress(b.Key);
+                        pressed.Add($"{b.Owner} key={b.Key}");
+                    }
+                    _report["farPressed"] = pressed;
+                }
+                Next(Step.FarOpen);
+                break;
+            case Step.FarOpen when _frames >= SettleFrames * 3:
+                _report["windowsFar"] = WindowRows();
+                Shot("hub-far.png");
+                // FAR's rail button again closes its window (it covers the pad); the runway search goes on from there.
+                if (Periapsis.Sim.World.ExternalModules.Provider is Periapsis.ModHost.Native.NativeModuleProvider farNative)
+                    foreach (var b in farNative.ToolbarButtons().Where(x => x.Owner.StartsWith("FerramAerospaceResearch", StringComparison.Ordinal)).ToList())
+                        farNative.ToolbarPress(b.Key);
+                BeginRunwaySearch(flight!);
+                break;
             case Step.ClickPadResume when _frames >= 3:
                 OnPadResume(flight!);
                 break;
             case Step.ReturnAgain when _frames >= 3:
                 if (flight!.HubActive)
-                    BeginRunwaySearch(flight);
+                {
+                    // Plan 2080: the hub with the flight kept behind it: the sun button's warp, then FAR's window, then the runway as before.
+                    _report["windowsOnReturnAgain"] = WindowRows();
+                    Click(flight.Hub!.View.SunButton.GetGlobalRect().GetCenter());
+                    Next(Step.ReturnWarp);
+                }
                 break;
             case Step.FindRunway when _frames >= 3:
                 OnRunwaySearch(flight!);
@@ -434,6 +469,19 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
 
     private static void RestoreCamera(Boot flight) => flight.FlightCamera!.ClearFreeView();
 
+    /// <summary>The external GUI windows the mod host holds now (owner, title, frame), read before and after the hub's warp to the morning.</summary>
+    private static object[] WindowRows() =>
+        (Periapsis.Sim.World.ExternalModules.Provider?.GuiWindows() ?? Array.Empty<Periapsis.Sim.World.ExternalGuiWindow>())
+            .Select(w => (object)new
+            {
+                owner = w.Owner, id = w.Id, title = w.Title, x = Math.Round(w.X), y = Math.Round(w.Y), width = Math.Round(w.Width), height = Math.Round(w.Height),
+                // The content's extent in the window's own units: a window narrower or shorter than this clips its content.
+                contentRight = Math.Round(w.Elements.Count == 0 ? 0 : w.Elements.Max(e => e.X + e.Width)),
+                contentBottom = Math.Round(w.Elements.Count == 0 ? 0 : w.Elements.Max(e => e.Y + e.Height)),
+                elements = w.Elements.Count,
+            })
+            .ToArray();
+
     private double _clockUt;
 
     /// <summary>The difference between two "HH:MM" texts in minutes on a 24-hour clock (the shortest way round); the clock text is set a frame before this check reads the session.</summary>
@@ -451,6 +499,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         Check(ClockMinutesApart(flight.Hub.View.ClockText, session.PadSolarTimeText) <= 1, "the hub must show the local solar time");
         Check(flight.Hub.View.SunButton.Visible && flight.Hub.View.WarpBar.Visible, "the hub must show the sun button and the warp bar");
         Shot("hub-clock-start.png");
+        _report["windowsBeforeWarp"] = WindowRows();
         _clockUt = session.UniversalTime;
         Click(flight.Hub.View.WarpBar.Step(1).GetGlobalRect().GetCenter());
     }
@@ -664,6 +713,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         var session = flight.Session!;
         var hud = session.BuildFlightHudSnapshot();
         _report["padFlight"] = DescribeFlight(flight, hud);
+        _report["windowsInFlight"] = WindowRows();
         _report["padDeck"] = MeasurePadDeck(flight);
         Check(!flight.HubActive, "picking a craft must leave the hub");
         Check(session.VesselCount == 1, $"Kerbal X must be the one vessel, got {session.VesselCount}");
@@ -695,6 +745,7 @@ public sealed partial class HubCheck : Node, IBootFlowCheck
         Check(persistent?.Contains("Kerbal X", StringComparison.Ordinal) == true || (persistent?.Contains("VESSEL", StringComparison.Ordinal) ?? false), "the autosave must hold the vessel");
         Check(flight.Hub.View.ResumeButton.Visible, "the hub must offer Resume flight while a vessel is kept");
         Shot("hub-return.png");
+        _report["windowsOnReturn"] = WindowRows();
         if (_padVessel)
         {
             BeginPadVesselSteps(flight);

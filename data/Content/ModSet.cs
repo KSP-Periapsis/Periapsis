@@ -114,6 +114,15 @@ public static class ModSelection
     /// <summary>The set the config database is read with; null reads every folder.</summary>
     public static ModSet? Loaded { get; set; }
 
+    /// <summary>
+    /// Plan 2008: the loaded set's folders in load order (the resolver's order restricted to the loaded set; empty until a boot sets it). The native host
+    /// loads the mods in this order.
+    /// </summary>
+    public static IReadOnlyList<string> LoadOrder { get; set; } = Array.Empty<string>();
+
+    /// <summary>Plan 2008: the order the player saved on the mods page (null: never placed); what the native host's resolver starts from.</summary>
+    public static IReadOnlyList<string>? SavedOrder { get; set; }
+
     /// <summary>The loaded set as an explicit list for <paramref name="installed"/> (all of them when none was chosen).</summary>
     public static ModSet LoadedOf(IEnumerable<string> installed) => Loaded ?? ModSet.AllOf(installed);
 }

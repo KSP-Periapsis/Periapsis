@@ -38,8 +38,10 @@ public static class EditorCentres
         IReadOnlyDictionary<string, double>? resourceDensities = null,
         IReadOnlyDictionary<string, double>? crewMassKgByEntryId = null)
     {
+        var lap = Periapsis.Sim.Diagnostics.FrameProfiler.Mark(); // plan 2076: the centres' parts (a drag frame pays all of them)
         var connected = draft.CopyConnectedToRoot();
         var snapshot = connected.Snapshot(catalogue.ByName);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("cen.snapshot", ref lap);
         // Plan 654: the centre of mass is the launch mass distribution: each part's config mass (an entry placed without a mass takes the
         // catalogue's, as the stage readout does; before, such parts weighed nothing and the dot sat at the average of the positions) plus
         // the fuel amounts as set in the editor and the people seated, the same wet masses the stage readout and the flight spawn use.
@@ -50,10 +52,12 @@ public static class EditorCentres
                 launchSettings[entry.EntryId] = ls;
         }
         var masses = EditorStageAnalysis.ComputePartMasses(connected, catalogue.ByName, resourceDensities, launchSettings, crewMassKgByEntryId);
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("cen.masses", ref lap);
         var weighted = new List<CraftAssemblyPart>(snapshot.Parts.Count);
         foreach (var part in snapshot.Parts)
             weighted.Add(masses.TryGetValue(part.PartInstanceId, out var kg) ? part with { MassKg = kg } : part);
         snapshot = snapshot with { Parts = weighted, CentreOfMass = CraftAssembly.ComputeCom(weighted) };
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("cen.com", ref lap);
         var thrusts = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var part in snapshot.Parts)
         {
@@ -63,6 +67,7 @@ public static class EditorCentres
             if (thrust > 0)
                 thrusts[part.PartName] = thrust;
         }
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("cen.thrusts", ref lap);
         var direction = Vec3.Zero;
         foreach (var part in snapshot.Parts)
         {
@@ -70,6 +75,8 @@ public static class EditorCentres
                 direction += part.LocalPose.Rotation.Rotate(Vec3.UnitY) * t;
         }
         Vec3? unit = direction.Magnitude > 1e-9 ? direction.Normalized : null;
-        return new Centres(snapshot.CentreOfMass, thrusts.Count > 0 ? CraftAssembly.ThrustCentre(snapshot.Parts, thrusts) : null, unit);
+        var thrustCentre = thrusts.Count > 0 ? CraftAssembly.ThrustCentre(snapshot.Parts, thrusts) : null;
+        Periapsis.Sim.Diagnostics.FrameProfiler.Lap("cen.thrust-centre", ref lap);
+        return new Centres(snapshot.CentreOfMass, thrustCentre, unit);
     }
 }

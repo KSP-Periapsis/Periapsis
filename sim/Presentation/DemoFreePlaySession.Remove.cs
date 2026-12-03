@@ -171,6 +171,12 @@ public sealed partial class DemoFreePlaySession
     private void RemoveVesselCore(int index)
     {
         World.RemoveVessel(index);
+        ShiftIndicesAfterRemoval(index);
+    }
+
+    /// <summary>Plan 2123: moves every per-index reference after the vessel that was at <paramref name="index"/> went from the world (a merge removes it itself).</summary>
+    private void ShiftIndicesAfterRemoval(int index)
+    {
         var shifted = new Dictionary<int, PhysicsState>();
         foreach (var kv in _unpacked)
         {

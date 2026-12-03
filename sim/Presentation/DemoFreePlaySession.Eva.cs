@@ -635,6 +635,8 @@ public sealed partial class DemoFreePlaySession
         _unpacked[index] = evaPhys;
         // Plan 447 (inventory step 5): the person's own slots, from the roster or the start items.
         SeedPersonInventory(index, partId, crewName);
+        SeedPersonExternalState(index, partId, crewName); // plan 2119: what a mod keeps on the person's part (KIS's items) comes out with them
+        QueueExternalKitMigration(index, partId); // plan 2119 (slice 8): loose items of the stock slots move into the mod's inventory once it is live
         var leftFromGround = IsLanded;
         var switched = SwitchControlTo(index);
         if (switched is not null)
@@ -1329,6 +1331,7 @@ public sealed partial class DemoFreePlaySession
         World.SetCrew(b.Vessel, seated);
         // Plan 447: what the person carries goes home to the roster.
         KeepPersonInventory(PrimaryVesselIndex, name);
+        KeepPersonExternalState(PrimaryVesselIndex, name); // plan 2119
         World.SetCrew(PrimaryVesselIndex, null);
         World.Roster.SetStatus(name, CrewStatus.Assigned);
         // Plan 405: what the person carries goes into the craft they board.

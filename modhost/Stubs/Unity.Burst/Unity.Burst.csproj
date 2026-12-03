@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\StandIn.props" />
+  <PropertyGroup>
+    <!-- Plan 1648: the engine vendor's ahead-of-time compiler package, as the aerodynamics mod references it (modsigs: Unity.Burst 1.7.4.0). -->
+    <AssemblyName>Unity.Burst</AssemblyName>
+    <RootNamespace>Unity.Burst</RootNamespace>
+    <AssemblyVersion>1.7.4.0</AssemblyVersion>
+    <FileVersion>1.7.4.0</FileVersion>
+    <!-- Plan 1835: GetILPPMethodFunctionPointer2 returns a void pointer, as the mods bind it. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+</Project>

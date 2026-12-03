@@ -186,6 +186,30 @@ public sealed partial class EditorCheck
             Shot("editor-inventory-two-pods.png");
         });
 
+        // 4b. A part held on the cursor goes into the slot that is clicked (no drag); a refusal shows its reason and the part stays in hand.
+        Do(() =>
+        {
+            var before = _iRefusals.Count;
+            Editor.Placement.Pick(Editor.PartCatalogue.ByName["evaScienceKit"]);
+            Check(Editor.Placement.Placing, "a catalogue part is in hand");
+            IPress(IWindow(_iSmall)!.InventoryCells()[0], "the pod's taken slot clicked with a part in hand (a different item)");
+            Check(Editor.Placement.Placing, "a refused click leaves the part in hand");
+            Check(_iRefusals.Count == before + 1, "the refused click posts its reason: " + string.Join("|", _iRefusals));
+            _inventoryReport["handRefusal"] = _iRefusals.LastOrDefault();
+            Editor.Placement.Cancel();
+            Editor.Placement.Pick(Editor.PartCatalogue.ByName["evaRepairKit"]);
+            IPress(IWindow(_iBig)!.InventoryCells()[2], "the free slot clicked with a part in hand");
+        });
+        Do(() =>
+        {
+            var cells = ICells(_iBig);
+            Check(!Editor.Placement.Placing, "the click stored the held part and emptied the hand");
+            Check(cells.SequenceEqual(new[] { "evaScienceKit", "-", "evaRepairKit" }), "the held repair kit is in the slot clicked: " + string.Join(",", cells));
+            var big = IWindow(_iBig)!;
+            Check(IDrag(big.InventoryCells()[2], big.InventoryTrash!), "the stored kit is dragged back out");
+        });
+        Do(() => Check(ICells(_iBig).SequenceEqual(new[] { "evaScienceKit", "-", "-" }), "back to the saved state: " + string.Join(",", ICells(_iBig))));
+
         // 5. Saved with the contents, loaded back.
         Do(() =>
         {

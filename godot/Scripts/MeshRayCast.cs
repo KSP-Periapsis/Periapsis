@@ -64,6 +64,14 @@ public sealed class MeshRayCast
                 _state[instance] = new Cached(null!, default, default, default, false);
             return false;
         }
+        // Plan 1816: a mesh whose world transform is singular (a zero scale, a part a mod left collapsed) has no inverse and cannot be hit by a ray:
+        // it is skipped here, not inverted (AffineInverse threw "Matrix determinant is zero" for every frame of the cast).
+        if (Math.Abs(instance.GlobalTransform.Basis.Determinant()) < 1e-12)
+        {
+            if (epoch is not null)
+                _state[instance] = new Cached(null!, default, default, default, false);
+            return false;
+        }
         var visible = instance.IsVisibleInTree();
         // Plan 593: a hidden collision-mesh node (ModelBuilder.ColliderMeta) counts as there when what it hangs from is shown.
         if (!visible && instance.HasMeta(ModelBuilder.ColliderMeta) && instance.GetParent() is Node3D carrier)

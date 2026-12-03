@@ -28,6 +28,34 @@ public sealed class CrewManifestSurvivesRevertTests
 
     private static int Capacity(string name) => name == "pod" ? 2 : 0;
 
+    private static CrewRoster RosterWithEngineerOnThePad() => new(new[]
+    {
+        new CrewMember("Ada", CrewRole.Pilot, CrewStatus.Available),
+        new CrewMember("Bo", CrewRole.Engineer, CrewStatus.Assigned), // still aboard the craft left on the pad when the game was quit
+    });
+
+    [Fact]
+    public void A_restored_seat_of_a_person_assigned_elsewhere_shows_the_default_fill_and_launch_is_not_refused()
+    {
+        var draft = Draft(out _);
+        var crew = new EditorCrewAssignment(RosterWithEngineerOnThePad());
+        crew.Restore(new Dictionary<int, IReadOnlyList<string>> { [0] = new[] { "Bo", EditorCrewAssignment.Empty } }, draft, Capacity);
+        Assert.Equal(new[] { EditorCrewAssignment.Auto, EditorCrewAssignment.Empty }, crew.SeatsOf(0, 2)); // not shown as Bo
+        Assert.Null(crew.LaunchRefusal(draft, Capacity, _ => false)); // the default pick seats the pilot
+        Assert.Equal(1, crew.OccupiedByEntryId(draft, Capacity).Values.Sum());
+    }
+
+    [Fact]
+    public void A_restored_seat_of_an_unavailable_person_with_nobody_else_is_refused_and_shows_default()
+    {
+        var draft = Draft(out _);
+        var only = new CrewRoster(new[] { new CrewMember("Bo", CrewRole.Engineer, CrewStatus.Assigned) });
+        var crew = new EditorCrewAssignment(only);
+        crew.Restore(new Dictionary<int, IReadOnlyList<string>> { [0] = new[] { "Bo", EditorCrewAssignment.Empty } }, draft, Capacity);
+        Assert.Equal(EditorCrewAssignment.Auto, crew.SeatsOf(0, 2)[0]);
+        Assert.NotNull(crew.LaunchRefusal(draft, Capacity, _ => false));
+    }
+
     [Fact]
     public void One_seat_empty_and_one_default_launches_with_one_person_in_the_default_seat()
     {

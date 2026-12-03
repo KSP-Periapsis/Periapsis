@@ -10,8 +10,8 @@ using Xunit.Abstractions;
 namespace Periapsis.Sim.Tests;
 
 /// <summary>
-/// Plan 1396: the contract-config reader and validator on a real install that has Contract Configurator and the nine packs of plan 1394's corpus (a modded copy of the reference install;
-/// set <c>PERIAPSIS_KSP_INSTALL</c> to it for this test's own run). Without those packs (a stock install) the test has nothing to read and passes.
+/// Plan 1396: the contract-config reader and validator on a real install that has Contract Configurator and the nine packs of plan 1394's corpus (a modded copy of the reference install:
+/// <c>PERIAPSIS_MOD_CORPUS</c>, else the install when it holds them). Without those packs (a stock install) the tests are skipped.
 /// </summary>
 [Trait("Tier", "Install")]
 public class ConfigContractCorpusTests
@@ -26,22 +26,29 @@ public class ConfigContractCorpusTests
     /// </summary>
     internal static ConfigContractSet? Read()
     {
-        var root = Periapsis.Data.Tests.KspCorpus.RealInstallRoot;
+        var root = ModTier.Root(Configurator, Packs);
         if (root is null)
             return null;
         var all = ConfigContractLoader.Load(ConfigDatabase.Build(Path.Combine(root, "GameData")));
         return all.Types.Count == 0 ? null : all;
     }
 
-    internal static bool WithScansat => Directory.Exists(Path.Combine(Periapsis.Data.Tests.KspCorpus.RealInstallRoot!, "GameData", "SCANsat"));
+    /// <summary>The two folders the corpus tests need: the mod itself and the folder its packs sit in.</summary>
+    internal const string Configurator = "ContractConfigurator";
+    internal const string Packs = "ContractPacks";
+
+    /// <summary>The set of a test that is a <c>[ModFact(Configurator, Packs)]</c>: the folders are there, so a set with no contract type is a failure.</summary>
+    private static ConfigContractSet Corpus() =>
+        Read() ?? throw new InvalidOperationException("no contract type under " + ModTier.RootRequired(Configurator, Packs));
+
+    internal static bool WithScansat => Directory.Exists(Path.Combine(ModTier.RootRequired(Configurator, Packs), "GameData", "SCANsat"));
 
     internal static int ExpectedTypes => WithScansat ? 105 : 102;
 
-    [InstallFact]
+    [ModFact(Configurator, Packs)]
     public void Every_contract_and_group_of_the_corpus_is_read_without_a_reader_problem()
     {
-        if (Read() is not { } set)
-            return;
+        var set = Corpus();
         foreach (var p in set.Problems)
             _output.WriteLine(p.ToString());
         Assert.Equal(ExpectedTypes, set.Types.Count);
@@ -50,11 +57,10 @@ public class ConfigContractCorpusTests
         Assert.Equal(ExpectedTypes, set.Types.Select(t => t.Name).Distinct().Count());
     }
 
-    [InstallFact]
+    [ModFact(Configurator, Packs)]
     public void The_validator_report_on_the_corpus_is_the_progress_meter()
     {
-        if (Read() is not { } set)
-            return;
+        var set = Corpus();
         var report = ConfigContractValidator.Validate(set, ConfigWorld.Fake());
         _output.WriteLine(report.Summary());
         foreach (var c in report.Contracts.Where(c => !c.Playable))
@@ -90,11 +96,10 @@ public class ConfigContractCorpusTests
     /// Plan 1415: every <c>pqsCity</c> a pack names resolves to a placed surface object of the install (facilities included), and the longitudes of the packs' fixed waypoints are in the convention of those
     /// objects: the Duna anomaly the AnomalySurveyor pack places at 17.06 and 274.54 is the install's "Face".
     /// </summary>
-    [InstallFact]
+    [ModFact(Configurator, Packs)]
     public void The_pqs_cities_the_packs_name_are_placed_objects_and_waypoint_longitudes_share_their_convention()
     {
-        if (Read() is not { } set)
-            return;
+        var set = Corpus();
         var records = Periapsis.Data.Scene.SurfaceObjectCatalogue.ReadInstall(Periapsis.Data.Tests.KspCorpus.InstallRootRequired);
         Assert.NotNull(records);
         var bodies = Periapsis.Data.Scene.StockBodyConfigGenerator.BodyIdByName.Select(kv => new Periapsis.Sim.Bodies.BodyRecord(kv.Value, 1e10, 1e9, null, 600_000) { Name = kv.Key }).ToList();
@@ -119,11 +124,10 @@ public class ConfigContractCorpusTests
         Assert.InRange(ConfigContractEvaluator.WrapLongitude(face.GeodeticLongitudeDegrees), ConfigContractEvaluator.WrapLongitude(274.54) - 2.0, ConfigContractEvaluator.WrapLongitude(274.54) + 2.0);
     }
 
-    [InstallFact]
+    [ModFact(Configurator, Packs)]
     public void Evaluating_a_contract_twice_with_the_same_seed_gives_the_same_values()
     {
-        if (Read() is not { } set)
-            return;
+        var set = Corpus();
         var type = set.Find("Tourism_Moons");
         if (type is null)
             return;

@@ -169,11 +169,11 @@ public sealed partial class MissionControlWindow : DraggablePanel
         right.AddChild(_cancelNote);
         _accept = UiKit.ActionButton(Txt.Get("#PERI_mc_accept"), Txt.Get("#PERI_mc_take_the_contract_on"));
         _accept.Name = "Accept";
-        _accept.Pressed += () => Act(() => _model.Accept(_selected));
+        _accept.Pressed += AcceptSelected;
         right.AddChild(_accept);
         _decline = UiKit.ActionButton(Txt.Get("#PERI_mc_decline"), Txt.Get("#PERI_mc_turn_the_offer_down"));
         _decline.Name = "Decline";
-        _decline.Pressed += () => Act(() => _model.Decline(_selected));
+        _decline.Pressed += DeclineSelected;
         right.AddChild(_decline);
         _cancel = UiKit.ActionButton(Txt.Get("#PERI_mc_cancel_contract"), Txt.Get("#PERI_mc_give_the_contract_up"));
         _cancel.Name = "Cancel";
@@ -265,6 +265,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
             return;
         _model.Tab = tab;
         _model.TypeFilter = null;
+        _selectedMod = null;
         _selected = contractId;
         Refresh(true);
     }
@@ -322,6 +323,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
         _model.Tab = tab;
         _model.TypeFilter = null;
         _selected = -1;
+        _selectedMod = null;
         Refresh(true);
     }
 
@@ -331,6 +333,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
     /// <summary>Selects a contract's row.</summary>
     public void Select(int id)
     {
+        _selectedMod = null;
         _selected = id;
         Refresh(true);
     }
@@ -364,7 +367,8 @@ public sealed partial class MissionControlWindow : DraggablePanel
             _model.MarkListed();
         RefreshFilter();
         var rows = _model.Rows();
-        var signature = _model.Tab + "|" + _model.TypeFilter + "|" + string.Join(",", rows.Select(r => r.Id + ":" + r.State));
+        _modShown = ModRowsNow();
+        var signature = _model.Tab + "|" + _model.TypeFilter + "|" + string.Join(",", rows.Select(r => r.Id + ":" + r.State)) + "|" + ModSignature(_modShown);
         if (force || signature != _rowSignature)
         {
             _rowSignature = signature;
@@ -378,11 +382,25 @@ public sealed partial class MissionControlWindow : DraggablePanel
                     sub.Text = prefix + r.Chip;
             }
         }
-        if (_selected < 0 || rows.All(r => r.Id != _selected))
-            _selected = rows.Count > 0 ? rows[0].Id : -1;
+        // A selected mod contract stays selected while it is listed (an accepted offer moves to the Active tab and is then no longer one of the offers).
+        if (_selectedMod is not null && _modShown.Any(m => m.Id == _selectedMod))
+            _selected = -1;
+        else
+        {
+            _selectedMod = null;
+            if (_selected < 0 || rows.All(r => r.Id != _selected))
+                _selected = rows.Count > 0 ? rows[0].Id : -1;
+            if (_selected < 0 && _modShown.Count > 0)
+                _selectedMod = _modShown[0].Id;
+        }
         foreach (var kv in _rowButtons)
             UiKit.SetButtonLook(kv.Value, kv.Key == _selected ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
-        BuildDetail(force);
+        foreach (var kv in _modRowButtons)
+            UiKit.SetButtonLook(kv.Value, kv.Key == _selectedMod ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
+        if (_selectedMod is { } modId && _modShown.FirstOrDefault(m => m.Id == modId) is { } mod)
+            BuildModDetail(mod, force);
+        else
+            BuildDetail(force);
     }
 
     private void RefreshFilter()
@@ -421,8 +439,8 @@ public sealed partial class MissionControlWindow : DraggablePanel
         _rowStars.Clear();
         _rowPrefix.Clear();
         _rowTexts.Clear();
-        _listEmpty.Visible = rows.Count == 0;
-        _listEmpty.Text = rows.Count == 0
+        _listEmpty.Visible = rows.Count == 0 && _modShown.Count == 0;
+        _listEmpty.Text = _listEmpty.Visible
             ? _session.ContractTexts.Render(_model.Tab switch
             {
                 MissionControlTab.Available => ContractTextKeys.NoOffered,
@@ -432,59 +450,14 @@ public sealed partial class MissionControlWindow : DraggablePanel
             : "";
         foreach (var row in rows)
         {
-            var button = new Button
-            {
-                Name = "Row_" + row.Id.ToString(CultureInfo.InvariantCulture),
-                FocusMode = FocusModeEnum.None,
-                Alignment = HorizontalAlignment.Left,
-                ClipText = false,
-                SizeFlagsHorizontal = SizeFlags.ExpandFill,
-                CustomMinimumSize = new Vector2(UiTheme.Px(ListWidth - 20f), UiTheme.Px(UiTheme.ActionButtonHeight) * 2.5f),
-                TooltipText = row.Agent,
-            };
-            button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
             // Plan 426: the issuing agency's logo from the install, small, at the row's left.
-            var hasLogo = false;
-            if (AgencyLogos.Texture(row.LogoUrl) is { } logo)
-            {
-                button.Icon = logo;
-                button.ExpandIcon = true;
-                button.AddThemeConstantOverride("icon_max_width", UiTheme.PxI(LogoRowPixels));
+            var logo = AgencyLogos.Texture(row.LogoUrl);
+            if (logo is not null)
                 _rowLogos++;
-                hasLogo = true;
-            }
-            // Plan 484: the contract's number in front of its title, and its difficulty as stars under it (a milestone has neither a number nor a rating).
-            var margin = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
-            margin.SetAnchorsPreset(LayoutPreset.FullRect);
-            var side = UiTheme.PxI(UiTheme.Gap * 1.5f);
-            margin.AddThemeConstantOverride("margin_left", hasLogo ? UiTheme.PxI(LogoRowPixels) + side * 2 : side);
-            margin.AddThemeConstantOverride("margin_right", side);
-            margin.AddThemeConstantOverride("margin_top", UiTheme.PxI(UiTheme.Gap * 0.5f));
-            margin.AddThemeConstantOverride("margin_bottom", UiTheme.PxI(UiTheme.Gap * 0.5f));
-            var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-            column.AddThemeConstantOverride("separation", 0);
-            var title = UiKit.Text(row.NumberedTitle, UiTheme.FontBody, UiTheme.Text);
-            title.Name = "Title";
-            title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            title.MaxLinesVisible = 2;
-            title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            column.AddChild(title);
-            column.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
-            var sub = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-            sub.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+            // Plan 484: a milestone has no rating; the difficulty is stars under the title.
             var stars = row.IsMilestone ? 0 : row.Stars;
-            if (stars > 0)
-                sub.AddChild(UiKit.Stars(stars, ContractPrestigeRules.MaxStars, UiTheme.FontCaption));
             var prefix = row.Type + "  -  ";
-            var text = row.NumberedTitle + "\n" + prefix + row.Chip;
-            var subLabel = UiKit.Text(prefix + row.Chip, UiTheme.FontCaption, UiTheme.TextDim);
-            subLabel.Name = "Sub";
-            subLabel.ClipText = true;
-            subLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            sub.AddChild(subLabel);
-            column.AddChild(sub);
-            margin.AddChild(column);
-            button.AddChild(margin);
+            var (button, subLabel) = MakeRow("Row_" + row.Id.ToString(CultureInfo.InvariantCulture), row.NumberedTitle, stars, prefix, row.Chip, row.Agent, logo);
             var id = row.Id;
             button.Pressed += () => Select(id);
             _list.AddChild(button);
@@ -492,8 +465,61 @@ public sealed partial class MissionControlWindow : DraggablePanel
             _rowSub[row.Id] = subLabel;
             _rowStars[row.Id] = stars;
             _rowPrefix[row.Id] = prefix;
-            _rowTexts.Add(text);
+            _rowTexts.Add(row.NumberedTitle + "\n" + prefix + row.Chip);
         }
+        AddModRows(); // plan 2071: the mods' contracts are rows of the same list, after ours
+    }
+
+    /// <summary>One row of a list: the logo (optional) at the left, the title, and under it the stars and the sub-line. Not yet added to the list.</summary>
+    private (Button Button, Label Sub) MakeRow(string name, string numberedTitle, int stars, string prefix, string chip, string tooltip, Texture2D? logo)
+    {
+        var button = new Button
+        {
+            Name = name,
+            FocusMode = FocusModeEnum.None,
+            Alignment = HorizontalAlignment.Left,
+            ClipText = false,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(UiTheme.Px(ListWidth - 20f), UiTheme.Px(UiTheme.ActionButtonHeight) * 2.5f),
+            TooltipText = tooltip,
+        };
+        button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontBody));
+        if (logo is not null)
+        {
+            button.Icon = logo;
+            button.ExpandIcon = true;
+            button.AddThemeConstantOverride("icon_max_width", UiTheme.PxI(LogoRowPixels));
+        }
+        // Plan 484: the contract's number in front of its title, and its difficulty as stars under it.
+        var margin = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
+        margin.SetAnchorsPreset(LayoutPreset.FullRect);
+        var side = UiTheme.PxI(UiTheme.Gap * 1.5f);
+        margin.AddThemeConstantOverride("margin_left", logo is not null ? UiTheme.PxI(LogoRowPixels) + side * 2 : side);
+        margin.AddThemeConstantOverride("margin_right", side);
+        margin.AddThemeConstantOverride("margin_top", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        margin.AddThemeConstantOverride("margin_bottom", UiTheme.PxI(UiTheme.Gap * 0.5f));
+        var column = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        column.AddThemeConstantOverride("separation", 0);
+        var title = UiKit.Text(numberedTitle, UiTheme.FontBody, UiTheme.Text);
+        title.Name = "Title";
+        title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        title.MaxLinesVisible = 2;
+        title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        column.AddChild(title);
+        column.AddChild(new Control { SizeFlagsVertical = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
+        var sub = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        sub.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        if (stars > 0)
+            sub.AddChild(UiKit.Stars(stars, ContractPrestigeRules.MaxStars, UiTheme.FontCaption));
+        var subLabel = UiKit.Text(prefix + chip, UiTheme.FontCaption, UiTheme.TextDim);
+        subLabel.Name = "Sub";
+        subLabel.ClipText = true;
+        subLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        sub.AddChild(subLabel);
+        column.AddChild(sub);
+        margin.AddChild(column);
+        button.AddChild(margin);
+        return (button, subLabel);
     }
 
     private void BuildDetail(bool force)
@@ -577,29 +603,7 @@ public sealed partial class MissionControlWindow : DraggablePanel
             _detail.AddChild(UiKit.HorizontalDivider());
         foreach (var d in detail.Deadlines)
             Line(_detail, d, UiTheme.FontCaption, UiTheme.TextDim, "Deadline");
-        foreach (var r in detail.Rewards)
-        {
-            var parts = new List<string>();
-            if (r.Funds != "-")
-                parts.Add(Txt.Get("#PERI_mc_x_funds", r.Funds));
-            if (r.Science != "-")
-                parts.Add(Txt.Get("#PERI_mc_x_science", r.Science));
-            if (r.Reputation != "-")
-                parts.Add(Txt.Get("#PERI_mc_x_reputation", r.Reputation));
-            if (r != detail.Rewards[0])
-                _rewards.AddChild(UiKit.HorizontalDivider()); // plan 636: a line between the groups (advance, completion, failure ...)
-            Line(_rewards, r.Label, UiTheme.FontCaption, UiTheme.TextDim, "RewardLabel", track: false);
-            // Plan 427: a gain in the gain colour, a loss in the loss colour, one line per currency (the same colours as the career bar's changes).
-            if (parts.Count == 0)
-                Line(_rewards, Txt.Get("#PERI_mc_nothing"), UiTheme.FontBody, UiTheme.Text, "RewardValue", track: false);
-            for (var i = 0; i < parts.Count; i++)
-            {
-                if (i > 0)
-                    _rewards.AddChild(UiKit.HorizontalDivider()); // plan 636: and between funds, science and reputation
-                Line(_rewards, parts[i], UiTheme.FontBody, parts[i].StartsWith('-') ? UiTheme.Loss : UiTheme.Gain, "RewardValue", track: false);
-            }
-            _rewardLines.Add(r.Label + ": " + (parts.Count == 0 ? Txt.Get("#PERI_mc_nothing") : string.Join(", ", parts)));
-        }
+        AddRewardRows(detail.Rewards);
         _viewInStation.Visible = detail.HasWaypoints;
         _accept.Visible = detail.State == ContractState.Offered;
         _decline.Visible = detail.State == ContractState.Offered;

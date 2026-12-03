@@ -129,6 +129,9 @@ public sealed class ModuleSupport
         var lines = new List<string>(Unsupported.Count);
         foreach (var module in Unsupported)
         {
+            // Plan 1801: a module a loaded mod DLL runs is supported (the native host's), not inert.
+            if (ExternallySupplied?.Invoke(module.Name) == true)
+                continue;
             var shown = string.Join(", ", module.Parts.Take(5));
             var more = module.Parts.Count > 5 ? $" and {module.Parts.Count - 5} more" : "";
             lines.Add($"[Periapsis] Module {module.Name} is not supported and stays inert on {module.Parts.Count} part(s): {shown}{more}");
@@ -148,6 +151,18 @@ public sealed class ModuleSupport
     /// </summary>
     public IReadOnlyList<ConfigNode>? KeptNodesOf(IEnumerable<ConfigNode> childNodes) => KeptNodes(childNodes, includeImplemented: true);
 
+    /// <summary>
+    /// Plan 1616: module names whose craft nodes are kept as well (set by the sim while a module provider runs modules from outside: their persistent fields,
+    /// edited in the editor, ride the craft file to the flight). Null: none.
+    /// </summary>
+    public static Func<string, bool>? ExternallyKept { get; set; }
+
+    /// <summary>
+    /// Plan 1801: module names a loaded mod DLL runs (the external provider's <c>SuppliesModule</c>, set with the provider): not reported as unsupported
+    /// by <see cref="BootLines"/>. Null: none.
+    /// </summary>
+    public static Func<string, bool>? ExternallySupplied { get; set; }
+
     private IReadOnlyList<ConfigNode>? KeptNodes(IEnumerable<ConfigNode> childNodes, bool includeImplemented)
     {
         if (Unsupported.Count == 0 && !includeImplemented)
@@ -162,7 +177,8 @@ public sealed class ModuleSupport
                 continue;
             var name = values[0].Trim();
             // Plan 753: the node-set choice (ModuleDynamicNodes) is read, and a part keeps its module node so a save writes it back.
-            if (!_unsupportedNames.Contains(name) && !(includeImplemented && (B9PartSwitch.ImplementedModules.Contains(name) || name == DynamicNodesData.ModuleName || Modules.ModuleEngineTuning.KeepsNode(name))))
+            if (!_unsupportedNames.Contains(name) && !(includeImplemented && (B9PartSwitch.ImplementedModules.Contains(name) || name == DynamicNodesData.ModuleName || Modules.ModuleEngineTuning.KeepsNode(name)
+                    || ExternallyKept?.Invoke(name) == true)))
                 continue;
             (kept ??= new List<ConfigNode>()).Add(node);
         }

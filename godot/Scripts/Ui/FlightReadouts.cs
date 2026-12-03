@@ -125,6 +125,11 @@ public sealed partial class FlightReadouts : Control
         // Plan 1486: the panel carries the tick-health tooltip (actual against chosen rate), so it must see the mouse.
         _statusPanel.MouseFilter = MouseFilterEnum.Pass;
         AddChild(_statusPanel);
+
+        // Plan 2065: the core panels a mod window first shown must not cover (a Kerbal Engineer window was drawn over the altitude box at 1280 x 720,
+        // its saved place is absolute). The data box is the readouts mod's and is not listed: the mod's own windows keep their place beside it as before.
+        ModReservedHud.Add(_statusPanel);
+        ModReservedHud.Add(_holdPanel);
     }
 
     public override void _Ready() => CallDeferred(nameof(PlacePanels));

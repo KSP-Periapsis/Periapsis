@@ -67,5 +67,6 @@ public static class WheelColliderPose
 
     private static ObjectNode Copy(ObjectNode n, float[] position, float[] rotation, IReadOnlyList<ObjectNode> children) =>
         new(n.Name, position, rotation, n.Scale, n.Meshes, children, n.IsActive, n.StaticBatchWindow, n.Light, n.HasMeshCollider,
-            n.BoxCollider, n.SphereCollider, n.CapsuleCollider, n.MaterialIndices, n.GameObjectTag, n.GameObjectLayer, n.RawChunks);
+            n.BoxCollider, n.SphereCollider, n.CapsuleCollider, n.MaterialIndices, n.GameObjectTag, n.GameObjectLayer, n.RawChunks)
+        { WheelCollider = n.WheelCollider };
 }

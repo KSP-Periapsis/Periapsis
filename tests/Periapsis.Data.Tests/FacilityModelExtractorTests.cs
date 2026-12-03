@@ -51,9 +51,11 @@ public class FacilityModelExtractorTests
         }
 
         Assert.Equal(612, totalFilters);
-        Assert.Equal(589, totalInternal);
-        Assert.Equal(34, totalExternal);
-        Assert.Equal(1, totalNull);
+        // Plan 2148: a node with a MeshCollider and no MeshFilter now gives its collider's own mesh across the tier prefabs
+        // (4 more internal, 9 more external, 3 more with no mesh; the MeshFilter count is unchanged).
+        Assert.Equal(593, totalInternal);
+        Assert.Equal(43, totalExternal);
+        Assert.Equal(4, totalNull);
         Assert.Equal(0, totalDangling);
     }
 
@@ -79,7 +81,8 @@ public class FacilityModelExtractorTests
                 allNames.Add(name);
         }
 
-        Assert.Equal(342, allNames.Count);
+        // Plan 2148: the 4 collider-only meshes (a MeshCollider with no MeshFilter) add 4 names.
+        Assert.Equal(346, allNames.Count);
     }
 
     /// <summary>

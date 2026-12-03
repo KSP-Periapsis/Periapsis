@@ -5,6 +5,8 @@ using System.Collections.Generic;
 using Godot;
 using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Presentation;
+using Periapsis.Sim.World;
+using Txt = Periapsis.Data.Localization.OwnText;
 
 namespace Periapsis.GodotHead;
 
@@ -122,8 +124,23 @@ public partial class Boot
             return;
         }
         _lastClickMs = 0;
-        if (PickFocusAt(frame, position) is { } hit)
-            _input.Focus = hit.VesselIndex >= 0 ? MapCameraRules.CameraFocus.OnCraft(hit.VesselIndex) : MapCameraRules.CameraFocus.OnBody(hit.BodyId);
+        if (PickFocusAt(frame, position) is not { } hit)
+            return;
+        // A double click on another person (an EVA kerbal) takes control of them; the camera then follows the controlled vessel, which is index 0 after the switch.
+        // A refused switch (out of range, ...) keeps the focus-only behaviour and says why. Any other craft, debris or a body is focused only.
+        if (hit.VesselIndex >= 0 && _session is { } session && hit.VesselIndex != DemoFreePlaySession.PrimaryVesselIndex
+            && hit.VesselIndex < session.World.Vessels.Count && session.World.Vessels[hit.VesselIndex].Kind == VesselKind.Eva)
+        {
+            var failed = session.SwitchControlTo(hit.VesselIndex);
+            if (failed is null)
+            {
+                _input.Focus = MapCameraRules.CameraFocus.OnCraft(DemoFreePlaySession.PrimaryVesselIndex);
+                return;
+            }
+            session.PostMessage(Periapsis.Sim.Messages.MessageCategory.Vessel, Periapsis.Sim.Messages.MessageSeverity.Warning,
+                Txt.Get("#PERI_tsc_cannot_take_control", failed), "", toast: true);
+        }
+        _input.Focus = hit.VesselIndex >= 0 ? MapCameraRules.CameraFocus.OnCraft(hit.VesselIndex) : MapCameraRules.CameraFocus.OnBody(hit.BodyId);
     }
 
     /// <summary>The craft or body nearest to a screen position, within the shared tolerance (scaled with the UI); null when none is near. Public for the harness.</summary>

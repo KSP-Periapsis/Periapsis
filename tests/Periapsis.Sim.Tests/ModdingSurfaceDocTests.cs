@@ -27,7 +27,8 @@ public class ModdingSurfaceDocTests
     [Fact]
     public void EveryBlockHasANonEmptyTable()
     {
-        foreach (var id in ModdingSurfaceDoc.BlockIds)
+        // Plan 1728: the modules table is empty while no hand-written mod support is registered (its rows were the removed ports'); every other block keeps rows.
+        foreach (var id in ModdingSurfaceDoc.BlockIds.Where(id => id != "modules"))
             Assert.True(ModdingSurfaceDoc.Block(id).Split('\n').Length > 4, id);
     }
 

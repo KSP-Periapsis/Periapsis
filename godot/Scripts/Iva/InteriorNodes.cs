@@ -39,6 +39,11 @@ public sealed class InteriorNodes
 
     private readonly List<Node3D?> _seatNodes = new();
 
+    /// <summary>Plan 1647: the holder of each placed prop in the space's PROP order (null where the prop's model could not be built).</summary>
+    public IReadOnlyList<Node3D?> PropHolders => _propHolders;
+
+    private readonly List<Node3D?> _propHolders = new();
+
     /// <summary>The moving gauges of the room's props (plan 787).</summary>
     public InteriorGauges Gauges { get; } = new();
 
@@ -108,6 +113,7 @@ public sealed class InteriorNodes
             if (template is null)
             {
                 result.PropsMissing++;
+                result._propHolders.Add(null);
                 continue;
             }
             var holder = new Node3D { Name = "Prop_" + placed.Name };
@@ -117,6 +123,7 @@ public sealed class InteriorNodes
                 new Vector3(placed.Scale[0], placed.Scale[1], placed.Scale[2]));
             holder.AddChild((Node3D)template.Duplicate());
             result.Root.AddChild(holder);
+            result._propHolders.Add(holder);
             result.PropsBuilt++;
             if (catalogue.TryGetProp(placed.Name, out var propDefinition) && propDefinition.Modules.Count > 0)
                 result.Gauges.Bind(holder, propDefinition);

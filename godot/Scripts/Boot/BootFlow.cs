@@ -128,7 +128,11 @@ public partial class BootFlow : Node
         // A scripted run opens no folder and no browser: the target is only logged.
         ExternalOpen.Stub = ReadArg("-harness") is not null;
         GameRelauncher.Stub = ReadArg("-harness") is not null; // plan 1449: a scripted run never restarts the game
-        ApplyModsArgument(); // plan 1449: the mod set of this run, before anything reads GameData
+        if (!ApplyModsArgument()) // plan 1449: the mod set of this run, before anything reads GameData; plan 1941: refused when the two lists disagree
+        {
+            GetTree().Quit(2);
+            return;
+        }
         // Plan 367: -perf-log <file> (or PERIAPSIS_PERF_LOG) writes every frame over 50 ms with what the main thread did in it.
         if ((ReadArg("-perf-log") ?? System.Environment.GetEnvironmentVariable("PERIAPSIS_PERF_LOG")) is { Length: > 0 } perfPath)
         {
@@ -203,6 +207,15 @@ public partial class BootFlow : Node
         if (!bootHarness && HasDirectArgument())
         {
             // The command line decides, as before plan 272: straight into flight, no menu.
+            // Plan 1647: -resume-game sandbox (the game F5 writes to when none is active) resumes that game's quicksave instead of launching a craft, so a
+            // harness can check in a second launch what a first one saved.
+            if (ReadArg("-resume-game") is { } resume && ReadArg("-install") is { } resumeInstall)
+            {
+                var resumeFolder = new Periapsis.Sim.Save.GameFolder(_savesRoot);
+                var resumeSlug = string.Equals(resume, "sandbox", StringComparison.OrdinalIgnoreCase) ? resumeFolder.FindOrCreateSandbox() : resume;
+                StartFlight(new BootRequest(resumeInstall, _savesRoot, resumeSlug, ReadArg("-resume-point") ?? Periapsis.Sim.Save.GameFolder.QuicksaveName, null));
+                return;
+            }
             StartFlight(null);
             return;
         }
@@ -294,6 +307,7 @@ public partial class BootFlow : Node
             else
                 LoadTimeline.Start(title);
         }
+        _modMenuHost?.Deactivate(); // plan 1626: the game's own scenes take over the mod layer
         _boot = new Boot
         {
             Request = request,
@@ -418,6 +432,7 @@ public partial class BootFlow : Node
         || string.Equals(harness, EditorCheck.SubassemblyScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, EditorCheck.LooseScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, EditorCheck.ToolbarScenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, EditorCheck.RailPlacementScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, EditorCheck.UnsavedScenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, SettingsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, SettingsMenuCheck.Scenario, StringComparison.OrdinalIgnoreCase)
@@ -429,7 +444,14 @@ public partial class BootFlow : Node
         || string.Equals(harness, ModesCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, LoadListCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, QuickloadCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, KasPickupCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, LoadedIdleCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, KisEquipCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, KisAttachCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, KisDropCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ModListCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, ModWindowCheck.Scenario, StringComparison.OrdinalIgnoreCase)
+        || string.Equals(harness, ToolbarHoverCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, FundsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, MissionControlCheck.Scenario, StringComparison.OrdinalIgnoreCase)
         || string.Equals(harness, ConfigContractsCheck.Scenario, StringComparison.OrdinalIgnoreCase)
@@ -512,6 +534,8 @@ public partial class BootFlow : Node
             return EditorCheck.Create(this, _args, missingParts: true);
         if (string.Equals(harness, EditorCheck.ToolbarScenario, StringComparison.OrdinalIgnoreCase))
             return EditorCheck.Create(this, _args, toolbar: true);
+        if (string.Equals(harness, EditorCheck.RailPlacementScenario, StringComparison.OrdinalIgnoreCase))
+            return EditorCheck.Create(this, _args, railPlacement: true);
         if (string.Equals(harness, EditorCheck.UnsavedScenario, StringComparison.OrdinalIgnoreCase))
             return EditorCheck.Create(this, _args, unsaved: true);
         if (string.Equals(harness, EditorCheck.SubassemblyScenario, StringComparison.OrdinalIgnoreCase))
@@ -546,8 +570,22 @@ public partial class BootFlow : Node
             return LoadListCheck.Create(this, _args);
         if (string.Equals(harness, QuickloadCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return QuickloadCheck.Create(this, _args);
+        if (string.Equals(harness, KasPickupCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return KasPickupCheck.Create(this, _args);
+        if (string.Equals(harness, LoadedIdleCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return LoadedIdleCheck.Create(this, _args);
+        if (string.Equals(harness, KisEquipCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return KisEquipCheck.Create(this, _args);
+        if (string.Equals(harness, KisDropCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return KisDropCheck.Create(this, _args);
+        if (string.Equals(harness, KisAttachCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return KisAttachCheck.Create(this, _args);
         if (string.Equals(harness, ModListCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return ModListCheck.Create(this, _args);
+        if (string.Equals(harness, ModWindowCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return ModWindowCheck.Create(this, _args);
+        if (string.Equals(harness, ToolbarHoverCheck.Scenario, StringComparison.OrdinalIgnoreCase))
+            return ToolbarHoverCheck.Create(this, _args);
         if (string.Equals(harness, ModesCheck.Scenario, StringComparison.OrdinalIgnoreCase))
             return ModesCheck.Create(this, _args);
         if (string.Equals(harness, WindowsCheck.Scenario, StringComparison.OrdinalIgnoreCase))
@@ -580,6 +618,7 @@ public partial class BootFlow : Node
         }
         FinishLoading();
         ShowMenu(reason);
+        EnterModMainMenu();
     }
 
     private void ShowPicker(string? current)
@@ -655,6 +694,7 @@ public partial class BootFlow : Node
         // here, while the player picks a game; the load then finds them done. A scripted run, or PERIAPSIS_LOADING=off, reads them in the load as before.
         if (_loadingEnabled && !LoadingMode.Legacy && !string.IsNullOrEmpty(_installRoot) && System.IO.Directory.Exists(System.IO.Path.Combine(_installRoot, "GameData")))
         {
+            Periapsis.ModHost.Native.Bodies.NativeBodySources.InstallIfEnabled(ModSelection.Loaded?.Folders); // plan 1730: before the menu's preload reads the body catalogue; plan 1781: the enabled mods
             Periapsis.Sim.Presentation.BootstrapData.Log = GD.Print;
             Periapsis.Sim.Presentation.BootstrapData.Preload(_installRoot);
             Periapsis.Sim.Presentation.ElevationPrefetch.Start(_installRoot, GD.Print, GD.PushWarning);
@@ -673,6 +713,9 @@ public partial class BootFlow : Node
             SavedDisabledBundled = BundledModsSettings.Read(_settings.Current) };
         menu.RestartWithModsRequested += mods => RestartWith(mods, null, null);
         menu.EnabledModsChanged += SaveEnabledMods; // plan 1746
+        menu.OrderPlan = () => ModOrderPlanOf(ModInfo()); // plan 2008: the page's order, from the saved order and the defaults now
+        menu.ModOrderChanged += order => _settings.Update(file => ModLoadOrderSettings.Write(file, order)); // plan 2008
+        menu.ModOrderReset += () => _settings.Update(ModLoadOrderSettings.Clear); // plan 2008
         menu.BundledModsChanged += SaveBundledMods; // plan 2029
         menu.NewGameRequested += (name, overwrite) =>
         {

@@ -96,6 +96,8 @@ public enum PartActionKind
     KalSpeedFull,
     /// <summary>Plan 1397: an action of a registered plugin module behaviour (<c>ModuleBehaviourRegistry</c>); the key's module and action name it.</summary>
     ModuleBehaviour,
+    /// <summary>Plan 1612: an action of a module supplied from outside the sim (<c>ExternalModules</c>); the key names the module, its ordinal and the action.</summary>
+    External,
 }
 
 /// <summary>One action the editor can assign (plan 375): its key, our label, what it does and the groups a new part carries it in.</summary>

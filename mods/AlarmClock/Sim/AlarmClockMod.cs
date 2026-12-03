@@ -104,6 +104,8 @@ public sealed class AlarmClockMod : IPeriapsisMod, IPeriapsisModSession
     /// <param name="session">The session.</param>
     public void OnStep(DemoFreePlaySession session)
     {
+        if (Disabled)
+            return;
         var state = StateOf(session);
         var now = session.UniversalTime;
         // Step 1: with no alarms there is nothing to move or fire, so the step costs nothing more.
@@ -153,16 +155,22 @@ public sealed class AlarmClockMod : IPeriapsisMod, IPeriapsisModSession
     /// <summary>The warp rate the clock allows of <paramref name="rate"/> now: it falls as an alarm nears (the original's warp safety multiplier) and is 1x at the alarm.</summary>
     /// <param name="session">The session.</param>
     /// <param name="rate">The requested warp rate.</param>
-    public double LimitWarpRate(DemoFreePlaySession session, double rate) => StateOf(session).Clock.LimitWarpRate(rate, session.UniversalTime);
+    public double LimitWarpRate(DemoFreePlaySession session, double rate) => Disabled ? rate : StateOf(session).Clock.LimitWarpRate(rate, session.UniversalTime);
+
+    /// <summary>
+    /// Plan 1642: true when a loaded native mod turned the stock alarm clock off (the original's stock alarm-clock disabler, <c>IExternalModuleProvider.StockAlarmClockDisabled</c>).
+    /// This clock then fires nothing and limits no warp and no step, and its alarms are kept. Plan 1808: the stock clock is this mod now, so the disabler switches it off.
+    /// </summary>
+    public static bool Disabled => Periapsis.Sim.World.ExternalModules.Provider?.StockClockDisabled == true;
 
     /// <summary>The seconds of a step the clock allows of <paramref name="seconds"/>: a step never runs past an alarm.</summary>
     /// <param name="session">The session.</param>
     /// <param name="seconds">The requested step.</param>
-    public double LimitStepSeconds(DemoFreePlaySession session, double seconds) => StateOf(session).Clock.LimitStepSeconds(seconds, session.UniversalTime);
+    public double LimitStepSeconds(DemoFreePlaySession session, double seconds) => Disabled ? seconds : StateOf(session).Clock.LimitStepSeconds(seconds, session.UniversalTime);
 
     /// <summary>The universal time of the next alarm still to fire, so the head can end a skip on it (or null when none is pending).</summary>
     /// <param name="session">The session.</param>
-    public double? NextStopUt(DemoFreePlaySession session) => StateOf(session).Clock.NextPendingUt(session.UniversalTime);
+    public double? NextStopUt(DemoFreePlaySession session) => Disabled ? null : StateOf(session).Clock.NextPendingUt(session.UniversalTime);
 }
 
 /// <summary>

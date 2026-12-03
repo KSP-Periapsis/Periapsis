@@ -63,6 +63,8 @@ public sealed partial class DemoFreePlaySession
     {
         if (PrimaryKind != VesselKind.Eva)
             return "only a person outside can pick things up";
+        if (PersonUsesExternalInventory)
+            return "a mod's inventory picks things up for this person";
         if (!IsWorldItem(vesselIndex))
             return "not an item";
         var entry = World.Vessels[vesselIndex];
@@ -99,12 +101,8 @@ public sealed partial class DemoFreePlaySession
     /// <summary>Null when the person can put one item of slot <paramref name="slot"/> down now, else why not: standing on the ground, something in the slot, and not an open parachute.</summary>
     public string? PlaceItemRefusal(int slot)
     {
-        if (PrimaryKind != VesselKind.Eva)
-            return "only a person outside can place things";
-        if (EvaHeld)
-            return "let go of the ladder first";
-        if (!_evaOnGround)
-            return "only while standing on the ground";
+        if (GroundPlaceRefusal() is { } ground)
+            return ground;
         if (PersonPartId() is not { } own || HolderOf(PrimaryVesselIndex, own) is not { } holder)
             return "no items carried";
         if (holder.Items[slot] is not { } stack)
@@ -124,12 +122,74 @@ public sealed partial class DemoFreePlaySession
     {
         if (PlaceItemRefusal(slot) is { } refusal)
             return refusal;
-        if (!TryPrimaryPhys(out var phys, out var body))
-            return "no primary";
         var own = PersonPartId()!;
         var holder = HolderOf(PrimaryVesselIndex, own)!;
         var itemName = holder.Items[slot]!.PartName;
+        if (PutItemOnGround(itemName) is { } failed)
+            return failed;
+        holder.Items.TryRemove(slot, 1, out _);
+        SaveHolder(PrimaryVesselIndex, own, holder);
+        if (!EvaHasItem(EvaJetpackItem))
+            RcsEnabled = false;
+        return null;
+    }
+
+    /// <summary>Null when the person is in a state to put something on the ground: outside, off the ladder, standing on the ground. Else why not.</summary>
+    private string? GroundPlaceRefusal()
+    {
+        if (PrimaryKind != VesselKind.Eva)
+            return "only a person outside can place things";
+        if (EvaHeld)
+            return "let go of the ladder first";
+        if (!_evaOnGround)
+            return "only while standing on the ground";
+        return null;
+    }
+
+    /// <summary>
+    /// Plan 2131: null when the person can put one item of slot <paramref name="slot"/> of container <paramref name="partId"/> of vessel <paramref name="vesselIndex"/> (a stock container on a craft)
+    /// on the ground in front of them, straight out of the container: the container within reach, something in the slot, and not heavier than the person may handle (the construction lift limit;
+    /// a big item does not go through the person's small backpack). Else why not.
+    /// </summary>
+    public string? PlaceContainerItemRefusal(int vesselIndex, string partId, int slot)
+    {
+        if (GroundPlaceRefusal() is { } ground)
+            return ground;
+        if (vesselIndex == PrimaryVesselIndex)
+            return "only the person's own items can be placed"; // the person's own slots are PlaceItemRefusal's
+        if (ReachTo(vesselIndex, partId) is { } far)
+            return far;
+        if (HolderOf(vesselIndex, partId) is not { } holder)
+            return "no items there";
+        if (holder.Items[slot] is not { } stack)
+            return "nothing there";
+        if (PartDefinitionByName(stack.PartName) is not { } def)
+            return "unknown item";
+        return ConstructionMassRefusal(MassUnits.PartMassKg(def) ?? 0.0, vesselIndex);
+    }
+
+    /// <summary>Plan 2131: puts one item of a container's slot on the ground in front of the person (a free item, as <see cref="PlaceItem"/> makes). Returns null, or why not (nothing changes).</summary>
+    public string? PlaceContainerItem(int vesselIndex, string partId, int slot)
+    {
+        if (PlaceContainerItemRefusal(vesselIndex, partId, slot) is { } refusal)
+            return refusal;
+        var holder = HolderOf(vesselIndex, partId)!;
+        if (PutItemOnGround(holder.Items[slot]!.PartName) is { } failed)
+            return failed;
+        holder.Items.TryRemove(slot, 1, out _);
+        SaveHolder(vesselIndex, partId, holder);
+        return null;
+    }
+
+    /// <summary>Makes the free item of part <paramref name="itemName"/> on the ground in front of the person (the part of <see cref="PlaceItem"/> that does not depend on where it came from). Null, or why not.</summary>
+    private string? PutItemOnGround(string itemName)
+    {
+        if (!TryPrimaryPhys(out var phys, out var body))
+            return "no primary";
         var def = PartDefinitionByName(itemName)!;
+        // The part's own name as the catalogue spells it: a stored item can carry the config's dotted name (KAS.PortPylon), while a craft's parts, and so the mods' stand-ins made for
+        // them, are keyed by the underscored one (KAS_PortPylon). A lying item with the dotted name had no stand-in part, so a mod's grab could not see it.
+        itemName = def.Name.Replace('.', '_');
         var massKg = MassUnits.PartMassKg(def) ?? 1.0;
 
         var theta = body.RotationAngleAt(phys.UniversalTime);
@@ -144,11 +204,6 @@ public sealed partial class DemoFreePlaySession
         // Capped: a part whose model extents are not known falls back to a one-metre sphere, which would float a small item. [H]
         var clearance = System.Math.Min(MaxItemClearanceMetres, PieceClearance(parts, itemAttitude, phys.Position));
         var position = phys.Position + facing * PlaceDistanceMetres - up * (EvaMotion.RadiusMetres - clearance);
-
-        holder.Items.TryRemove(slot, 1, out _);
-        SaveHolder(PrimaryVesselIndex, own, holder);
-        if (!EvaHasItem(EvaJetpackItem))
-            RcsEnabled = false;
 
         var title = PartDisplayName(def);
         var itemPhys = new PhysicsState(body.Id, position, BodyFixedFrame.SurfaceVelocity(position, body.RotationPeriod), phys.UniversalTime, massKg);

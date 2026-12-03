@@ -153,6 +153,9 @@ public sealed partial class IvaView : Node
         _pitch = Math.Clamp(pitchDegrees, -IvaLookRules.PitchLimitDegrees, IvaLookRules.PitchLimitDegrees);
     }
 
+    /// <summary>Plan 1647: set by the harness to zoom without the wheel (degrees of view).</summary>
+    public void SetFov(double degrees) => _fov = degrees;
+
     /// <summary>The head's field of view, degrees (harness).</summary>
     public double Fov => _fov;
 
@@ -222,7 +225,24 @@ public sealed partial class IvaView : Node
         EnsureFigure(seat);
         QueueOthers(seat);
         UpdateHeads();
+        TellModsIva(seat.PartInstanceId); // plan 1644
         LastEnterMilliseconds = (Time.GetTicksUsec() - started) / 1000.0;
+    }
+
+    /// <summary>
+    /// Plan 1644: the native mod layer hears which part the player sits in (null: back outside), so a mod that updates cockpit screens only while the
+    /// player is in the pod (RasterPropMonitor) runs them. Nothing when the layer is off.
+    /// </summary>
+    private static void TellModsIva(string? partInstanceId)
+    {
+        try
+        {
+            Periapsis.Sim.World.ExternalModules.Provider?.EnterIva(partInstanceId);
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning("[modhost-native] IVA: " + e.Message);
+        }
     }
 
     /// <summary>Queues the figures of the other occupied seats of <paramref name="seat"/>'s part, one is built a frame.</summary>
@@ -240,6 +260,7 @@ public sealed partial class IvaView : Node
     {
         if (!Active && _interior is null)
             return null;
+        TellModsIva(null); // plan 1644
         FreeInterior();
         ResetWindow();
         foreach (var template in _propTemplates.Values)
@@ -409,6 +430,7 @@ public sealed partial class IvaView : Node
         }
         TickFigures(deltaSeconds);
         TickGauges(deltaSeconds);
+        TickModScreens(deltaSeconds);
         if (_blend < 1.0)
             _blend = Math.Min(1.0, _blend + deltaSeconds / TransitionSeconds);
         UpdateHover();
@@ -428,6 +450,73 @@ public sealed partial class IvaView : Node
     private FlightHudSnapshot? _gaugeReading;
     private double _gaugeClock;
     private InteriorGauges? _gaugesFor;
+
+    /// <summary>Plan 1647: how often the mods' screen pictures are copied onto the room's screens.</summary>
+    public const double ModScreenHertz = 5.0;
+
+    private double _modScreenClock = double.MaxValue;
+    private readonly Dictionary<(int Prop, string Transform), (ImageTexture Texture, int Version)> _modScreens = new();
+    private InteriorNodes? _modScreensFor;
+
+    /// <summary>Plan 1647: screens the mods drew onto (count of model objects that show a mod picture now), for checks.</summary>
+    public int ModScreensShown => _modScreens.Count;
+
+    /// <summary>
+    /// Plan 1647: the pictures the native mod layer's cockpit screens drew (RasterPropMonitor) go onto the screen objects of the room's props: the
+    /// prop by its place in the space's PROP list, the object by the name the mod gives, its meshes drawn unshaded with the picture. A picture is copied
+    /// again only when the mod drew into it. Nothing when the layer is off or no mod draws a screen here.
+    /// </summary>
+    private void TickModScreens(double deltaSeconds)
+    {
+        if (_interior is not { } room || Periapsis.Sim.World.ExternalModules.Provider is not { } provider)
+            return;
+        if (!ReferenceEquals(_modScreensFor, room))
+        {
+            _modScreens.Clear();
+            _modScreensFor = room;
+            _modScreenClock = double.MaxValue;
+        }
+        _modScreenClock += deltaSeconds;
+        if (_modScreenClock < 1.0 / ModScreenHertz)
+            return;
+        _modScreenClock = 0;
+        IReadOnlyList<Periapsis.Sim.World.ExternalIvaScreen> screens;
+        try
+        {
+            screens = provider.IvaScreens();
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning("[modhost-native] IVA screens: " + e.Message);
+            return;
+        }
+        foreach (var screen in screens)
+        {
+            if (screen.PropIndex < 0 || screen.PropIndex >= room.PropHolders.Count || room.PropHolders[screen.PropIndex] is not { } holder || !GodotObject.IsInstanceValid(holder))
+                continue;
+            var key = (screen.PropIndex, screen.TransformName);
+            if (_modScreens.TryGetValue(key, out var shown) && shown.Version == screen.Version)
+                continue;
+            var image = Image.CreateFromData(screen.Width, screen.Height, false, Image.Format.Rgba8, screen.Rgba);
+            if (shown.Texture is { } existing && existing.GetWidth() == screen.Width && existing.GetHeight() == screen.Height)
+            {
+                existing.Update(image);
+                _modScreens[key] = (existing, screen.Version);
+                continue;
+            }
+            var target = InteriorNodes.FindModelNode(holder, screen.TransformName);
+            if (target is null)
+                continue;
+            var texture = ImageTexture.CreateFromImage(image);
+            var material = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoTexture = texture };
+            var meshes = target is MeshInstance3D self ? new List<Node> { self } : new List<Node>();
+            meshes.AddRange(target.FindChildren("*", "MeshInstance3D", true, false));
+            foreach (var node in meshes)
+                if (node is MeshInstance3D mesh)
+                    mesh.MaterialOverride = material;
+            _modScreens[key] = (texture, screen.Version);
+        }
+    }
 
     private void TickGauges(double deltaSeconds)
     {

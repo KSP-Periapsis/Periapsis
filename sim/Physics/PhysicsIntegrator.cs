@@ -238,6 +238,8 @@ public static class PhysicsIntegrator
 
         var netAeroTorque = Vec3.Zero;
         var torqueCaptured = false;
+        // Plan 1794: a hosted mod's bodies' load (a DLL engine's thrust): applied in the air or not, as the thrust is.
+        var partLoad = dragOcclusion?.PartLoad;
 
         // The drag/lift breakdown is captured from THE SAME sample whose NetTorque is applied below
         // (plan 027 Block 1). It must not be recomputed anywhere else: a second, independently
@@ -251,6 +253,8 @@ public static class PhysicsIntegrator
         Vec3 ExtraAcceleration(Vec3 r, Vec3 v)
         {
             var a = thrustAcceleration;
+            if (partLoad is { } load)
+                a += attitude.Orientation.Rotate(load.ForceBody) / mass;
             if (!aeroReady)
                 return a;
 
@@ -280,7 +284,7 @@ public static class PhysicsIntegrator
 
         var newState = Step(state, mu, deltaTime, ExtraAcceleration) with { Mass = mass };
 
-        var totalTorque = netAeroTorque + controlTorque;
+        var totalTorque = netAeroTorque + controlTorque + (partLoad?.TorqueBody ?? Vec3.Zero);
         var afterTorque = AttitudeState.Integrate(attitude, totalTorque, momentOfInertia, deltaTime);
 
         if (deltaTime == 0)

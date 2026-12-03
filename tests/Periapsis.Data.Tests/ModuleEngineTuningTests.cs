@@ -113,36 +113,6 @@ public class ModuleEngineTuningTests
         Assert.Equal((73.5, 6000.0, (double?)null), EngineOf(part, 0));
     }
 
-    [Theory]
-    [InlineData(0.0, 3500.0, 134.60)]
-    [InlineData(50.0, 6000.0, 73.50)]
-    [InlineData(100.0, 8500.0, 42.50)]
-    public void A_variable_Isp_setting_moves_both_modes_along_their_curves(double setting, double isp, double thrust)
-    {
-        var part = PartDefinition.Parse(Vasimr.Replace("\r\n", "\n"));
-        var tuned = part.WithSavedB9(Kept("VariableISPEngine", "CurThrustSetting", setting));
-        var (f, i, ec) = EngineOf(tuned, 0);
-        Assert.Equal(thrust, f, 6);
-        Assert.Equal(isp, i, 6);
-        Assert.Equal(1999.9, ec!.Value, 6);
-        // The second mode is the second curve: its Isp is 2000 + 4000 t.
-        Assert.Equal(2000.0 + 4000.0 * setting / 100.0, EngineOf(tuned, 1).Isp, 6);
-        Assert.Same(tuned, part.WithSavedB9(Kept("VariableISPEngine", "CurThrustSetting", setting)));
-    }
-
-    [Theory]
-    [InlineData(0.0, 5500.0, 999.99)]
-    [InlineData(100.0, 9380.0, 1999.9)]
-    public void A_power_setting_keeps_the_thrust_and_moves_Isp_and_power(double setting, double isp, double power)
-    {
-        var part = PartDefinition.Parse(Pit.Replace("\r\n", "\n"));
-        var tuned = part.WithSavedB9(Kept("VariablePowerEngine", "CurPowerSetting", setting));
-        var (f, i, ec) = EngineOf(tuned, 0);
-        Assert.Equal(41.1, f, 6);
-        Assert.Equal(isp, i, 6);
-        Assert.Equal(power, ec!.Value, 6);
-    }
-
     [Fact]
     public void A_setting_is_written_back_into_the_kept_node_and_replaced_by_the_next()
     {

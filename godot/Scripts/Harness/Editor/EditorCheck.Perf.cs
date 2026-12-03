@@ -8,6 +8,7 @@ using Godot;
 using Periapsis.Sim.Diagnostics;
 using Periapsis.Sim.Presentation;
 using Periapsis.Data.Craft;
+using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Craft;
 
 namespace Periapsis.GodotHead;
@@ -86,7 +87,67 @@ public sealed partial class EditorCheck
         });
         Do(() => PressKey(Key.Escape));
         Wait(0.5);
+        AddPerfGizmoSteps();
         Do(Finish);
+    }
+
+    private string? _perfGizmoId;
+    private Vector2 _perfGrab, _perfAlong;
+
+    /// <summary>
+    /// Plan 2075: the Move gizmo on a symmetric part. A 3x (or larger) antenna is picked with the Move tool, its red arrow is pressed and the copies
+    /// follow it through a drag, which the <c>gizmoDrag</c> phase measures frame by frame.
+    /// </summary>
+    private void AddPerfGizmoSteps()
+    {
+        Do(() =>
+        {
+            Editor.Scene.Camera.ClearFreeView();
+            var entries = Editor.Draft.Entries;
+            // The first 3x group's antenna; the craft has none in a 3x group, so any part of a 3x group (the landing legs) when no antenna is.
+            var threeWay = entries.Where(e => e.SymmetryGroupId is not null && entries.Count(o => o.SymmetryGroupId == e.SymmetryGroupId) >= 3).ToList();
+            var antennas = threeWay.Where(e => e.PartName.Contains("Antenna", StringComparison.OrdinalIgnoreCase)).ToList();
+            var pick = antennas.Count > 0 ? antennas[0] : threeWay.Count > 0 ? threeWay[0] : (EditorAssemblyDraftEntry?)null;
+            if (pick is not { } chosen)
+                throw new InvalidOperationException("editor-perf: the craft needs a part with a 3x symmetry group");
+            _perfGizmoId = chosen.EntryId;
+            _perf["gizmoPart"] = chosen.PartName;
+            _perf["gizmoCopies"] = entries.Count(o => o.SymmetryGroupId == chosen.SymmetryGroupId);
+            Aim(chosen.AssemblyPose.Position, Front);
+        });
+        Wait(0.3);
+        Do(() => Editor.ToolStrip.Choose(EditorHangarTool.Move));
+        Wait(0.2);
+        Do(() => Editor.Gizmo.Select(_perfGizmoId!));
+        Wait(0.3);
+        Do(() => _perf["gizmoSelected"] = Editor.Gizmo.Selected == _perfGizmoId);
+        Do(() =>
+        {
+            var g = Editor.Gizmo.Handle(false, 0).GlobalTransform;
+            var mid = Editor.Scene.Camera.UnprojectPosition(g * new Vector3(0, UiTheme.GizmoShaftLength * 0.5f, 0));
+            var tip = Editor.Scene.Camera.UnprojectPosition(g * new Vector3(0, UiTheme.GizmoShaftLength, 0));
+            _perfGrab = mid;
+            _perfAlong = (tip - mid).Normalized();
+            LeftDown(_perfGrab);
+        });
+        // The press is queued input, taken on a later frame: the drag state is read after a short wait (plan 2076).
+        Wait(0.2);
+        // With mods the press is not always taken by the handle (a mod's screen control or window can hold the grab point), so the drag is begun on the
+        // handle's axis when the press did not start it: the measured frames are then the gizmo's drag in both runs (plan 2076). Recorded either way.
+        Do(() =>
+        {
+            _perf["gizmoDragging"] = Editor.Gizmo.Dragging;
+            if (!Editor.Gizmo.Dragging)
+                _perf["gizmoDragForced"] = Editor.Gizmo.BeginDrag(false, 0, _perfGrab);
+            _perf["gizmoDraggingAfterForce"] = Editor.Gizmo.Dragging;
+        });
+        PerfPhase("gizmoDrag", 240, i => LeftMove(_perfGrab + _perfAlong * (60f + 40f * (float)Math.Sin(i * 0.05))));
+        Do(() =>
+        {
+            _perf["gizmoDraggingAtEnd"] = Editor.Gizmo.Dragging;
+            LeftUp(_perfGrab + _perfAlong * 60f);
+        });
+        Wait(0.5);
     }
 
     private void PerfPhase(string name, int frames, Action<int> each)
@@ -114,12 +175,16 @@ public sealed partial class EditorCheck
             var after = PerfLog.ProfileReportCumulative();
             var sorted = _perfDeltas.OrderBy(x => x).ToList();
             var scopes = new Dictionary<string, double>();
+            var counts = new Dictionary<string, double>(); // plan 2076: object and message counts per frame (they carry no time)
             foreach (var (key, value) in after)
             {
                 before!.TryGetValue(key, out var b);
                 var ms = (value[0] - (b?[0] ?? 0)) / frames;
                 if (ms >= 0.02)
                     scopes[key] = Math.Round(ms, 3);
+                var calls = (value[1] - (b?[1] ?? 0)) / frames;
+                if (value[0] - (b?[0] ?? 0) == 0 && calls > 0)
+                    counts[key] = Math.Round(calls, 2);
             }
             _perf[name] = new
             {
@@ -137,6 +202,7 @@ public sealed partial class EditorCheck
                 gcPauseMsPerFrame = Math.Round((GC.GetTotalPauseDuration().TotalMilliseconds - gc0.PauseMs) / frames, 3),
                 nodes = (long)Performance.GetMonitor(Performance.Monitor.ObjectNodeCount),
                 scopesMsPerFrame = scopes.OrderByDescending(p => p.Value).Take(40).ToDictionary(p => p.Key, p => p.Value),
+                countsPerFrame = counts.OrderByDescending(p => p.Value).Take(20).ToDictionary(p => p.Key, p => p.Value),
             };
             return true;
         });

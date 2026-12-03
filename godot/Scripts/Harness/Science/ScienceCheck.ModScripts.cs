@@ -29,6 +29,48 @@ public sealed partial class ScienceCheck
 
         public void Press(IModButtonView? button) => ScienceCheck.Press((button as ButtonView)?.Button);
 
+        public bool ClickExternalGui(double x, double y)
+        {
+            if (_check._hud.ExternalGui is not { } layer)
+                return false;
+            var p = new Vector2((float)x, (float)y);
+            var hit = layer.Press(p);
+            layer._GuiInput(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = false, Position = p });
+            return hit;
+        }
+
+        public IReadOnlyList<(string Owner, string Texture, bool On)> RailToolbarButtons() =>
+            _check._hud.Rail?.ExternalButtons.Select(b => (b.Model.Owner, b.Model.TextureName, b.Model.On)).ToList() ?? new List<(string, string, bool)>();
+
+        public bool PressRailToolbarButton(string ownerSuffix)
+        {
+            var button = _check._hud.Rail?.ExternalButtons.FirstOrDefault(b => b.Model.Owner.EndsWith(ownerSuffix, System.StringComparison.Ordinal)).Button;
+            if (button is null)
+                return false;
+            button.EmitSignal(BaseButton.SignalName.Pressed); // as a click on it
+            return true;
+        }
+
+        public (string Text, int Cursor)? TypeExternalGui(string text)
+        {
+            if (_check._hud.ExternalGui is not { } layer || layer.Typing is null)
+                return null;
+            foreach (var c in text)
+            {
+                var key = c switch
+                {
+                    '\b' => new InputEventKey { Pressed = true, Keycode = Key.Backspace },
+                    '←' => new InputEventKey { Pressed = true, Keycode = Key.Left },
+                    '→' => new InputEventKey { Pressed = true, Keycode = Key.Right },
+                    _ => new InputEventKey { Pressed = true, Unicode = c },
+                };
+                layer.Key(key);
+            }
+            return layer.Typing;
+        }
+
+        public int ExternalGuiClippedViews => _check._hud.ExternalGui?.ClippedItems ?? 0;
+
         public IModScienceDialogView Dialog => new DialogView(_check.Dialog);
 
         private sealed class ButtonView : IModButtonView
@@ -51,6 +93,10 @@ public sealed partial class ScienceCheck
             public IModButtonView? ButtonFor(string actionId) => _window.ButtonFor(actionId) is { } button ? new ButtonView(button) : null;
 
             public IReadOnlyList<string> ButtonIds => _window.ButtonIds;
+
+            public IReadOnlyList<string> InfoTexts => _window.InfoLines.Select(l => l.Value).ToList();
+
+            public IReadOnlyList<string> SliderIds => _window.SliderIds;
         }
 
         private sealed class DialogView : IModScienceDialogView

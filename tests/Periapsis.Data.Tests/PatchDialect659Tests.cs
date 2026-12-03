@@ -376,21 +376,28 @@ public sealed class PatchDialect659Tests
     }
 
     /// <summary>
-    /// The corpus acceptance: every non-stock cfg of the install (<c>PERIAPSIS_MOD_CORPUS</c>, else the real install) reads, every patch
-    /// statement is classified. Prints the census. Returns early without a mod folder.
+    /// The corpus acceptance: every non-stock cfg of the modded copy (<c>PERIAPSIS_MOD_CORPUS</c>) reads, every patch
+    /// statement is classified. Prints the census. Skipped without a modded copy.
     /// </summary>
     [Trait("Tier", "Install")]
-    [InstallFact]
+    [ModFact]
     public void Corpus_every_patch_file_parses()
     {
-        var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS") ?? KspCorpus.RealInstallRoot;
-        if (root == null || !ModFolderReport.HasModFolders(Path.Combine(root, "GameData")))
-            return;
+        var root = ModTier.RootRequired();
         // The census reads the files as written: applying the patches (plan 660) would turn the 6 gated plain nodes into plain nodes.
         var db = ConfigDatabase.Build(Path.Combine(root, "GameData"), applyPatches: false);
         var census = DialectCensus.Run(db, f => !ModFolderReport.IsStockFolder(f.RelativePath.Split('/')[0]) && f.RelativePath.Contains('/'));
         _output.WriteLine(census.ToReport());
+        // No file is refused. TweakScale's patches/Squad/Science.cfg has a block with no name (a `{ ... }` after a complete
+        // `#@TWEAKSCALEBEHAVIOR[Science]/MODULE[TweakScale] { }` line, Magnetometer): the reader skips that block and keeps the rest of the file
+        // (plan 2108, ConfigParserTests.Orphan_opening_brace_mid_file_skips_only_that_block).
+        var refused = db.Files.Where(f => !ModFolderReport.IsStockFolder(f.RelativePath.Split('/')[0]) && f.RelativePath.Contains('/') && !f.Parsed)
+            .Select(f => f.RelativePath).Order(StringComparer.Ordinal).ToList();
+        Assert.Empty(refused);
         Assert.Equal(0, census.CfgFilesFailed);
+        var science = db.Files.Single(f => f.RelativePath == "TweakScale/patches/Squad/Science.cfg");
+        Assert.True(science.Parsed);
+        Assert.NotEmpty(science.SkippedNamelessBlocks);
         Assert.True(census.PatchFiles > 0);
         Assert.Equal(census.PatchFiles, census.PatchFilesParsed);
         Assert.Equal(0, census.Uses.GetValueOrDefault(DialectConstruct.Malformed));

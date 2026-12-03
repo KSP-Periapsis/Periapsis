@@ -134,4 +134,39 @@ public sealed class ScanBigMapTests
         var full = ScanMapRenderer.FullCoverage();
         Assert.Equal(ScanCoverage.Width * ScanCoverage.Height, full.Count);
     }
+
+    [Fact]
+    public void ImagerBitIsTheDataLayersVisualHiRes()
+    {
+        Assert.Equal(Periapsis.Data.Parts.Modules.ScanTypes.VisualHiRes, ScanBits.VisualHiRes);
+    }
+
+    [Fact]
+    public void ImagerLayerIsOneFlatColourOnItsCoveredCellsOnly()
+    {
+        // Plan 1699: coverage only, never a picture of the ground. One cell is two by two pixels.
+        var ground = ScanMapBase.Build(Flat());
+        var store = new ScanCoverageStore();
+        store.Mark("Test", ScanBits.VisualHiRes, 100, 90);
+        var pixels = ScanMapRenderer.Draw(ground, ScanMapLayer.Imager, null, ScanMapCoverage.Snapshot(store, "Test"));
+        var lit = 0;
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            var colour = (pixels[i], pixels[i + 1], pixels[i + 2]);
+            if (colour == ScanMapPalette.Imaged)
+                lit++;
+            else
+                Assert.Equal(ScanMapPalette.Unscanned, colour);
+        }
+        Assert.Equal(4, lit);
+    }
+
+    [Fact]
+    public void ImagerCoverageChangesTheRebuildSignature()
+    {
+        var store = new ScanCoverageStore();
+        var before = ScanMapCoverage.Signature(store, "Test");
+        store.Mark("Test", ScanBits.VisualHiRes, 3, 4);
+        Assert.True(ScanMapCoverage.Signature(store, "Test") > before);
+    }
 }

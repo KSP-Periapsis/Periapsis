@@ -110,9 +110,9 @@ PART
             Assert.True(missing.Any);
             Assert.Contains("nothingHere", warnings[0]);
             Assert.Equal("", error);
-            // A file that does not parse still says why.
+            // A file that does not parse still says why (an orphan opening brace refuses the file; a block left open at its end is dropped instead, plan 1779).
             var garbage = Path.Combine(directory, "garbage.craft");
-            File.WriteAllText(garbage, "PART\n{\n part = x\n");
+            File.WriteAllText(garbage, "PART\n{\n part = x\n}\n{\n part = y\n");
             Assert.Null(EditorCraftFiles.Load(garbage, catalogue, out _, out error));
             Assert.False(string.IsNullOrEmpty(error));
         }

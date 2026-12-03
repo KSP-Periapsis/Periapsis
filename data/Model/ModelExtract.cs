@@ -231,7 +231,7 @@ public sealed class ObjectNode
     /// <summary>A copy of this object with another local rotation (plan 527).</summary>
     public ObjectNode WithRotation(float[] rotation) =>
         new(Name, Position, rotation, Scale, Meshes, Children, IsActive, StaticBatchWindow, Light, HasMeshCollider, BoxCollider, SphereCollider, CapsuleCollider,
-            MaterialIndices, GameObjectTag, GameObjectLayer, RawChunks) { Animation = Animation, MaterialEntries = MaterialEntries, ParticleEmitter = ParticleEmitter };
+            MaterialIndices, GameObjectTag, GameObjectLayer, RawChunks) { Animation = Animation, MaterialEntries = MaterialEntries, ParticleEmitter = ParticleEmitter, WheelCollider = WheelCollider };
 
     /// <summary>Object name from the .mu file.</summary>
     public string Name { get; }
@@ -262,6 +262,9 @@ public sealed class ObjectNode
 
     /// <summary>Plan 1444: the tag-31 particle emitter authored on this object (docs/02 §8.8.4), null when none.</summary>
     public MuParticleEmitter? ParticleEmitter { get; init; }
+
+    /// <summary>Plan 1799: the WheelCollider authored on this object (tag 29, <see cref="SceneWheelCollider"/>), null when none.</summary>
+    public SceneWheelCollider? WheelCollider { get; init; }
 
     /// <summary>Plan 559: the materials of this scene object's own renderer, one per slot in the renderer's order (a slot repeated keeps its place); null when it has none or it is not a scene object.</summary>
     public IReadOnlyList<Periapsis.Data.Scene.SceneMaterialEntry>? MaterialEntries { get; init; }

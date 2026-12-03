@@ -235,6 +235,7 @@ public sealed class World
                 HibernationStates = KeepForParts(e.HibernationStates, fresh),
                 HibernateOnWarp = KeepForParts(e.HibernateOnWarp, fresh),
                 ScienceStates = KeepForParts(e.ScienceStates, fresh),
+                ExternalModuleStates = KeepForParts(e.ExternalModuleStates, fresh),
                 SelectedVariants = KeepForParts(e.SelectedVariants, fresh),
                 WheelSteerEnabled = KeepForParts(e.WheelSteerEnabled, fresh),
                 WheelSteerInvert = KeepForParts(e.WheelSteerInvert, fresh),
@@ -408,6 +409,14 @@ public sealed class World
         if (index < 0 || index >= _vessels.Count)
             throw new ArgumentOutOfRangeException(nameof(index));
         _vessels[index] = _vessels[index] with { ScienceStates = states };
+    }
+
+    /// <summary>Plan 1611: set each part's saved external module nodes (part instance id to text), sparse. Null clears them.</summary>
+    public void SetExternalModuleStates(int index, IReadOnlyDictionary<string, string>? states)
+    {
+        if (index < 0 || index >= _vessels.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _vessels[index] = _vessels[index] with { ExternalModuleStates = states };
     }
 
     /// <summary>
@@ -1037,6 +1046,7 @@ public sealed class World
                 Pid: snap.Pid,
                 ThrustLimits: snap.ThrustLimits,
                 ControlPartId: snap.ControlPartId,
+                ExternalModuleStates: snap.ExternalModuleStates,
                 DeployStates: snap.DeployStates,
                 LastEcAdvanceUt: snap.LastEcAdvanceUt,
                 EngineModes: snap.EngineModes,
@@ -1259,7 +1269,9 @@ public sealed class World
         double maxDistance,
         double maxRelSpeed,
         string? grappleHostPartId = null,
-        string? grappleTargetPartId = null)
+        string? grappleTargetPartId = null,
+        (Vec3 Position, Quat Attitude)? hostPose = null,
+        (Vec3 Position, Quat Attitude)? targetPose = null)
     {
         if (vesselIndexA < 0 || vesselIndexA >= _vessels.Count)
             return DockResult.Fail("vesselIndexA out of range");
@@ -1290,6 +1302,17 @@ public sealed class World
         var stateB = b.Vessel.RelativeState(mu);
         var attA = a.Attitude ?? Quat.Identity;
         var attB = b.Attitude ?? Quat.Identity;
+        // Plan 2123: the caller knows where a vessel is now when its record is a step old (a vessel held on the ground, or in physics): those poses are used.
+        if (hostPose is { } hp)
+        {
+            stateA = stateA with { Position = hp.Position };
+            attA = hp.Attitude;
+        }
+        if (targetPose is { } tp)
+        {
+            stateB = stateB with { Position = tp.Position };
+            attB = tp.Attitude;
+        }
 
         var partNames = MergePartNames(a.PartNames, b.PartNames);
         var asmParts = DockingMagnet.MergeTargetIntoHost(
@@ -1360,6 +1383,7 @@ public sealed class World
             HibernationStates: KeepForParts(MergeById(a.HibernationStates, bHibernationStates), asmParts),
             HibernateOnWarp: KeepForParts(MergeById(a.HibernateOnWarp, bHibernateOnWarp), asmParts),
             ScienceStates: KeepForParts(MergeById(a.ScienceStates, RenameKeys(b.ScienceStates, renamed)), asmParts),
+            ExternalModuleStates: KeepForParts(MergeById(a.ExternalModuleStates, RenameKeys(b.ExternalModuleStates, renamed)), asmParts),
             BrokenParts: KeepForParts(MergeById(a.BrokenParts, RenameKeys(b.BrokenParts, renamed)), asmParts),
             ServoStates: KeepForParts(MergeById(a.ServoStates, RenameServoStates(b.ServoStates, renamed)), asmParts),
             InventoryStates: KeepForParts(MergeById(a.InventoryStates, RenameKeys(b.InventoryStates, renamed)), asmParts),
@@ -2268,6 +2292,7 @@ public sealed class World
             HibernationStates: KeepForParts(parent.HibernationStates, primaryParts),
             HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, primaryParts),
             ScienceStates: KeepForParts(parent.ScienceStates, primaryParts),
+            ExternalModuleStates: KeepForParts(parent.ExternalModuleStates, primaryParts),
             BrokenParts: KeepForParts(parent.BrokenParts, primaryParts),
             ServoStates: KeepForParts(parent.ServoStates, primaryParts),
             InventoryStates: KeepForParts(parent.InventoryStates, primaryParts),
@@ -2320,6 +2345,7 @@ public sealed class World
                 HibernationStates: KeepForParts(parent.HibernationStates, compParts),
                 HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, compParts),
                 ScienceStates: KeepForParts(parent.ScienceStates, compParts),
+                ExternalModuleStates: KeepForParts(parent.ExternalModuleStates, compParts),
                 BrokenParts: KeepForParts(parent.BrokenParts, compParts),
                 ServoStates: KeepForParts(parent.ServoStates, compParts),
                 InventoryStates: KeepForParts(parent.InventoryStates, compParts),
@@ -2384,7 +2410,7 @@ public sealed class World
         {
             PartInstanceId = part.PartInstanceId + idSuffix, MassKg = cradleMassKg, Stage = null, ParentInstanceId = null, AttachLinks = null,
             FuelLineTargetInstanceId = null, StrutTargetInstanceId = null, Fairing = null, LinkedMesh = null, CoMOffset = null, Flag = null, FlagShown = null, FlagMirrored = null,
-            CrewMassKg = 0.0, CrossFeed = null, KeptModules = null, ShroudHidden = null,
+            CrewMassKg = 0.0, ExternalMassKg = 0.0, CrossFeed = null, KeptModules = null, ShroudHidden = null,
         });
         var omega = parent.AngularVelocity ?? Vec3.Zero;
         var offsetBody = CraftAssembly.AssemblyToBodyPosition(debrisPart.LocalPose.Position - ComputeComLocal(parts));
@@ -2407,6 +2433,96 @@ public sealed class World
             _vessels[vesselIndex] = parent with { Vessel = new RailsVessel(vessel.DominantBodyId, pel, vessel.UniversalTime, vessel.Name) };
         }
         return _vessels.Count - 1;
+    }
+
+    /// <summary>
+    /// Plan 1942: a free-floating single-part vessel made beside a part of <paramref name="sourceVesselIndex"/>: its state is that part's point moved by
+    /// <paramref name="offsetAssemblyMetres"/> (in the source's assembly frame), with the source's velocity and spin there, so it falls the way debris does
+    /// (the bubble unpacks it when it is near, and it comes to rest on the ground). Its own part is the item, with its mass. Returns the index of the new
+    /// vessel, or -1 when the source or the part is unknown.
+    /// </summary>
+    public int AddDroppedPart(int sourceVesselIndex, string sourcePartInstanceId, Vec3 offsetAssemblyMetres, string vesselName, string partName,
+        string partId, double massKg, string? typeName, Quat? rotationInSourcePart = null, System.Func<Vec3, Quat, double>? restRadiusAt = null,
+        StateVector? sourceState = null, Quat? sourceAttitude = null)
+    {
+        if (sourceVesselIndex < 0 || sourceVesselIndex >= _vessels.Count || massKg <= 0)
+            return -1;
+        var source = _vessels[sourceVesselIndex];
+        if (source.AssemblyParts is not { Count: > 0 } parts)
+            return -1;
+        CraftAssemblyPart? anchor = null;
+        foreach (var p in parts)
+        {
+            if (string.Equals(p.PartInstanceId, sourcePartInstanceId, StringComparison.Ordinal))
+            {
+                anchor = p;
+                break;
+            }
+        }
+        if (anchor is not { } at)
+            return -1;
+
+        var vessel = AlignToUt(source.Vessel, UniversalTime);
+        var mu = FindMu(vessel.DominantBodyId);
+        // Plan 1943: a live primary's state is its physics state (the World's rails record of a landed craft is stale), when the caller gives it.
+        var stateA = sourceState ?? vessel.RelativeState(mu);
+        // A live primary's attitude is the session's (a person who turned has the World's record of it still at the facing it had when it last settled): the caller gives it.
+        var attitude = sourceAttitude ?? source.Attitude ?? Quat.Identity;
+        var omega = source.AngularVelocity ?? Vec3.Zero;
+        var offsetBody = CraftAssembly.AssemblyToBodyPosition(at.LocalPose.Position + offsetAssemblyMetres - ComputeComLocal(parts));
+        var position = stateA.Position + attitude.Rotate(offsetBody);
+        // Plan 1943: the item's turn, from the source part's frame (the stand-in's relative rotation, composed with the anchor part's own pose) into the
+        // body frame by the assembly basis, the same change of frame a part's own rotation takes (a conjugation, so the turn stays proper).
+        var itemAttitude = attitude;
+        if (rotationInSourcePart is { } rel)
+        {
+            var assemblyTurn = at.LocalPose.Rotation * rel;
+            var basis = CraftAssembly.AssemblyToBodyBasis;
+            itemAttitude = attitude * (basis * CraftAssembly.MirrorRotation(assemblyTurn) * basis.Conjugate);
+        }
+        // Plan 1943: never below the rest radius (the ground under it plus the item's own clearance): an item that starts inside the ground is lifted to it.
+        if (restRadiusAt is not null && position.Magnitude > 0)
+        {
+            var rest = restRadiusAt(position, itemAttitude);
+            if (position.Magnitude < rest)
+                position = position.Normalized * rest;
+        }
+        var velocity = stateA.Velocity + (omega.SqrMagnitude > 0 ? attitude.Rotate(Vec3.Cross(omega, offsetBody)) : Vec3.Zero);
+        // Plan 1943: the item's state is kept as it was made (LastDroppedItemState: the session holds a falling item in its bubble from it). A state with no
+        // orbit to store (a fall straight down at the ground: zero angular momentum, or a near-radial bound state) keeps the source's orbit on rails, since
+        // the bubble reads the item's state from the session, not from its rails, while it is near.
+        LastDroppedItemState = new StateVector(position, velocity);
+        RailsVessel rails;
+        try
+        {
+            var el = TwoBody.ElementsFromState(mu, new StateVector(position, velocity), epoch: vessel.UniversalTime, bodyRefId: vessel.DominantBodyId);
+            rails = new RailsVessel(vessel.DominantBodyId, el, vessel.UniversalTime, vesselName);
+        }
+        catch (ArgumentException)
+        {
+            rails = new RailsVessel(vessel.DominantBodyId, vessel.Elements, vessel.UniversalTime, vesselName);
+        }
+        var item = new CraftAssemblyPart(partId, partName, new Pose(Vec3.Zero, Quat.Identity), massKg);
+        AddStamped(new WorldVessel(rails, new ResourceInventory(massKg), new[] { partName }, Sit: null, new[] { item },
+            itemAttitude, OnRails: source.OnRails, Kind: VesselKind.Craft, TypeName: typeName, AngularVelocity: omega.SqrMagnitude > 0 ? omega : null));
+        return _vessels.Count - 1;
+    }
+
+    /// <summary>
+    /// Plan 1943: the state (relative to the dominant body, inertial) that the last <see cref="AddDroppedPart"/> gave its item. Null before any.
+    /// </summary>
+    public StateVector? LastDroppedItemState { get; private set; }
+
+    /// <summary>
+    /// Plan 1943: vessel <paramref name="vesselIndex"/>'s position and velocity relative to its dominant body at the world's time (a rails vessel propagated to
+    /// now). Null for an unknown index. Reads only.
+    /// </summary>
+    public StateVector? RelativeStateNow(int vesselIndex)
+    {
+        if (vesselIndex < 0 || vesselIndex >= _vessels.Count)
+            return null;
+        var vessel = AlignToUt(_vessels[vesselIndex].Vessel, UniversalTime);
+        return vessel.RelativeState(FindMu(vessel.DominantBodyId));
     }
 
     /// <summary>
@@ -2963,6 +3079,7 @@ public sealed class World
             HibernationStates: KeepForParts(parent.HibernationStates, primaryParts),
             HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, primaryParts),
             ScienceStates: KeepForParts(parent.ScienceStates, primaryParts),
+            ExternalModuleStates: KeepForParts(parent.ExternalModuleStates, primaryParts),
             BrokenParts: KeepForParts(parent.BrokenParts, primaryParts),
             ServoStates: KeepForParts(parent.ServoStates, primaryParts),
             InventoryStates: KeepForParts(parent.InventoryStates, primaryParts),
@@ -3001,6 +3118,7 @@ public sealed class World
                 HibernationStates: KeepForParts(parent.HibernationStates, compParts),
                 HibernateOnWarp: KeepForParts(parent.HibernateOnWarp, compParts),
                 ScienceStates: KeepForParts(parent.ScienceStates, compParts),
+                ExternalModuleStates: KeepForParts(parent.ExternalModuleStates, compParts),
                 BrokenParts: KeepForParts(parent.BrokenParts, compParts),
                 ServoStates: KeepForParts(parent.ServoStates, compParts),
                 InventoryStates: KeepForParts(parent.InventoryStates, compParts),
@@ -3202,6 +3320,9 @@ public sealed class World
         // Plan 405: what science keeps in each part (results, deployed experiments, a lab), one escaped partId=text pair each.
         if (entry.ScienceStates is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_SCIENCE", DockedNamesCodec.Format(entry.ScienceStates)));
+        // Plan 1611: the MODULE nodes an external module provider (the native mod DLL layer) saved for each part, one escaped partId=text pair each.
+        if (entry.ExternalModuleStates is { Count: > 0 })
+            kids.Add(new ConfigPair(ExternalModules.SaveKey, ExternalModules.Format(entry.ExternalModuleStates)));
         // Plan 209: the variant each variant part was built in (docs/26), escaped like the docked names.
         if (entry.SelectedVariants is { Count: > 0 })
             kids.Add(new ConfigPair("PERIAPSIS_SELECTED_VARIANTS", DockedNamesCodec.Format(entry.SelectedVariants)));
@@ -3728,7 +3849,8 @@ public readonly record struct WorldVessel(
     IReadOnlyDictionary<string, double>? CoreEnergies = null, // plan 687: core thermal energy (kJ) by part instance id
     Periapsis.Sim.SpaceObjects.AsteroidState? SpaceObject = null, // plan 688: the asteroid a <see cref="VesselKind.SpaceObject"/> vessel is (its VESSEL node, whole)
     string? Pid = null, // plan 777
-    string? ControlPartId = null); // plan 1380: the part the player chose with "Control from here" (the save's ref); null = the first command part. Dropped when that part leaves the vessel. Plan 777: the vessel's own id, unique and never reused (the save's pid); a name is for display only, two vessels may share one
+    string? ControlPartId = null, // plan 1380 (see below)
+    IReadOnlyDictionary<string, string>? ExternalModuleStates = null); // plan 1611: per part, the MODULE nodes an external module provider saved (text). Plan 1380: the part the player chose with "Control from here" (the save's ref); null = the first command part. Dropped when that part leaves the vessel. Plan 777: the vessel's own id, unique and never reused (the save's pid); a name is for display only, two vessels may share one
 
 /// <summary>Result of <see cref="World.TryDock"/>.</summary>
 public readonly record struct DockResult(bool Success, string? Reason, string? HostPortId = null)

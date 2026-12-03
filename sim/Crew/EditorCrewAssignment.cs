@@ -90,6 +90,12 @@ public sealed class EditorCrewAssignment
     public IReadOnlyList<string> Eligible() =>
         _roster.Members.Where(m => m.IsPlayerCrew && m.Status != CrewStatus.Lost && m.Status != CrewStatus.Missing).Select(m => m.Name).ToList();
 
+    /// <summary>
+    /// People a launch can really seat (<see cref="CrewMember.IsAssignable"/>: available). A restored or carried-over choice is kept only for these, because the launch drops anyone else
+    /// (aboard a craft left on the pad, say): the seat then shows the default fill, which is what the launch and the refusal check count.
+    /// </summary>
+    private IReadOnlyList<string> Available() => _roster.Assignable.Select(m => m.Name).ToList();
+
     /// <summary>The seat's next choice: default, then each eligible person not seated elsewhere, then empty, then default again.</summary>
     public string Next(string current, int partIndex, int seatIndex)
     {
@@ -256,7 +262,7 @@ public sealed class EditorCrewAssignment
         _choices.Clear();
         if (manifest is not null)
         {
-            var eligible = new HashSet<string>(Eligible(), StringComparer.Ordinal);
+            var eligible = new HashSet<string>(Available(), StringComparer.Ordinal);
             var used = new HashSet<string>(StringComparer.Ordinal);
             foreach (var part in SeatedParts(draft, capacityOf))
             {
@@ -282,7 +288,7 @@ public sealed class EditorCrewAssignment
     {
         Guard.ThrowIfNull(previous);
         _choices.Clear();
-        var eligible = new HashSet<string>(Eligible(), StringComparer.Ordinal);
+        var eligible = new HashSet<string>(Available(), StringComparer.Ordinal);
         var used = new HashSet<string>(StringComparer.Ordinal);
         foreach (var kv in previous._choices.OrderBy(kv => kv.Key))
             _choices[kv.Key] = kv.Value.Select(c => c is Auto or Empty ? c : eligible.Contains(c) && used.Add(c) ? c : Auto).ToArray();

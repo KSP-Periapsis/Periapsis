@@ -31,7 +31,8 @@ public static class EditorActionGroups
         if (!draft.TryGetEntry(entryId, out var entry) || !catalogue.TryGet(entry.PartName, out var def) || def is null)
             return Array.Empty<(CatalogueAction, ActionGroupFlags)>();
         var assignments = entry.LaunchSettings?.Actions;
-        return ActionCatalogue.For(def).Select(a => (a, ActionCatalogue.Effective(a, assignments))).ToList();
+        // Plan 1614: with a mod DLL provider, its modules' own actions too (and the port's duplicates out).
+        return Periapsis.Sim.World.ExternalModules.EditorActions(def).Select(a => (a, ActionCatalogue.Effective(a, assignments))).ToList();
     }
 
     /// <summary>True when the entry's part offers at least one action to assign (a part with none is not selectable in the mode).</summary>
@@ -61,7 +62,7 @@ public static class EditorActionGroups
         {
             if (!catalogue.TryGet(entry.PartName, out var def) || def is null)
                 continue;
-            foreach (var a in ActionCatalogue.InGroup(def, entry.LaunchSettings?.Actions, group))
+            foreach (var a in Periapsis.Sim.World.ExternalModules.EditorActions(def).Where(x => (ActionCatalogue.Effective(x, entry.LaunchSettings?.Actions) & group) != 0))
             {
                 if (!string.IsNullOrEmpty(entry.SymmetryGroupId) && bySet.TryGetValue((entry.SymmetryGroupId!, a.Key), out var at))
                 {

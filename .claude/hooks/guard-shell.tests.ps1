@@ -37,7 +37,21 @@ $deny = @(
     'xargs python3 -c "1"',
     'sed -i s/a/b/ f',
     'rm -rf out',
-    'Remove-Item out -Recurse -Force'
+    'Remove-Item out -Recurse -Force',
+    # A destructive step joined to another (2026-11-28: a failed commit chained with ; removed its worktree).
+    'git -C C:/tmp/w commit -q -a -m x; git merge --ff-only b; git worktree remove --force C:/tmp/w',
+    'git commit -m x && git worktree remove C:/tmp/w',
+    'git status; git -C "C:/tmp/a b" worktree remove --force C:/tmp/w',
+    'git commit -m x && git branch -D old',
+    'git merge b || git reset --hard origin/main',
+    ("git add -A`ngit clean -fdx"),
+    'git status; git checkout -- file.cs',
+    'git status; git restore file.cs',
+    'git status; git stash drop',
+    'Get-ChildItem C:/x -Filter *.log | Remove-Item',
+    'git status; rm file.txt',
+    'Copy-Item a b; del c',
+    'Remove-Item C:\tmp\myrun -Recurse -Force; git status'
 )
 $allow = @(
     'git status',
@@ -50,7 +64,17 @@ $allow = @(
     'python docs/analysis-tools/census.py',
     'python -I tools/gen-big-craft.py out.craft 600',
     'py tools/gen-big-craft.py',
-    'Remove-Item C:\tmp\myrun -Recurse -Force'
+    'Remove-Item C:\tmp\myrun -Recurse -Force',
+    # A destructive step alone, and chains with nothing destructive in them.
+    'git worktree remove --force C:/tmp/w',
+    'git -C C:/repo branch -D old',
+    'git reset --hard origin/main',
+    'Remove-Item C:/x/file.txt',
+    'git status; git log --oneline -1',
+    'git fetch origin && git log --oneline -3 origin/main',
+    'git branch -d merged; git branch --show-current',
+    # A commit message that only mentions a destructive step is not one.
+    ("git commit -m @'`nSay why git worktree remove failed and that rm was refused.`n'@")
 )
 
 foreach ($c in $deny)  { Test-Command $c 2; Test-Command $c 2 'PowerShell' }

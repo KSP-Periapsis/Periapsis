@@ -37,6 +37,12 @@ public sealed class ConfigDbFile
     /// <summary>True when the file parsed without errors.</summary>
     public bool Parsed => File is not null && Error is null;
 
+    /// <summary>Top-level blocks the file ended inside, left out of <see cref="File"/> (plan 1779); empty for a file closed in full.</summary>
+    public IReadOnlyList<ConfigDroppedBlock> DroppedBlocks { get; internal set; } = Array.Empty<ConfigDroppedBlock>();
+
+    /// <summary>Plan 2108: nameless blocks the reader skipped mid-file (the file loads without them).</summary>
+    public IReadOnlyList<ConfigDroppedBlock> SkippedNamelessBlocks { get; internal set; } = Array.Empty<ConfigDroppedBlock>();
+
     /// <summary>True when a folder of the path is <c>zDeprecated</c> (superseded parts; read last).</summary>
     public bool IsDeprecated { get; }
 
@@ -155,6 +161,8 @@ public sealed class ConfigDatabase
                         return;
                     }
                     file.File = result.File;
+                    file.DroppedBlocks = result.DroppedBlocks;
+                    file.SkippedNamelessBlocks = result.SkippedNamelessBlocks;
                     Tag(result.File.Nodes, file.RelativePath);
                 }
                 catch (Exception ex)

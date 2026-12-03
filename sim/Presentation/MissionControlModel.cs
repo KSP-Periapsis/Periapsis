@@ -597,6 +597,10 @@ public sealed class MissionControlModel
     private static MissionControlRewardRow RewardRow(string label, AppliedReward r) =>
         new(label, Funds(r.Funds), Science(r.Science), Reputation(r.Reputation));
 
+    /// <summary>Plan 2077: a reward row from a mod contract's figures, formatted as our own contracts' rows are.</summary>
+    public static MissionControlRewardRow ModRewardRow(string label, double funds, double science, double reputation) =>
+        new(label, Funds(funds), Science(science), Reputation(reputation));
+
     private static string Funds(double v) => System.Math.Abs(v) < 1e-9 ? "-" : (v > 0 ? "+" : "-") + System.Math.Abs(v).ToString("N0", Inv);
 
     private static string Science(double v) => System.Math.Abs(v) < 1e-9 ? "-" : (v > 0 ? "+" : "-") + System.Math.Abs(v).ToString("0.##", Inv);

@@ -86,6 +86,12 @@ public static class EditorStageAnalysis
             }
         }
 
+        // Plan 1868: the saved DLL module nodes of each entry (its tanks as a mod left them, EditorPartResources).
+        var keptById = new Dictionary<string, IReadOnlyList<Periapsis.Data.Config.ConfigNode>>(StringComparer.Ordinal);
+        foreach (var entry in connected.Entries)
+            if (connected.KeptModulesOf(entry.EntryId) is { } kept)
+                keptById[entry.EntryId] = kept;
+
         // Compute initial masses for each part (from config or draft entry, respecting per-entry fills)
         var massById = ComputePartMasses(connected, partCatalogue, resourceDensities, launchSettingsById, crewMassKgByEntryId);
 
@@ -153,7 +159,7 @@ public static class EditorStageAnalysis
             (survivingPartIds, drained) =>
             {
                 var inv = BuildSyntheticInventory(parts, partCatalogue, resourceDensities,
-                    survivingPartIds, massById, drained, launchSettingsById);
+                    survivingPartIds, massById, drained, launchSettingsById, keptById);
                 double totalWetMass = 0;
                 foreach (var id in survivingPartIds)
                 {
@@ -256,7 +262,8 @@ public static class EditorStageAnalysis
         HashSet<string> survivingPartIds,
         Dictionary<string, double> massById,
         IReadOnlyDictionary<string, double> drained,
-        IReadOnlyDictionary<string, PartLaunchSettings>? launchSettingsById = null)
+        IReadOnlyDictionary<string, PartLaunchSettings>? launchSettingsById = null,
+        IReadOnlyDictionary<string, IReadOnlyList<Periapsis.Data.Config.ConfigNode>>? keptById = null)
     {
         var tanks = new List<ResourceTank>();
         double dryMass = 0;
@@ -276,23 +283,14 @@ public static class EditorStageAnalysis
                 && launchSettingsById.TryGetValue(part.PartInstanceId, out var ls)
                 ? ls.ResourceFills : null;
 
-            // Parse RESOURCE nodes from the part definition
-            foreach (var node in def.SourceNode.Nodes)
+            // The part's tanks (plan 1868: a DLL module's tanks too, EditorPartResources); per-entry fills (plan 075 Block C) override their amounts
+            var kept = keptById is not null && keptById.TryGetValue(part.PartInstanceId, out var keptNodes) ? keptNodes : null;
+            foreach (var res in EditorPartResources.Of(def, kept))
             {
-                if (!string.Equals(node.Name, "RESOURCE", StringComparison.Ordinal))
-                    continue;
-                var nameValues = node.GetValues("name");
-                var maxValues = node.GetValues("maxAmount");
-                var amtValues = node.GetValues("amount");
-                if (nameValues.Count == 0 || maxValues.Count == 0)
-                    continue;
+                var resName = res.Name;
+                var maxAmount = res.MaxAmount;
 
-                var resName = nameValues[0];
-                if (!double.TryParse(maxValues[0], System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out var maxAmount))
-                    continue;
-
-                // Use per-entry fill if available, otherwise definition amount, otherwise maxAmount
+                // Use per-entry fill if available, otherwise the part's amount (its config's, or the module's), otherwise maxAmount
                 double amount;
                 if (fills is not null && fills.TryGetValue(resName, out var fillAmount))
                 {
@@ -300,9 +298,7 @@ public static class EditorStageAnalysis
                 }
                 else
                 {
-                    amount = amtValues.Count > 0 && double.TryParse(amtValues[0],
-                        System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture,
-                        out var a) ? a : maxAmount;
+                    amount = res.Amount;
                 }
 
                 if (drained.TryGetValue(part.PartInstanceId + "/" + resName, out var used))
@@ -366,7 +362,7 @@ public static class EditorStageAnalysis
                 var fills = launchSettingsById is not null
                     && launchSettingsById.TryGetValue(entry.EntryId, out var ls)
                     ? ls.ResourceFills : null;
-                mass += StartingResourceMass(resDef, resourceDensities, fills);
+                mass += StartingResourceMass(EditorPartResources.Of(resDef, draft.KeptModulesOf(entry.EntryId)), resourceDensities, fills);
             }
             // Plan 471: the people seated in the part are part of it (the flight weighs them the same way).
             if (crewMassKgByEntryId is not null && crewMassKgByEntryId.TryGetValue(entry.EntryId, out var crewKg))
@@ -376,38 +372,22 @@ public static class EditorStageAnalysis
         return masses;
     }
 
+    /// <summary>
+    /// Plan 1868: the starting mass of a part's resources (kg), from its resource list (<see cref="EditorPartResources.Of"/>: a DLL module's tanks
+    /// count too); a per-entry fill overrides the amount.
+    /// </summary>
     private static double StartingResourceMass(
-        PartDefinition def,
+        IReadOnlyList<PartResourceSpec> resources,
         IReadOnlyDictionary<string, double> resourceDensities,
         IReadOnlyDictionary<string, double>? perEntryFills = null)
     {
         double total = 0;
-        foreach (var node in def.SourceNode.Nodes)
+        foreach (var res in resources)
         {
-            if (!string.Equals(node.Name, "RESOURCE", StringComparison.Ordinal))
+            if (!resourceDensities.TryGetValue(res.Name, out var density))
                 continue;
-            var nameValues = node.GetValues("name");
-            if (nameValues.Count == 0 || !resourceDensities.TryGetValue(nameValues[0], out var density))
-                continue;
-
-            var resName = nameValues[0];
-            var maxValues = node.GetValues("maxAmount");
-            var amtValues = node.GetValues("amount");
-
-            // Use per-entry fill if available, otherwise fall back to definition amount
-            double amount;
-            if (perEntryFills is not null && perEntryFills.TryGetValue(resName, out var fillAmount))
-            {
-                amount = fillAmount;
-            }
-            else
-            {
-                var raw = amtValues.Count > 0 ? amtValues[0] : maxValues.Count > 0 ? maxValues[0] : null;
-                if (raw == null || !double.TryParse(raw, System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out amount))
-                    continue;
-            }
-
+            // Use per-entry fill if available, otherwise the part's amount
+            var amount = perEntryFills is not null && perEntryFills.TryGetValue(res.Name, out var fillAmount) ? fillAmount : res.Amount;
             total += amount * density;
         }
         return total;

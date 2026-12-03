@@ -118,7 +118,8 @@ public static class ActiveEngines
                 if (stockSpec.VacuumIspSeconds <= 0)
                     continue;
 
-                var thrustN = stockSpec.MaxThrustNewtons * limit;
+                // Plan 2055: a DLL module's rescale of this part (TweakScale's exponent on maxThrust) scales the thrust and so the fuel flow below.
+                var thrustN = stockSpec.MaxThrustNewtons * limit * part.EngineThrustFactor;
                 if (thrustN <= 0)
                     continue;
 
@@ -259,7 +260,7 @@ public static class ActiveEngines
             {
                 if (stockSpec.VacuumIspSeconds <= 0)
                     continue;
-                thrustN = stockSpec.MaxThrustNewtons * limit;
+                thrustN = stockSpec.MaxThrustNewtons * limit * part.EngineThrustFactor; // plan 2055: a rescaled engine (see the first use above)
             }
             else if (DemoEngineModule.TryFindOnPart(def, out var demoSpec))
             {

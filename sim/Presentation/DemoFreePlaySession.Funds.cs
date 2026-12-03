@@ -40,7 +40,10 @@ public sealed partial class DemoFreePlaySession
     public bool FundsActive => _funds is not null && GameModeRules.HasFunds(_gameMode);
 
     /// <summary>The part with this name from the install's catalogue, or null.</summary>
-    public PartDefinition? PartDefinitionByName(string name) => TechParts is { } catalogue && catalogue.TryGet(name, out var def) ? def : null;
+    public PartDefinition? PartDefinitionByName(string name) =>
+        TechParts is { } catalogue && catalogue.TryGet(name, out var def) ? def
+        : _partCatalogueByName is not null && _partCatalogueByName.TryGetValue(name, out var own) ? own // plan 2119: a session without a tech catalogue knows its own parts
+        : null;
 
     /// <summary>The cost of a craft file's text, or null when the text cannot be read as a craft or there is no part catalogue.</summary>
     public CraftCost? CostOfCraftText(string craftText)

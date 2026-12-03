@@ -45,7 +45,8 @@ public sealed partial class EditorCheck
     private int _toolsBaseDepth;
     private string _toolsSavedPath = "";
 
-    private void Wait(double seconds) => Add(() => _stepSeconds > seconds);
+    private void Wait(double seconds, [System.Runtime.CompilerServices.CallerFilePath] string file = "", [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) =>
+        Add(() => _stepSeconds > seconds, file, line);
 
     /// <summary>
     /// Deleting the root (the whole craft lifted by its root, then dropped on the catalogue) takes the root's own tree and leaves loose parts and loose branches where they are.

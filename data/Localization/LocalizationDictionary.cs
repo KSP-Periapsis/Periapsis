@@ -86,7 +86,7 @@ public sealed class LocalizationDictionary
             foreach (var pair in langNode.Pairs)
             {
                 // Last duplicate key wins (rare)
-                map[pair.Key] = Unescape(pair.Value);
+                map[pair.Key] = Decode(pair.Value);
             }
 
             langs[langNode.Name] = map;
@@ -116,7 +116,7 @@ public sealed class LocalizationDictionary
                     if (!langs.TryGetValue(langNode.Name, out var map))
                         langs[langNode.Name] = map = new Dictionary<string, string>(StringComparer.Ordinal);
                     foreach (var pair in langNode.Pairs)
-                        map[pair.Key] = Unescape(pair.Value);
+                        map[pair.Key] = Decode(pair.Value);
                 }
             }
         }
@@ -324,6 +324,19 @@ public sealed class LocalizationDictionary
     /// <summary>True if the string is a stock-style <c>#autoLOC_…</c> reference.</summary>
     public static bool IsAutoLocReference(string value) =>
         !string.IsNullOrEmpty(value) && AutoLocRef.IsMatch(value.Trim());
+
+    /// <summary>
+    /// A dictionary value as the text a caller gets: the escapes expanded (<see cref="Unescape"/>) and the corner brackets U+FF62 and U+FF63 written as
+    /// braces. A localisation file cannot hold braces (the config reader takes them for node edges), so a mod that formats a looked-up text with a
+    /// composite format writes its placeholder with corner brackets (FAR's flight window: <c>Reynolds: ｢0:E2｣</c>, formatted by the mod with the number)
+    /// and the localiser gives the braces back [P: the mod's own file and its code, which holds no corner bracket and formats the text it is given;
+    /// shown raw as "Reynolds: ｢0:E2｣" before this].
+    /// </summary>
+    internal static string Decode(string raw)
+    {
+        var text = Unescape(raw);
+        return string.IsNullOrEmpty(text) || (text.IndexOf('｢') < 0 && text.IndexOf('｣') < 0) ? text : text.Replace('｢', '{').Replace('｣', '}');
+    }
 
     /// <summary>
     /// Expand dictionary escapes (docs/01 §4.4): <c>\n \t \" \\ \uXXXX</c>.

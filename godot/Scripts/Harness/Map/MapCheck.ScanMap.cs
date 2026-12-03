@@ -17,7 +17,7 @@ namespace Periapsis.GodotHead.Map;
 
 /// <summary>
 /// Plan 1404: the big scan map, run alone with <c>PERIAPSIS_MAP_PHASE=scanmap</c> (<c>-harness map -site orbit</c>; steps 250 to 259). The scan is a <b>fixture</b>: the craft is put in a polar orbit 200 km up
-/// and the real <see cref="ScanPass"/> runs over 14 orbits with three made-up scanners (low-resolution altimetry 8 degrees, high-resolution altimetry with biome and resource 5 degrees, low-resolution resource 6 degrees),
+/// and the real <see cref="ScanPass"/> runs over 14 orbits with four made-up scanners (low-resolution altimetry 8 degrees, high-resolution altimetry with biome and resource 5 degrees, low-resolution resource 6 degrees, the imager's visual type 4 degrees, plan 1699),
 /// because the harness craft carries no scanner part (plan 1402's tests fly the part). Then: the rail's Scan map tool opens the window; for each layer every sampled pixel of the texture is dark exactly where the session
 /// says the cell is not scanned; the percentages shown are the session's; with no change in coverage the picture is not rebuilt for 2 s (rebuild count unchanged) and one more orbit rebuilds it once.
 /// <c>scanmap.png</c> is the shot.
@@ -79,6 +79,8 @@ public sealed partial class MapCheck
             new ScannerSpec(ScanBits.AltimetryLoRes, 8.0, 50_000, 500_000, 200_000, false, "fixture lo", 0),
             new ScannerSpec(ScanBits.AltimetryHiRes | ScanBits.Biome | ScanBits.ResourceHiRes, 5.0, 50_000, 500_000, 200_000, false, "fixture hi", 0),
             new ScannerSpec(ScanBits.ResourceLoRes, 6.0, 50_000, 500_000, 200_000, false, "fixture res", 0),
+            // Plan 1699: the imager's visual type (VisualHiRes), covered on the same grid as the others.
+            new ScannerSpec(ScanBits.VisualHiRes, 4.0, 50_000, 500_000, 200_000, false, "fixture imager", 0),
         };
         return ScanPass.Run(_session.ScanMaps, new ScanBody(body.Name ?? "", radius, body.SphereOfInfluenceRadius - radius), specs, t0, t0 + orbits * period, period / 16.0, Sample);
     }
@@ -129,6 +131,7 @@ public sealed partial class MapCheck
                     ScanMapLayer.Altimetry => ScanBits.AltimetryLoRes,
                     ScanMapLayer.Slope => ScanBits.AltimetryHiRes,
                     ScanMapLayer.Biome => ScanBits.Biome,
+                    ScanMapLayer.Imager => ScanBits.VisualHiRes,
                     _ => ScanBits.ResourceLoRes,
                 };
                 var scanned = _session.ScanIsScanned(body, bits, lat, lon)
@@ -262,9 +265,9 @@ public sealed partial class MapCheck
                 _session.SetPrimaryPhysics(new PhysicsState(body.Id, new Vec3(r, 0, 0), new Vec3(0, 0, Math.Sqrt(body.Mu / r)), _session.UniversalTime, phys.Mass));
                 var marked = RunScanOrbits(body, r, 8);
                 var name = body.Name ?? "";
-                _sm["fixture"] = "FIXTURE: polar orbit 200 km, 8 orbits of three made-up scanners through the real ScanPass, " + name + ", resource seed 20261102";
+                _sm["fixture"] = "FIXTURE: polar orbit 200 km, 8 orbits of four made-up scanners through the real ScanPass, " + name + ", resource seed 20261102";
                 _sm["cellsMarked"] = marked;
-                foreach (var (label, bits) in new[] { ("altLo", ScanBits.AltimetryLoRes), ("altHi", ScanBits.AltimetryHiRes), ("biome", ScanBits.Biome), ("resLo", ScanBits.ResourceLoRes), ("resHi", ScanBits.ResourceHiRes) })
+                foreach (var (label, bits) in new[] { ("altLo", ScanBits.AltimetryLoRes), ("altHi", ScanBits.AltimetryHiRes), ("biome", ScanBits.Biome), ("resLo", ScanBits.ResourceLoRes), ("resHi", ScanBits.ResourceHiRes), ("imager", ScanBits.VisualHiRes) })
                     _sm["percent_" + label] = _session.ScanPercent(name, bits);
                 _nextAt = t + 0.5;
                 // PERIAPSIS_SCAN_POLISH_ONLY=1 goes straight to plan 1443's checks (steps 265 on), skipping the big map, overlay and instruments of plans 1404, 1414 and 1416.
@@ -344,6 +347,15 @@ public sealed partial class MapCheck
                 }
                 ScanMapPixelCheck(window!, body, layer, layer.ToString().ToLowerInvariant());
                 _sm[layer.ToString().ToLowerInvariant() + "Text"] = window!.CoverageText;
+                if (layer == ScanMapLayer.Imager)
+                {
+                    // Plan 1699: the imager layer's own coverage, its percent covered and nothing else.
+                    var imagerPercent = _session.ScanPercent(body, ScanBits.VisualHiRes);
+                    var expectedImager = "Imager " + imagerPercent.ToString("0.0", CultureInfo.InvariantCulture) + " % covered";
+                    _sm["imagerPercent"] = imagerPercent;
+                    if (imagerPercent <= 0.0 || window.CoverageText != expectedImager)
+                        Fail("the imager layer should read \"" + expectedImager + "\" with cells covered: " + window.CoverageText);
+                }
                 if (layer == ScanMapLayer.Biome)
                 {
                     // Plan 1678: the readout under the cursor names the biome the session finds there, and the legend lists the body's biomes.

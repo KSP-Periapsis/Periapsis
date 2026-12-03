@@ -39,7 +39,7 @@ public sealed partial class HubView : CanvasLayer
     private readonly Label _hoverHint;
     private readonly FlightMessages _notice = new();
     private Control _root = null!;
-    private readonly PanelContainer _messageRail;
+    private readonly ToolRail _messageRail;
     private readonly Button _messageButton;
     private readonly (PanelContainer Badge, Label Label) _messageBadge;
     private MessageLog? _messages;
@@ -59,39 +59,22 @@ public sealed partial class HubView : CanvasLayer
 
     public HubView()
     {
-        // Plan 364: the message icon at the top right, with the unread count; it opens the message window.
-        var (messageButton, messageIcon) = UiKit.RailButton(ToolIcons.Get(ToolIcons.Message), Txt.Get("#PERI_tool_messages"), Txt.Get("#PERI_tool_messages_tip"));
-        messageButton.Name = "Messages";
-        messageIcon.Modulate = UiTheme.IconTint;
-        UiKit.SetButtonLook(messageButton, UiKit.ButtonLook.Idle);
-        _messageButton = messageButton;
-        _messageBadge = UiKit.AttachBadge(messageButton);
-        // Plan 510: the contracts icon (the flight tool rail's) under the message icon in the same right-hand rail; it opens the same ContractsWindow as the editor and the flight (career games only).
-        var (contractsButton, contractsIcon) = UiKit.RailButton(ToolIcons.Get(ToolIcons.Contract), Txt.Get("#PERI_ed_contracts"), Txt.Get("#PERI_hub_contracts_the_accepted_contracts_and"));
-        contractsButton.Name = "Contracts";
-        contractsIcon.Modulate = UiTheme.IconTint;
-        UiKit.SetButtonLook(contractsButton, UiKit.ButtonLook.Idle);
-        contractsButton.Visible = false;
-        _contractsButton = contractsButton;
-        var railColumn = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        railColumn.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
-        railColumn.AddChild(messageButton);
-        railColumn.AddChild(contractsButton);
-        // Plan 1808 pass A: the mods' tools of the hub, last in the rail (the alarm clock's button was the last one here, and still is). Each button's label, tooltip and
-        // icon come from the tool's contribution; a press toggles the tool's window (the window is made by BindAlarms, once the view is in the tree).
+        // Plan 2015: the hub's right-hand rail is a ToolRail, the flight's rail class (the same tiles and the same layout: it wraps or shrinks when the window is
+        // short, so nothing overlaps). Messages (with the unread count, plan 364), the contracts icon (career games, plan 510), then the mods' tools (plan 1808
+        // pass A); the mods' toolbar buttons join it after them (ExternalSceneHost, through the same rail).
+        _messageRail = new ToolRail(HubRailPressed, stock: false) { Name = "MessageRail" };
+        _messageButton = _messageRail.AddExtra("Messages", Txt.Get("#PERI_tool_messages"), ToolIcons.Get(ToolIcons.Message), Txt.Get("#PERI_tool_messages_tip"));
+        _messageButton.Name = "Messages";
+        _messageBadge = UiKit.AttachBadge(_messageButton);
+        _contractsButton = _messageRail.AddExtra("Contracts", Txt.Get("#PERI_ed_contracts"), ToolIcons.Get(ToolIcons.Contract), Txt.Get("#PERI_hub_contracts_the_accepted_contracts_and"));
+        _contractsButton.Visible = false;
+        // The mods' tools of the hub: a press toggles the tool's window (the window is made by BindAlarms, once the view is in the tree).
         foreach (var tool in ModUi.ToolsFor(ModSurface.Hub))
         {
-            var (button, icon) = UiKit.RailButton(tool.Icon(), Txt.Get(tool.LabelKey), Txt.Get(tool.TooltipKey));
+            var button = _messageRail.AddExtra(tool.Key, Txt.Get(tool.LabelKey), tool.Icon(), Txt.Get(tool.TooltipKey));
             button.Name = tool.ToolId;
-            icon.Modulate = UiTheme.IconTint;
-            UiKit.SetButtonLook(button, UiKit.ButtonLook.Idle);
-            var key = tool.Key;
-            button.Pressed += () => ToggleTool(key);
-            _modButtons[key] = button;
-            railColumn.AddChild(button);
+            _modButtons[tool.Key] = button;
         }
-        _messageRail = UiKit.PillPanel(railColumn, UiTheme.CornerRadius);
-        _messageRail.Name = "MessageRail";
 
         Layer = 2;
         var column = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -147,6 +130,7 @@ public sealed partial class HubView : CanvasLayer
         _settings.Name = "Settings";
         column.AddChild(_settings);
         _title = UiKit.Panel(column, active: true);
+        ModReservedHud.Add(_title); // plan 2036: the space centre card is not covered by a mod window's first show
 
 
         var hoverBox = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -268,17 +252,11 @@ public sealed partial class HubView : CanvasLayer
         _sun.Pressed += () => WarpToDayRequested?.Invoke();
         _resume.Pressed += () => ResumeRequested?.Invoke();
         _settings.Pressed += () => SettingsRequested?.Invoke();
-        _contractsButton.Pressed += () =>
-        {
-            if (ContractsSource?.Invoke() is { } contractsSession)
-                ToggleContracts(contractsSession);
-        };
         _flag.Pressed += () =>
         {
             UiKit.Clicked?.Invoke();
             FlagRequested?.Invoke();
         };
-        _messageButton.Pressed += () => ToggleInbox();
         _root.Resized += Place;
         _title.Resized += Place;
         _messageRail.Resized += Place;
@@ -292,6 +270,9 @@ public sealed partial class HubView : CanvasLayer
 
     /// <summary>The message icon's button.</summary>
     public Button MessageButton => _messageButton;
+
+    /// <summary>Plan 2015: the hub's right-hand rail (the stock tools and the mods' toolbar buttons are in it).</summary>
+    public ToolRail Rail => _messageRail;
 
     /// <summary>The unread count on the message icon, or null while the badge is hidden.</summary>
     public string? MessageBadgeText => _messageBadge.Badge.Visible ? _messageBadge.Label.Text : null;
@@ -540,8 +521,14 @@ public sealed partial class HubView : CanvasLayer
     /// <summary>Plan 1566: the alarm clock window (null until <see cref="BindAlarms"/>): the clock's window among the hub's mod tools.</summary>
     public AlarmClockWindow? AlarmClock => _modWindows?.Window(AlarmClockHead.Key) as AlarmClockWindow;
 
-    /// <summary>Plan 1566: the rail's Alarms button (the clock's button, one of the hub rail's mod tool buttons).</summary>
-    public Button AlarmsButton => _modButtons[AlarmClockHead.Key];
+    /// <summary>
+    /// Plan 1566: the rail's Alarms button (the clock's button, one of the hub rail's mod tool buttons), or null when the bundled alarm clock is switched
+    /// off (plan 2051: the indexer threw KeyNotFoundException there, and the load failed in the space centre's step).
+    /// </summary>
+    public Button? AlarmsButton => _modButtons.TryGetValue(AlarmClockHead.Key, out var button) ? button : null;
+
+    /// <summary>Plan 1642: the clock's hub button, for a scene host that hides it under the stock-clock disabler; null with the alarm clock off.</summary>
+    public Button? ClockButton => AlarmsButton;
 
     /// <summary>
     /// Plan 1566 (plan 1808 pass A: the hub's mod tools): makes the windows of the tools that appear on the hub, for <paramref name="session"/> (call once, after the view is in
@@ -584,6 +571,23 @@ public sealed partial class HubView : CanvasLayer
     /// <summary>Plan 1808 pass A: opens a mod tool's window on the hub (a fired alarm asks for it); the head calls this, not the clock.</summary>
     public void OpenModTool(string key) => ToggleTool(key, true);
 
+    /// <summary>
+    /// Plan 2015: a press on the hub's rail. Messages opens the inbox, Contracts the contracts window (career games); any other id is a mod tool (its key),
+    /// which toggles its window.
+    /// </summary>
+    private void HubRailPressed(string id)
+    {
+        if (id == "Messages")
+            ToggleInbox();
+        else if (id == "Contracts")
+        {
+            if (ContractsSource?.Invoke() is { } contractsSession)
+                ToggleContracts(contractsSession);
+        }
+        else
+            ToggleTool(id);
+    }
+
     /// <summary>Plan 1488: draw order, bottom to top: the building windows (as created), then the messages and contracts windows, then the right-hand button row. Moves only what is out of order.</summary>
     private void RestackAboveBuildings()
     {
@@ -615,6 +619,8 @@ public sealed partial class HubView : CanvasLayer
         // Plan 485: the career bar is the top right corner's (it was the top centre, in the middle of the view); the message rail and the inbox go under it.
         _resourcePill.Position = new Vector2(size.X - margin - _resourcePill.Size.X, margin);
         var railTop = _resourcePill.Visible ? margin + _resourcePill.Size.Y + UiTheme.Px(UiTheme.Gap) : margin;
+        // Plan 2015: the rail fits the space from its top to the window's bottom margin (it wraps or shrinks in a short window, never runs off it).
+        _messageRail.FitTo(Mathf.Max(0f, (float)(size.Y - margin - railTop)));
         _messageRail.Position = new Vector2(size.X - margin - _messageRail.Size.X, railTop);
         // Plan 533: the contracts panel opens left of the right-hand rail (beside its button, as the flight places it), level with the rail's top, inside the screen.
         if (_contractsPanel is not null && !_contractsPanel.Moved)

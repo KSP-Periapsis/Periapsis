@@ -716,6 +716,38 @@ public sealed class GameFolder
         return true;
     }
 
+    /// <summary>
+    /// Plan 1620 (ADR-020, experimental): the scenario modules of an external module provider (the native mod DLL layer), as the provider wrote them
+    /// (<c>SCENARIO</c> nodes); null when the game or the file is missing.
+    /// </summary>
+    public string? ReadExternalScenarios(string? slug)
+    {
+        if (string.IsNullOrEmpty(slug))
+            return null;
+        var path = Path.Combine(GameDirectoryPath(slug!), ExternalScenariosFileName);
+        try
+        {
+            return File.Exists(path) ? File.ReadAllText(path) : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Plan 1620: writes the provider's scenario text. False when the game's folder does not exist.</summary>
+    public bool WriteExternalScenarios(string slug, string text)
+    {
+        var dir = GameDirectoryPath(slug);
+        if (!Directory.Exists(dir))
+            return false;
+        WriteAtomic(Path.Combine(dir, ExternalScenariosFileName), text);
+        return true;
+    }
+
+    /// <summary>Plan 1620: the file a game keeps external scenario modules in.</summary>
+    public const string ExternalScenariosFileName = "modscenarios.cfg";
+
     /// <summary>Delete a single save point (the .sfs, sidecar, and camera files).</summary>
     public void DeleteSavePoint(string slug, string name)
     {

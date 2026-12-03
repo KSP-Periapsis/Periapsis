@@ -11,7 +11,7 @@ Plan 1387 found four defects of the config layer on the Near Future copy, none s
    stock part (`ModuleSystemHeat`, `ModuleSystemHeatColorAnimator`, `ModuleSystemHeatRadiator`, `ModuleAntennaFeed`, `ModuleDataTransmitterFeedeable`; ~30 parts) became known,
    so the pack's own parts using it were not listed inert.
 2. **`it-it.cfg` (F1b).** The file indents with no-break spaces (U+00A0). Our parser skipped only space and tab, so the brace line read as a nameless node.
-3. **`ja.cfg` (F1b), not fixed (owner, 2026-11-02: a mod typo is not ours to accommodate).** A patch closes an inner node with a line holding `]` (typo for `}`); every later brace is one level off and the file ends inside a node.
+3. **`ja.cfg` (F1b), not fixed (owner, 2026-11-02: a mod typo is not ours to accommodate).** A patch closes an inner node with a line holding `]` (typo for `}`); every later brace is one level off and the file ends inside a node. Reported upstream: https://github.com/post-kerbin-mining-corporation/NearFutureLaunchVehicles/issues/155 (filed by the owner 2026-11-18). Plan 1779 now drops the block left open at end of file and loads the rest.
 4. **Comma name lists (F1c).** `@PART[a,b,*]` was read as one name.
 
 ## Decisions

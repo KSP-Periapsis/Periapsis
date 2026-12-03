@@ -201,6 +201,31 @@ PART
     // ── Block 4: GimbalSpec ─────────────────────────────────────────────
 
     [Fact]
+    public void TryParseGimbal_per_direction_range_gives_a_pitch_only_nozzle_its_pitch_and_no_yaw()
+    {
+        // Plan 2112: a mod's vectoring jet (B9's F119) writes gimbalRange = 0 and only gimbalRangeXP = 20; the cone read from gimbalRange alone was 0 and it never vectored.
+        var def = PartDefinition.Parse("PART\n{\n name = jet\n mass = 1\n MODULE\n {\n  name = ModuleGimbal\n  gimbalTransformName = thrust_transform\n  gimbalRange = 0\n  gimbalRangeXP = 20\n }\n}");
+        Assert.True(EnginePartData.TryParseGimbal(def, out var specs));
+        Assert.Equal(20.0, specs[0].GimbalRangeDegrees, 9);
+        Assert.Equal(20.0, specs[0].PitchDegrees, 9);
+        Assert.Equal(0.0, specs[0].YawDegrees, 9);
+
+        // The pairs: the larger of each, and a uniform range still covers an axis that names none.
+        def = PartDefinition.Parse("PART\n{\n name = jet\n mass = 1\n MODULE\n {\n  name = ModuleGimbal\n  gimbalTransformName = t\n  gimbalRange = 3\n  gimbalRangeYP = 6\n  gimbalRangeYN = 8\n }\n}");
+        Assert.True(EnginePartData.TryParseGimbal(def, out specs));
+        Assert.Equal(3.0, specs[0].PitchDegrees, 9);
+        Assert.Equal(8.0, specs[0].YawDegrees, 9);
+        Assert.Equal(8.0, specs[0].GimbalRangeDegrees, 9);
+
+        // A stock-style uniform range is unchanged and carries no per-axis values.
+        def = PartDefinition.Parse("PART\n{\n name = jet\n mass = 1\n MODULE\n {\n  name = ModuleGimbal\n  gimbalTransformName = t\n  gimbalRange = 10\n }\n}");
+        Assert.True(EnginePartData.TryParseGimbal(def, out specs));
+        Assert.Null(specs[0].PitchRangeDegrees);
+        Assert.Null(specs[0].YawRangeDegrees);
+        Assert.Equal(10.0, specs[0].YawDegrees, 9);
+    }
+
+    [Fact]
     public void TryParseGimbal_single_module()
     {
         var text = @"

@@ -120,6 +120,22 @@ public class LiveMassRefreshTests
     }
 
     [Fact]
+    public void What_a_mods_module_added_to_a_part_stays_in_its_mass_through_a_refresh()
+    {
+        var (asm, inv, dry) = Fixture();
+        var scratch = new Dictionary<string, double>();
+        // A mod's module put 300 kg into the forward tank part in flight (CraftAssemblyPart.ExternalMassKg is part of MassKg).
+        var parts = asm.Parts.ToList();
+        var at = parts.FindIndex(p => p.PartInstanceId == "tnk_3");
+        parts[at] = parts[at] with { MassKg = parts[at].MassKg + 300.0, ExternalMassKg = 300.0 };
+        Assert.Null(LiveMassRefresh.Refresh(parts, inv, dry, scratch, force: true)); // already what the formula says: nothing to do
+        var fresh = LiveMassRefresh.Refresh(parts, Drain(inv, "tnk_3"), dry, scratch, force: true);
+        Assert.NotNull(fresh);
+        Assert.Equal(100.0 + 300.0, fresh![at].MassKg!.Value, 9); // dry 100 + contents 0 + the added 300 (negative control: 100 without the field)
+        Assert.Equal(300.0, fresh[at].ExternalMassKg, 9);
+    }
+
+    [Fact]
     public void A_change_under_the_threshold_keeps_the_list()
     {
         var (asm, inv, dry) = Fixture();

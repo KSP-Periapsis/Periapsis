@@ -15,8 +15,8 @@ namespace Periapsis.Sim.Tests;
 
 /// <summary>
 /// Plan 1392: crafts of Near Future parts that declare stock modules only (the 281 "A" parts of plan 1387) built as stacks, spawned on the pad and run for a few seconds with the throttle open,
-/// checked by numbers against the part configs (thrust, fuel flow from thrust and Isp, mass from part masses and resource amounts). On the modded copy (<c>KspCorpus.RealInstallRoot</c>;
-/// returns early without the Near Future folders and the stock pod).
+/// checked by numbers against the part configs (thrust, fuel flow from thrust and Isp, mass from part masses and resource amounts). On the modded copy (<c>ModTier.Root</c>;
+/// skipped without the Near Future folders).
 /// </summary>
 [Trait("Tier", "Install")]
 public class ModNearFutureFlightTests
@@ -26,11 +26,11 @@ public class ModNearFutureFlightTests
 
     public ModNearFutureFlightTests(ITestOutputHelper output) => _out = output;
 
-    private static string? Root()
-    {
-        var real = KspCorpus.RealInstallRoot;
-        return real != null && Directory.Exists(Path.Combine(real, "GameData", "NearFutureLaunchVehicles")) && Directory.Exists(Path.Combine(real, "GameData", "NearFuturePropulsion")) ? real : null;
-    }
+    private const string LaunchVehicles = "NearFutureLaunchVehicles";
+    private const string Propulsion = "NearFuturePropulsion";
+    private const string Exploration = "NearFutureExploration";
+
+    private static string Root() => ModTier.RootRequired(LaunchVehicles, Propulsion);
 
     private static AttachmentNode Node(PartDefinition part, string key)
     {
@@ -162,14 +162,12 @@ public class ModNearFutureFlightTests
         return (PartCatalogue.FromDatabase(database).Catalogue, Periapsis.Sim.Config.ResourceDefinitionConfig.DensitiesKgPerUnit(database));
     }
 
-    [InstallTheory]
+    [ModTheory(LaunchVehicles, Propulsion, Exploration)]
     [InlineData("nflv-tank-rs84", "mk1pod_v2", "nflv-fueltank-5-4", "nflv-engine-rs84-1", true)]
     [InlineData("nfex-tank-m1d", "mk1pod_v2", "nfex-fueltank-stack-medium-1", "nflv-engine-m1d-1", true)]
     public void A_Near_Future_tank_and_engine_under_a_stock_pod_lifts_off_with_the_thrust_and_flow_of_its_config(string title, string pod, string tank, string engine, bool hop)
     {
         var root = Root();
-        if (root == null)
-            return;
         var (catalogue, densities) = Load(root);
         var folder = FreshFolder();
         var craft = WriteStack(catalogue, folder, title, pod, tank, engine);
@@ -184,12 +182,10 @@ public class ModNearFutureFlightTests
     /// The 52 against 49 of plan 1388: the harness counts a part when any module name starts with <c>ModuleB9</c>, the census when a module is named <c>ModuleB9PartSwitch</c>. The three extra
     /// parts carry another B9 module (<c>ModuleB9DisableTransform</c>) and no part switch.
     /// </summary>
-    [InstallFact]
+    [ModFact(LaunchVehicles, Propulsion)]
     public void The_two_B9_counts_of_Launch_Vehicles_differ_by_the_parts_with_only_another_B9_module()
     {
         var root = Root();
-        if (root == null)
-            return;
         var (catalogue, _) = Load(root);
         var parts = catalogue.Parts.Where(p => p.SourceNode.SourceFile is { } s && s.StartsWith("NearFutureLaunchVehicles/", StringComparison.Ordinal)).ToList();
         var prefix = parts.Where(p => ModuleSupport.ModuleNamesOf(p).Any(n => n.StartsWith("ModuleB9", StringComparison.Ordinal))).ToList();
@@ -200,12 +196,10 @@ public class ModNearFutureFlightTests
     }
 
     /// <summary>An ion engine of the Propulsion pack on a probe core, a battery and a xenon tank: the thrust is the config's, the xenon flow follows thrust over Isp, electric charge falls.</summary>
-    [InstallFact]
+    [ModFact(LaunchVehicles, Propulsion, Exploration)]
     public void A_Near_Future_ion_probe_burns_xenon_and_charge_at_the_rate_of_its_config()
     {
         var root = Root();
-        if (root == null)
-            return;
         var (catalogue, densities) = Load(root);
         var folder = FreshFolder();
         var craft = WriteStack(catalogue, folder, "nf-ion-probe", "nfex-probe-chfr-1", "battery-125", "xenon-125-1", "ionXenon-0625-3");

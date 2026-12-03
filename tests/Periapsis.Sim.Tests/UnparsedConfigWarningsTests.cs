@@ -24,12 +24,34 @@ public sealed class UnparsedConfigWarningsTests
             File.WriteAllText(Path.Combine(root, "ModA", "broken.cfg"), "PART\n{\n  name = broken\n  MODULE\n  {\n    name = ModuleX\n  }\n");
             var database = ConfigDatabase.Build(root, applyPatches: false);
 
-            var lines = BootstrapData.UnparsedFileWarnings(database);
+            // Plan 1779: an unclosed block at end of file is dropped, the file still loads; it is named as a dropped block, not as an unparsed file.
+            Assert.Empty(BootstrapData.UnparsedFileWarnings(database));
+            var line = Assert.Single(BootstrapData.DroppedBlockWarnings(database));
+            Assert.StartsWith("[Periapsis] Config block not loaded (not closed before end of file): ModA/broken.cfg line 1: 'PART'", line, StringComparison.Ordinal);
+            Assert.Equal(new[] { "broken.cfg", "good.cfg" }, database.ParsedFiles.Select(f => Path.GetFileName(f.RelativePath)).OrderBy(n => n, StringComparer.Ordinal));
+            Assert.Empty(database.Files.Single(f => f.RelativePath == "ModA/broken.cfg").File!.Nodes);
+            Assert.Single(database.Files.Single(f => f.RelativePath == "ModA/good.cfg").File!.Nodes);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, true);
+        }
+    }
 
-            var line = Assert.Single(lines);
-            Assert.StartsWith("[Periapsis] Config file not loaded (parse error): ModA/broken.cfg: ", line, StringComparison.Ordinal);
-            Assert.Contains("Unclosed node 'PART'", line, StringComparison.Ordinal);
-            Assert.DoesNotContain("good.cfg", string.Join("\n", lines), StringComparison.Ordinal);
+    [Fact]
+    public void A_file_refused_for_an_unclosed_orphan_brace_is_still_named_as_unparsed()
+    {
+        var root = Path.Combine(TestTemp.Root, "periapsis-1779-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            File.WriteAllText(Path.Combine(root, "orphan.cfg"), "GOOD\n{\n  x = 1\n}\n{\n  y = 2\n");
+            var database = ConfigDatabase.Build(root, applyPatches: false);
+
+            var line = Assert.Single(BootstrapData.UnparsedFileWarnings(database));
+            Assert.StartsWith("[Periapsis] Config file not loaded (parse error): orphan.cfg: ", line, StringComparison.Ordinal);
+            Assert.Empty(BootstrapData.DroppedBlockWarnings(database));
         }
         finally
         {

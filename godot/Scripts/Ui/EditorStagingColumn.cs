@@ -126,15 +126,39 @@ public sealed partial class EditorStagingColumn : Control
         column.AddChild(_footer);
 
         _panel = UiKit.Panel(column);
+        ModReservedHud.Add(_panel); // plan 2036: the staging panel (the control itself covers the editor) is what a mod window first shown over it moves off
         _panel.Name = "StagingPanel";
         _panel.MouseFilter = MouseFilterEnum.Stop;
         _panel.SetAnchorsPreset(LayoutPreset.RightWide);
-        _panel.OffsetLeft = -UiTheme.Px(UiTheme.Margin + UiTheme.EditorStagingWidth);
-        _panel.OffsetRight = -UiTheme.Px(UiTheme.Margin);
+        PlacePanel();
         _panel.OffsetTop = UiTheme.Px(UiTheme.EditorStagingTop);
         _panel.OffsetBottom = -UiTheme.Px(UiTheme.Margin);
         AddChild(_panel);
         Refresh(force: true);
+    }
+
+    private float _rightReserve;
+
+    /// <summary>
+    /// Plan 2015: the width the staging panel leaves free at the right edge (the editor's mod launcher rail, when it has buttons, is there). The panel moves
+    /// left by it and keeps its width; it does not overlap the rail.
+    /// </summary>
+    public float RightReserve
+    {
+        get => _rightReserve;
+        set
+        {
+            _rightReserve = Mathf.Max(0f, value);
+            PlacePanel();
+        }
+    }
+
+    private void PlacePanel()
+    {
+        if (_panel is null)
+            return;
+        _panel.OffsetLeft = -UiTheme.Px(UiTheme.Margin + UiTheme.EditorStagingWidth) - _rightReserve;
+        _panel.OffsetRight = -UiTheme.Px(UiTheme.Margin) - _rightReserve;
     }
 
     /// <summary>Plan 592: the body dropdown (default the home body) and the altitude dropdown (sea level ... vacuum) the stage readout is computed for.</summary>

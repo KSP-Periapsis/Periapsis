@@ -18,8 +18,20 @@ public sealed partial class LogRing : Logger
 
     private static readonly object Gate = new();
     private static readonly Queue<string> Lines = new();
+    private static readonly List<string> Head = new();
+
+    /// <summary>Plan 2019: how many of the first lines the run logged are kept (<see cref="HeadLines"/>).</summary>
+    public const int HeadCapacity = 40;
     private static readonly Dictionary<string, int> EngineErrors = new();
+    private static readonly Dictionary<string, int> Problems = new();
+    private static int ProblemTotal;
     private static LogRing? _instance;
+
+    /// <summary>Plan 2019: how many distinct warning and error texts the whole-log tally keeps.</summary>
+    public const int ProblemKindCapacity = 500;
+
+    /// <summary>Plan 2019: the longest text of a warning or error the tally keeps as its key.</summary>
+    public const int ProblemTextLength = 400;
 
     /// <summary>Plan 1702: how many engine errors (not warnings) were logged since the process started, every kind.</summary>
     public static int EngineErrorTotal
@@ -36,6 +48,30 @@ public sealed partial class LogRing : Logger
     {
         lock (Gate)
             return EngineErrors.OrderByDescending(e => e.Value).Select(e => e.Value + " x " + e.Key).ToList();
+    }
+
+    /// <summary>
+    /// Plan 2019: the warning and error lines of the whole process so far (not only the lines kept above): the total, and each distinct text with its count
+    /// (the first <see cref="ProblemKindCapacity"/> texts; later new texts are counted in the total only). The "Report bug" groups these by scrubbed text.
+    /// </summary>
+    public static (int Total, List<(string Text, int Count)> Kinds) ProblemLog()
+    {
+        lock (Gate)
+            return (ProblemTotal, Problems.Select(p => (p.Key, p.Value)).ToList());
+    }
+
+    /// <summary>Plan 2019: an error or warning line counted by its text (the first line of it, cut to <see cref="ProblemTextLength"/>).</summary>
+    private static void CountProblem(string line)
+    {
+        var first = line.Split('\n')[0].TrimEnd('\r');
+        if (first.Length > ProblemTextLength)
+            first = first.Substring(0, ProblemTextLength);
+        lock (Gate)
+        {
+            ProblemTotal++;
+            if (Problems.ContainsKey(first) || Problems.Count < ProblemKindCapacity)
+                Problems[first] = Problems.GetValueOrDefault(first) + 1;
+        }
     }
 
     /// <summary>Starts keeping the log. Safe to call again.</summary>
@@ -65,13 +101,17 @@ public sealed partial class LogRing : Logger
         Add(error ? "ERROR: " + message : message);
         // Plan 2079: an exception the engine printed as a plain error line (a signal callback's) ends a harness run that cannot go on.
         if (error)
+        {
+            CountProblem("ERROR: " + message);
             HarnessRunGuard.OnEngineError(message);
+        }
     }
 
     public override void _LogError(string function, string file, int line, string code, string rationale, bool editorNotify, int errorType, Godot.Collections.Array<ScriptBacktrace> scriptBacktraces)
     {
         var text = (string.IsNullOrEmpty(rationale) ? code : rationale) + " (" + function + ", " + System.IO.Path.GetFileName(file) + ":" + line + ")";
         Add((errorType == 1 ? "WARNING: " : "ERROR: ") + text);
+        CountProblem((errorType == 1 ? "WARNING: " : "ERROR: ") + text);
         if (errorType == 1)
             return;
         HarnessRunGuard.OnEngineError(string.IsNullOrEmpty(rationale) ? code : rationale);
@@ -83,6 +123,16 @@ public sealed partial class LogRing : Logger
         }
     }
 
+    /// <summary>
+    /// Plan 2019: the first lines the process logged (the version line and the start of the mod load), kept whatever comes after: the report's log.txt
+    /// starts with them, so a load that failed at the start is in the report even when the tail has moved past it.
+    /// </summary>
+    public static List<string> HeadLines()
+    {
+        lock (Gate)
+            return new List<string>(Head);
+    }
+
     /// <summary>Adds text as lines (a message may hold several); the oldest go when over <see cref="Capacity"/>.</summary>
     public static void Add(string text)
     {
@@ -91,6 +141,8 @@ public sealed partial class LogRing : Logger
             foreach (var raw in text.Split('\n'))
             {
                 var line = raw.TrimEnd('\r');
+                if (line.Length > 0 && Head.Count < HeadCapacity)
+                    Head.Add(line);
                 if (line.Length == 0)
                     continue;
                 Lines.Enqueue(line);

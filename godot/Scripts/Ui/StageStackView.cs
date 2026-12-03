@@ -75,6 +75,7 @@ public sealed partial class StageStackView : VBoxContainer
 
     public StageStackView(StageIconAtlas atlas)
     {
+        ModReservedHud.Add(this); // plan 2036: the flight's staging panel is not covered by a mod window's first show
         _atlas = atlas;
         MouseFilter = MouseFilterEnum.Ignore;
         AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.StageCardGap));

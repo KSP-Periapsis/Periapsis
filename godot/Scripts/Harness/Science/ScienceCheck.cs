@@ -63,7 +63,8 @@ public sealed partial class ScienceCheck
         _scriptName = string.Equals(script, "eva", StringComparison.OrdinalIgnoreCase) ? "eva" : string.Equals(script, "kits", StringComparison.OrdinalIgnoreCase) ? "kits"
             : string.Equals(script, "archive", StringComparison.OrdinalIgnoreCase) ? "archive" : string.Equals(script, "transmit", StringComparison.OrdinalIgnoreCase) ? "transmit"
             : string.Equals(script, "transmitall", StringComparison.OrdinalIgnoreCase) ? "transmitall" : string.Equals(script, "lab", StringComparison.OrdinalIgnoreCase) ? "lab"
-            : string.Equals(script, "construction", StringComparison.OrdinalIgnoreCase) ? "construction" : "pad";
+            : string.Equals(script, "construction", StringComparison.OrdinalIgnoreCase) ? "construction"
+            : string.Equals(script, "modroundtrip", StringComparison.OrdinalIgnoreCase) ? "modroundtrip" : "pad";
         // Plan 1532: a script a mod head adds (mods/<ModName>/Head) takes its name; the built-in names above win.
         var modScript = _scriptName == "pad" && !string.Equals(script, "pad", StringComparison.OrdinalIgnoreCase) ? ModHeads.FindScienceScript(script) : null;
         if (modScript is not null)
@@ -74,6 +75,8 @@ public sealed partial class ScienceCheck
         }
         else if (_scriptName == "construction")
             BuildConstructionScript();
+        else if (_scriptName == "modroundtrip")
+            BuildModRoundTripScript(); // plan 1647 (ScienceCheck.ModRoundTrip.cs)
         else if (_scriptName == "eva")
             BuildEvaScript();
         else if (_scriptName == "kits")
@@ -147,8 +150,13 @@ public sealed partial class ScienceCheck
     private string FirstPart(int vessel, string startsWith) =>
         _session.World.Vessels[vessel].AssemblyParts!.FirstOrDefault(p => p.PartName.StartsWith(startsWith, StringComparison.Ordinal)).PartInstanceId ?? "";
 
-    private PartWindow? OpenWindow(int vessel, string part) =>
-        _hud.Windows!.Find(vessel, part) ?? (_hud.Windows.Open(vessel, part, new Vector2(320, 180)) == "opened" ? _hud.Windows.Find(vessel, part) : null);
+    /// <summary>The part's window, opened when it is not, and drawn over the other windows (plan 1617: a shot of a part's window showed an older window on top).</summary>
+    private PartWindow? OpenWindow(int vessel, string part)
+    {
+        var window = _hud.Windows!.Find(vessel, part) ?? (_hud.Windows.Open(vessel, part, new Vector2(320, 180)) == "opened" ? _hud.Windows.Find(vessel, part) : null);
+        window?.MoveToFront();
+        return window;
+    }
 
     private static void Press(Button? button) => button?.EmitSignal(BaseButton.SignalName.Pressed);
 

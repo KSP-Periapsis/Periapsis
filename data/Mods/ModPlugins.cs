@@ -119,6 +119,11 @@ public static class ModPlugins
         return resolved;
     }
 
+    /// <summary>Plan 1649: every installed mod's <see cref="IPeriapsisMod.PatchGuards"/>.</summary>
+    public static IReadOnlyList<PatchGuard> PatchGuards => FoundGuards.Value;
+
+    private static readonly Lazy<IReadOnlyList<PatchGuard>> FoundGuards = new(() => Installed.SelectMany(m => m.PatchGuards).ToList(), LazyThreadSafetyMode.ExecutionAndPublication);
+
     private static readonly Lazy<IReadOnlyList<Assembly>> FoundAssemblies = new(LoadAssemblies, LazyThreadSafetyMode.ExecutionAndPublication);
 
     /// <summary>Plan 1532: every mod assembly (<c>Periapsis.Mod.*</c>, loaded or beside the program), in name order: the Sim projects and the Head projects. A head-side registry (<c>ModHeads</c>) scans these for its own interface.</summary>
@@ -130,7 +135,10 @@ public static class ModPlugins
         foreach (var assembly in Assemblies)
             foreach (var type in assembly.GetTypes().OrderBy(t => t.FullName, StringComparer.Ordinal))
                 if (!type.IsAbstract && !type.IsInterface && typeof(IPeriapsisMod).IsAssignableFrom(type))
+                {
+                    // Plan 2029: every mod found; a switched-off bundled mod is left out of Installed, not out of Discovered (its save files still travel).
                     mods.Add((IPeriapsisMod)(Activator.CreateInstance(type) ?? throw new InvalidOperationException("Mod " + type.FullName + " could not be created.")));
+                }
         return mods;
     }
 

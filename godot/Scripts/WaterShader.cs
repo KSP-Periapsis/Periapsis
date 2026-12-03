@@ -71,7 +71,11 @@ public static class WaterShader
         .Replace("float column = max(length(behind) - view_dist, 0.0);", "float column = 1.0e4;")
         .Replace("float far_water = max(smoothstep(4.0, 30.0, footprint), smoothstep(800.0, 1600.0, view_dist));", "float far_water = 1.0;")
         .Replace("ALPHA = mix(clamp(max(mix(0.0, 0.96, opacity_depth), foam * 0.9) * smoothstep(0.0, 0.25, column), 0.0, 1.0), 1.0, far_water);", "")
-        .Replace("if (!FRONT_FACING && water_under < 0.5) { discard; }", "");
+        .Replace("if (!FRONT_FACING && water_under < 0.5) { discard; }", "")
+        // Plan 1675: the under-sea ceiling's alpha too (back faces are culled here, so the branch never runs). Any write of ALPHA in the code puts the
+        // material in Godot's transparent pass; with it left in, this "opaque" water was sorted after the cloud shells (whose centre is the body's) and
+        // drew over them: clouds showed over land and not over the sea.
+        .Replace("ALPHA = 0.88;", "");
 
     private static readonly string Code = @"
 shader_type spatial;

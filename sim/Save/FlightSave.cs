@@ -165,6 +165,7 @@ public static class FlightSave
             coreEnergies: ExtractPartDoubles(vessel, "PERIAPSIS_CORE_ENERGY"))
         {
             SpaceObjectNode = spaceObjectNode,
+            ExternalModuleStates = Periapsis.Sim.World.ExternalModules.Parse(FirstPair(vessel, Periapsis.Sim.World.ExternalModules.SaveKey)),
             Pid = FirstPair(vessel, "pid") is { Length: > 0 } pid ? pid : null,
             ControlPartId = FirstPair(vessel, "ref") is { Length: > 0 } refId ? refId : null,
         };

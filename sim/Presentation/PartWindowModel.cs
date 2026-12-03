@@ -41,8 +41,20 @@ public readonly record struct PartWindowThrustRow(double Limit)
 /// A labelled slider over a range of real values (plan 432: a servo's target, speed, soft limits, spring and damper): <see cref="Id"/> is the action a change runs with the new value in the range's own unit. A
 /// <see cref="ViewOnly"/> slider (the range-of-motion preview) is handled by the head and never changes the draft.
 /// </summary>
-public readonly record struct PartWindowSliderRow(string Id, string Label, double Value, double Min, double Max, string Unit, bool ViewOnly = false)
+public readonly record struct PartWindowSliderRow(string Id, string Label, double Value, double Min, double Max, string Unit, bool ViewOnly = false, IReadOnlyList<double>? Stops = null, double Step = 0.0)
 {
+    /// <summary>
+    /// Plan 2111: a value on the slider: clamped to the range and, when the row has a <see cref="Step"/>, snapped to it from the minimum (a float range's
+    /// <c>stepIncrement</c>). A row with no step (or one with <see cref="Stops"/>, which the head snaps to its stops) keeps the value as given.
+    /// </summary>
+    public double Snap(double value)
+    {
+        value = System.Math.Clamp(value, Min, System.Math.Max(Min, Max));
+        if (Step > 0.0 && Stops is null)
+            value = System.Math.Min(Max, Min + System.Math.Round((value - Min) / Step) * Step);
+        return value;
+    }
+
     /// <summary>The slider's position, 0 to 1.</summary>
     public double Fraction => Max > Min ? System.Math.Clamp((Value - Min) / (Max - Min), 0.0, 1.0) : 0.0;
 
@@ -51,6 +63,19 @@ public readonly record struct PartWindowSliderRow(string Id, string Label, doubl
 
     /// <summary>The value at a slider position, 0 to 1.</summary>
     public double ValueAt(double fraction) => Min + System.Math.Clamp(fraction, 0.0, 1.0) * (Max - Min);
+}
+
+/// <summary>
+/// Plan 2111: a labelled option chooser (a mod field the original draws with left and right arrows and the current option's name): <see cref="Index"/> is the
+/// current option in <see cref="Options"/>; a change runs <see cref="Id"/> with the new option index.
+/// </summary>
+public readonly record struct PartWindowChoiceRow(string Id, string Label, IReadOnlyList<string> Options, int Index)
+{
+    /// <summary>The current option's label (empty when the index is outside the list).</summary>
+    public string Current => Index >= 0 && Index < Options.Count ? Options[Index] : "";
+
+    /// <summary>The option index one step from the current one (<paramref name="delta"/> -1 or +1), wrapping round the ends as the original's arrows do.</summary>
+    public int Stepped(int delta) => Options.Count == 0 ? 0 : ((Index + delta) % Options.Count + Options.Count) % Options.Count;
 }
 
 /// <summary>
@@ -138,6 +163,9 @@ public sealed partial class PartWindowModel
     /// <summary>Plan 432 (editor only): the sliders of a servo or rotor, in order. Empty for any other part.</summary>
     public List<PartWindowSliderRow> Sliders { get; } = new();
 
+    /// <summary>Plan 2111: the option choosers of a mod's fields (an option list, not a number), drawn with arrows and the current option's name.</summary>
+    public List<PartWindowChoiceRow> Choices { get; } = new();
+
     /// <summary>The caption above <see cref="Sliders"/>, or null.</summary>
     public string? SlidersTitle { get; set; }
 
@@ -171,6 +199,7 @@ public sealed partial class PartWindowModel
         foreach (var r in Resources) sb.Append("R:").Append(r.Name).Append(r.Editable ? ":e" : "").Append('|');
         if (Thrust.HasValue) sb.Append("thr|");
         foreach (var s in Sliders) sb.Append("S:").Append(s.Id).Append(s.ViewOnly ? ":v" : "").Append('|');
+        foreach (var c in Choices) sb.Append("C:").Append(c.Id).Append('=').Append(c.Index).Append(':').Append(string.Join(",", c.Options)).Append('|');
         if (Variant is { } v)
         {
             sb.Append("V:");
@@ -431,8 +460,7 @@ public sealed partial class PartWindowModel
         // Plan 447 (inventory steps 4 and 5): this part's slots; beside them, when a person is outside, the person's own so items drag between the two.
         if (session.InventoryRowOf(vi, pid) is { } slots)
         {
-            m.Inventory = session.CarriedRow() is { } own && own.OwnerVessel == vi && string.Equals(own.OwnerPart, pid, StringComparison.Ordinal) ? slots with { Placeable = true } : slots;
-            if (vi !=DemoFreePlaySession.PrimaryVesselIndex && session.CarriedRow() is { } carried)
+            m.Inventory = session.CarriedRow() is { } own && own.OwnerVessel == vi && string.Equals(own.OwnerPart, pid, StringComparison.Ordinal) ? slots with { Placeable = true } : slots;            if (vi !=DemoFreePlaySession.PrimaryVesselIndex && session.CarriedRow() is { } carried)
             {
                 m.Carried = carried;
                 var hasCarried = carried.Cells.Any(c => c.PartName is not null);
@@ -494,6 +522,13 @@ public sealed partial class PartWindowModel
         foreach (var (_, fields, _) in session.GetModuleStatuses(vi, pid))
             foreach (var field in fields)
                 m.Info.Add(new PartWindowInfoRow(field.Label, field.Label + ": " + field.Value)); // plan 1697: a readout stays visible (not in the Modules group)
+        // Plan 1614: a mod DLL's own readouts and sliders (its switches are buttons, with the actions below). Nothing without a provider.
+        // Plan 1697: the readouts are ordinary rows (no Modules section), always visible; the Modules group holds the name list only.
+        foreach (var (label, value) in session.ExternalReadouts(vi, pid))
+            m.Info.Add(new PartWindowInfoRow("ext:" + label, label + ": " + value));
+        foreach (var field in session.ExternalFields(vi, pid))
+            if (field.Kind == Periapsis.Sim.World.ExternalFieldKind.Slider)
+                m.Sliders.Add(new PartWindowSliderRow(DemoFreePlaySession.ActionExternalFieldPrefix + field.Id, field.Label, field.Value, field.Min, field.Max, ""));
 
         // Plan 432: a servo's joint, its target and what it draws.
         if (session.GetServoInfo(vi, pid) is { } servoInfo)

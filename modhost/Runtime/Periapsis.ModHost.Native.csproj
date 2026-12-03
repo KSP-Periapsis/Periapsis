@@ -1,0 +1,56 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SPDX-License-Identifier: Apache-2.0 -->
+  <!-- Copyright 2026 Onack and the Periapsis contributors -->
+
+  <!--
+    Plan 1610 (ADR-020): the native mod DLL layer's runtime: loads a mod's own compiled DLL into its load context, binds it to the
+    stand-in assemblies under ../Stubs, registers its part modules, and mirrors our data and sim into the stand-in world. No engine
+    reference (ADR-002). Off unless PERIAPSIS_MODHOST_NATIVE=1 (NativeModules.Enabled).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Periapsis.ModHost.Native</RootNamespace>
+    <AssemblyName>Periapsis.ModHost.Native</AssemblyName>
+    <Description>Runs mods' own compiled part modules through stand-in assemblies (plan 1610, experimental).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Plan 1645: the bundle reader moved to the data layer (data/Bundles) so mods/<Mod>/Sim can read bundles too. -->
+    <Using Include="Periapsis.Data.Bundles" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\sim\Periapsis.Sim.csproj" />
+    <!-- Plan 1730: the planet packs and visual overlays the native host registers (NativeBodySources). -->
+    <ProjectReference Include="..\Bodies\Periapsis.ModHost.Native.Bodies.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.CoreModule\UnityEngine.CoreModule.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine\UnityEngine.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.AnimationModule\UnityEngine.AnimationModule.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.PhysicsModule\UnityEngine.PhysicsModule.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.InputLegacyModule\UnityEngine.InputLegacyModule.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.IMGUIModule\UnityEngine.IMGUIModule.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.TextRenderingModule\UnityEngine.TextRenderingModule.csproj" />
+    <ProjectReference Include="..\Stubs\Assembly-CSharp\Assembly-CSharp.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.UIModule\UnityEngine.UIModule.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.UI\UnityEngine.UI.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.AssetBundleModule\UnityEngine.AssetBundleModule.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.ImageConversionModule\UnityEngine.ImageConversionModule.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.AudioModule\UnityEngine.AudioModule.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.Physics2DModule\UnityEngine.Physics2DModule.csproj" />    <ProjectReference Include="..\Stubs\UnityEngine.ParticleSystemModule\UnityEngine.ParticleSystemModule.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.VehiclesModule\UnityEngine.VehiclesModule.csproj" />
+    <ProjectReference Include="..\Stubs\Assembly-CSharp-firstpass\Assembly-CSharp-firstpass.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.UnityWebRequestWWWModule\UnityEngine.UnityWebRequestWWWModule.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.UnityWebRequestModule\UnityEngine.UnityWebRequestModule.csproj" />
+    <ProjectReference Include="..\Stubs\UnityEngine.UnityWebRequestTextureModule\UnityEngine.UnityWebRequestTextureModule.csproj" />
+    <ProjectReference Include="..\Stubs\0Harmony\0Harmony.csproj" />
+    <ProjectReference Include="..\Stubs\Scale_Redist\Scale_Redist.csproj" />
+    <ProjectReference Include="..\Stubs\Unity.Mathematics\Unity.Mathematics.csproj" />
+    <ProjectReference Include="..\Stubs\Unity.Burst\Unity.Burst.csproj" />
+    <!-- Plan 1635: framework shims are never compiled against (their type names are the framework's); the DLL is copied and resolved by name. -->
+    <ProjectReference Include="..\Stubs\FrameworkShims\FrameworkShims.csproj" ReferenceOutputAssembly="false" OutputItemType="Content" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

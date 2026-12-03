@@ -70,6 +70,8 @@ public static class PartVisibility
         public bool CradleOnly;
         /// <summary>Plan 1534: the comma separated model objects a module let go of (not drawn), and the objects this part IS (the only ones drawn).</summary>
         public string? JettisonedObjects, JettisonOnly;
+        /// <summary>Plan 1763: the comma separated model objects a module of the part turned off (not drawn), as the sim reports them.</summary>
+        public string? HiddenModelObjects;
     }
 
     /// <summary>
@@ -119,14 +121,16 @@ public static class PartVisibility
 
     /// <summary><see cref="Apply"/> unless this model already shows exactly that (the same variant and the same occupancy under its bottom node).</summary>
     public static void ApplyIfChanged(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null,
-        bool shroudHidden = false, bool cradleReleased = false, bool cradleOnly = false, string? jettisonedObjects = null, string? jettisonOnly = null)
+        bool shroudHidden = false, bool cradleReleased = false, bool cradleOnly = false, string? jettisonedObjects = null, string? jettisonOnly = null,
+        string? hiddenModelObjects = null)
     {
         if (Applied.TryGetValue(clone, out var memo) && memo.Valid && memo.BottomOccupied == bottomOccupied && memo.ShroudHidden == shroudHidden
+            && string.Equals(memo.HiddenModelObjects, hiddenModelObjects, StringComparison.Ordinal)
             && memo.CradleReleased == cradleReleased && memo.CradleOnly == cradleOnly
             && string.Equals(memo.JettisonedObjects, jettisonedObjects, StringComparison.Ordinal) && string.Equals(memo.JettisonOnly, jettisonOnly, StringComparison.Ordinal)
             && string.Equals(memo.Variant, variantName, StringComparison.Ordinal) && B9PartSwitch.SameChoices(memo.B9, b9Choices))
             return;
-        Apply(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden, cradleReleased, cradleOnly, jettisonedObjects, jettisonOnly);
+        Apply(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden, cradleReleased, cradleOnly, jettisonedObjects, jettisonOnly, hiddenModelObjects);
     }
 
     /// <summary>
@@ -160,7 +164,8 @@ public static class PartVisibility
 
     /// <summary>
     /// Plan 1472: hides the objects a part's installed mods say are never drawn (plan 1525, <see cref="Periapsis.Data.Mods.ModPlugins.HiddenObjectsOf"/>: a mod's placeholder, such as the depth-mask disc of an air intake that the
-    /// mod's own module turns into a depth mask that draws no colour). Called once on a freshly built template, after its extra <c>MODEL</c> blocks are in. Returns how many were hidden.
+    /// mod's own module turns into a depth mask that draws no colour). Plan 1788: and the objects the native mod layer's modules hide before anything is placed
+    /// (<see cref="Periapsis.Sim.World.IExternalModuleProvider.PreviewHiddenObjects"/>), so the part-list preview does not draw the placeholder. Called once on a freshly built template, after its extra <c>MODEL</c> blocks are in. Returns how many were hidden.
     /// </summary>
     public static int HideDepthMasks(Node3D clone, PartDefinition definition)
     {
@@ -173,6 +178,15 @@ public static class PartVisibility
                 hidden++;
             }
         }
+        if (Periapsis.Sim.World.ExternalModules.Provider is { } provider)
+            foreach (var name in provider.PreviewHiddenObjects(definition))
+            {
+                if (GodotClipTree.FindBelow(clone, name) is { } mask)
+                {
+                    mask.Visible = false;
+                    hidden++;
+                }
+            }
         return hidden;
     }
 
@@ -276,9 +290,12 @@ public static class PartVisibility
     /// <param name="bottomOccupied">Whether something is stack-mounted under the part.</param>
     /// <param name="b9Choices">The part's saved B9 part switch subtypes (module id to <c>currentSubtype</c>, plan 678), or null for the defaults.</param>
     public static void Apply(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices = null,
-        bool shroudHidden = false, bool cradleReleased = false, bool cradleOnly = false, string? jettisonedObjects = null, string? jettisonOnly = null)
+        bool shroudHidden = false, bool cradleReleased = false, bool cradleOnly = false, string? jettisonedObjects = null, string? jettisonOnly = null,
+        string? hiddenModelObjects = null)
     {
         var memo = Applied.GetOrCreateValue(clone);
+        var previousHidden = memo.HiddenModelObjects;
+        memo.HiddenModelObjects = hiddenModelObjects;
         memo.JettisonedObjects = jettisonedObjects;
         memo.JettisonOnly = jettisonOnly;
         memo.Variant = variantName;
@@ -288,10 +305,86 @@ public static class PartVisibility
         memo.CradleReleased = cradleReleased;
         memo.CradleOnly = cradleOnly;
         memo.Valid = true;
+        RestoreModuleHidden(clone, hiddenModelObjects, previousHidden); // before the rules: what a module no longer hides goes back to the model's state, and the rules below then decide
         ApplyObjects(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden);
         ApplyCradle(clone, definition, cradleReleased, cradleOnly); // last: nothing the variant or a switch shows brings the cradle back
         ApplyJettisoned(clone, jettisonedObjects, jettisonOnly);
+        ApplyModuleHiddenNow(clone, hiddenModelObjects); // plan 1763: last, so a module's hidden object is not drawn whatever the rules above show
     }
+
+    /// <summary>Plan 1763: <see cref="ApplyModuleHidden"/> for a model that is already built, only when its set of hidden objects changed (the editor's refresh).</summary>
+    public static void ApplyModuleHiddenIfChanged(Node3D clone, string? hidden)
+    {
+        var memo = Applied.GetOrCreateValue(clone);
+        if (string.Equals(memo.HiddenModelObjects, hidden, StringComparison.Ordinal))
+            return;
+        var previous = memo.HiddenModelObjects;
+        memo.HiddenModelObjects = hidden;
+        ApplyModuleHidden(clone, hidden, previous);
+    }
+
+    /// <summary>
+    /// Plan 1763: the model objects a part's modules changed (named by the sim, comma separated): a name is an object the module turned off (not drawn), a name with a
+    /// leading <c>+</c> one it turned on although the model file has it off (drawn). An object the previous state changed and this one does not goes back to the
+    /// model's own state (the opposite of its entry before). Writes only the objects named, so a part whose set did not change costs nothing here.
+    /// </summary>
+    private static void ApplyModuleHidden(Node3D clone, string? hidden, string? previous)
+    {
+        RestoreModuleHidden(clone, hidden, previous);
+        ApplyModuleHiddenNow(clone, hidden);
+    }
+
+    /// <summary>
+    /// The first half of <see cref="ApplyModuleHidden"/>: an object the previous set changed and this one does not goes back to the model's own state. <see cref="Apply"/> runs it BEFORE the
+    /// shroud, B9 and variant rules, so those rules win over the model's own state (a vessel that stops being the controlled one gets no module sets any more: its restore ran after the B9
+    /// rule and drew the two other profiles of Near Future's truss again, the owner's EVA report).
+    /// </summary>
+    private static void RestoreModuleHidden(Node3D clone, string? hidden, string? previous)
+    {
+        if (previous is null)
+            return;
+        var now = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in Entries(hidden))
+            now.Add(entry.TrimStart('+'));
+        foreach (var entry in Entries(previous))
+        {
+            var name = entry.TrimStart('+');
+            if (!now.Contains(name) && FindHiddenObject(clone, name) is { } back)
+                back.Visible = !entry.StartsWith('+'); // the model's own state: a '+' entry was off in the file, a plain one was on
+        }
+    }
+
+    private static void ApplyModuleHiddenNow(Node3D clone, string? hidden)
+    {
+        if (hidden is null)
+            return;
+        foreach (var entry in Entries(hidden))
+            if (FindHiddenObject(clone, entry.TrimStart('+')) is { } node)
+                node.Visible = entry.StartsWith('+');
+    }
+
+    /// <summary>
+    /// Plan 1782: the model object a module names. The file's objects carry their name (<see cref="ModelBuilder.ModelNodeNameMeta"/>), but a part's root meshes are
+    /// mesh nodes named after the object without it (<c>ModelBuilder.AddMeshes</c>): <see cref="GodotClipTree.FindBelow"/> does not see them, so a module that hid
+    /// the stock <c>ends</c> or <c>sides</c> of a root-level object (Procedural Parts' tank) hid nothing. Those mesh nodes are found by name under the part's model.
+    /// </summary>
+    private static Node3D? FindHiddenObject(Node3D clone, string name) =>
+        GodotClipTree.FindBelow(clone, name) ?? FindMeshBelow(clone, name);
+
+    private static Node3D? FindMeshBelow(Node n, string name)
+    {
+        foreach (var child in n.GetChildren())
+        {
+            if (child is MeshInstance3D mesh && string.Equals(mesh.Name.ToString(), name, StringComparison.Ordinal))
+                return mesh;
+            if (child is Node3D && FindMeshBelow(child, name) is { } hit)
+                return hit;
+        }
+        return null;
+    }
+
+    private static string[] Entries(string? list) =>
+        list is null ? Array.Empty<string>() : list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static void ApplyObjects(Node3D clone, PartDefinition definition, string? variantName, bool bottomOccupied, IReadOnlyDictionary<string, string>? b9Choices, bool shroudHidden)
     {

@@ -41,7 +41,11 @@ public sealed record DebugActions(
 /// <summary>Plan 736: the debug window's building levels (any game mode): each building's name and level, and the setter that writes the level and rebuilds the space centre.</summary>
 /// <param name="List">The nine buildings: roster node name, display name, current level (1 to 3).</param>
 /// <param name="Set">Sets a building's level without paying (the same state an upgrade writes; a game with no levels of its own keeps it as a debug override).</param>
-public sealed record DebugFacilityActions(Func<IReadOnlyList<(string Building, string Name, int Level)>> List, Action<string, int> Set);
+public sealed record DebugFacilityActions(Func<IReadOnlyList<(string Building, string Name, int Level)>> List, Action<string, int> Set, Func<string, int>? LevelCount = null)
+{
+    /// <summary>Plan 1666: how many levels the building has (a facility-level mod may give it more than three).</summary>
+    public int CountOf(string building) => LevelCount?.Invoke(building) ?? 3;
+}
 
 /// <summary>The research cheats of the debug window (plan 407, career README rule 5): they are also the harness's scenario setup.</summary>
 /// <param name="Enabled">True in a science or career game (the section is shown only then).</param>
@@ -266,7 +270,7 @@ public sealed partial class DebugWindow : DraggablePanel
                     Name = "Level_" + building, FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(UiTheme.Px(120), UiTheme.Px(UiTheme.SettingsRowHeight)),
                     SizeFlagsHorizontal = SizeFlags.ShrinkEnd,
                 };
-                for (var l = 1; l <= 3; l++)
+                for (var l = 1; l <= facilities.CountOf(building); l++)
                     picker.AddItem("Level " + l.ToString(CultureInfo.InvariantCulture));
                 picker.Select(level - 1);
                 var captured = building;
@@ -435,7 +439,7 @@ public sealed partial class DebugWindow : DraggablePanel
     {
         if (_actions.Facilities is not { } facilities)
             return;
-        level = Math.Clamp(level, 1, 3);
+        level = Math.Clamp(level, 1, facilities.CountOf(building));
         if (_levelPickers.TryGetValue(building, out var picker) && picker.Selected != level - 1)
             picker.Select(level - 1);
         facilities.Set(building, level);

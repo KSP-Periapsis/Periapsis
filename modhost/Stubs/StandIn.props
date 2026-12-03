@@ -1,0 +1,18 @@
+<Project>
+  <!--
+    Plan 1610 (ADR-020): a stand-in assembly a compiled mod binds to. The assembly name is a loader literal (a mod DLL names it in its
+    assembly references: docs/analysis-tools/modsigs). Mods reference these at version 0.0.0.0 with no public key, so the stand-ins are
+    unsigned and versioned 0.0.0.0. No engine reference (ADR-002) and no reference to sim/ or data/: the host feeds them through hooks.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <AssemblyVersion>0.0.0.0</AssemblyVersion>
+    <FileVersion>0.0.0.0</FileVersion>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- The names, casing and field-not-property shapes are the binding contract, not our style. -->
+    <NoWarn>$(NoWarn);CS1591;IDE1006;CA1707;CA1050;CS0649;CS0414;CS8981</NoWarn>
+  </PropertyGroup>
+</Project>

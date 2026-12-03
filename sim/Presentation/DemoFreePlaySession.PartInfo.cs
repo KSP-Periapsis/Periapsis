@@ -110,6 +110,27 @@ public sealed partial class DemoFreePlaySession
             IsRadiatorName(partName));
     }
 
+    /// <summary>
+    /// The index of the vessel that carries <paramref name="partInstanceId"/> now, or -1 when none does. A vessel's index moves when control changes
+    /// (a crew member going outside makes the person the controlled vessel at index 0 and moves the craft), so a caller that holds a part id reads its index
+    /// here rather than keeping the one it had.
+    /// </summary>
+    public int VesselIndexOfPart(string partInstanceId)
+    {
+        if (string.IsNullOrEmpty(partInstanceId))
+            return -1;
+        for (var i = 0; i < World.Vessels.Count; i++)
+        {
+            var parts = World.Vessels[i].AssemblyParts;
+            if (parts is null)
+                continue;
+            for (var j = 0; j < parts.Count; j++)
+                if (string.Equals(parts[j].PartInstanceId, partInstanceId, StringComparison.Ordinal))
+                    return i;
+        }
+        return -1;
+    }
+
     private static IReadOnlyList<PartTankInfo> BuildPartTanks(ResourceInventory? inventory, string partInstanceId)
     {
         if (inventory is null || inventory.Tanks.Count == 0)
@@ -154,7 +175,7 @@ public sealed partial class DemoFreePlaySession
         // Stock engine.
         if (DemoEngineModule.TryParseStockEngine(def, ActiveEngines.IsSecondary(engineModes, part.PartInstanceId), out var stockSpec) && stockSpec is not null)
         {
-            maxThrustN = stockSpec.MaxThrustNewtons;
+            maxThrustN = stockSpec.Rescaled(part.EngineThrustFactor).MaxThrustNewtons; // plan 2059: a DLL module's rescale of the engine's thrust
             isJet = (stockSpec.UseVelCurve && stockSpec.VelCurve is not null) || (stockSpec.UseAtmCurve && stockSpec.AtmCurve is not null);
             if (isJet && isControlledVessel)
                 jetScale = JetThrust.AirScale(new JetEngineTerm(1.0,
@@ -193,7 +214,7 @@ public sealed partial class DemoFreePlaySession
                         // Shares follow the limited thrust (plan 072b), as the thruster sums them.
                         var pLimit = GetThrustLimit(PrimaryVesselIndex, p.PartInstanceId);
                         if (DemoEngineModule.TryParseStockEngine(pDef, ActiveEngines.IsSecondary(engineModes, p.PartInstanceId), out var ss) && ss is not null)
-                            totalMaxThrust += ss.MaxThrustNewtons * pLimit;
+                            totalMaxThrust += ss.Rescaled(p.EngineThrustFactor).MaxThrustNewtons * pLimit; // plan 2059: the rescaled thrust
                         else if (DemoEngineModule.TryFindOnPart(pDef, out var ds) && ds.IspSeconds > 0)
                             totalMaxThrust += ds.MassFlowKgPerSec * ds.IspSeconds * SimpleThruster.StandardGravity * pLimit;
                     }

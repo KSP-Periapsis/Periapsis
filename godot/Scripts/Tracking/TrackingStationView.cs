@@ -49,6 +49,15 @@ public sealed record TrackingWaypointView(string Title, int Stars, string Site, 
 public sealed partial class TrackingStationView : CanvasLayer
 {
     private readonly PanelContainer _top;
+
+    /// <summary>
+    /// Plan 2068: the station's top bar (the title, the clock and Back). Its width is its contents' (wider than its nominal width on a narrow window), so the
+    /// mod row is placed from its real edge.
+    /// </summary>
+    public Control TopBar => _top;
+
+    /// <summary>Plan 2068: the vessel list's panel (its width is its contents' too: wider than the nominal width on a narrow window).</summary>
+    public Control ListPanel => _listPanel;
     private readonly Label _clock;
     private readonly Button _back;
     private readonly PanelContainer _listPanel;

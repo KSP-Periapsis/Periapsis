@@ -135,6 +135,38 @@ PART
         Assert.Equal("Custom02, Custom03", nodes[0].Nodes.Single().Nodes.Single().GetValues("actionGroup")[0]);
     }
 
+    /// <summary>
+    /// Plan 2091: a module the writer keeps verbatim (one the engine does not support) already holds its ACTIONS. Writing the part's assignments merges
+    /// into that node instead of appending a second one: an unchanged assignment leaves the text as it was, a changed one edits the action's value only.
+    /// </summary>
+    [Fact]
+    public void A_kept_module_s_actions_are_merged_not_appended_a_second_time()
+    {
+        var cat = PartCatalogue.FromText("PART { name = wing\n MODULE { name = SomeModSurface }\n}");
+        var craft = CraftDocument.Parse("ship = T\nversion = 1.12.5\ntype = SPH\nPART\n{\n part = wing_1\n MODULE\n {\n  name = SomeModSurface\n  ACTIONS\n  {\n"
+            + "   ActivateSpoiler\n   {\n    actionGroup = Brakes\n   }\n   IncreaseDeflect\n   {\n    actionGroup = None\n   }\n  }\n }\n}\n");
+        var kept = craft.Parts[0].ChildNodes.ToList();
+        var unknown = 0;
+        var a = CraftActionGroups.ReadPart(craft.Parts[0], cat.ByName["wing"], ref unknown);
+        Assert.Equal(ActionGroupFlags.Brakes, a.Overrides[new ActionKey("SomeModSurface", 0, "ActivateSpoiler")]);
+
+        string ActionsText(ActionAssignments assignments)
+        {
+            var nodes = kept.Select(n => new ConfigNode(n.Name, n.Children)).ToList();
+            var elements = nodes.Cast<ConfigElement>().ToList();
+            CraftActionGroups.Append(cat.ByName["wing"], assignments, nodes, elements);
+            var actions = nodes.Single().Nodes.Where(n => n.Name == CraftActionGroups.ActionsNode).ToList();
+            Assert.Single(actions);
+            return string.Join(";", actions[0].Nodes.Select(n => n.Name + "=" + n.GetValues("actionGroup")[0]));
+        }
+
+        Assert.Equal("ActivateSpoiler=Brakes;IncreaseDeflect=None", ActionsText(a));
+        var changed = a.With(new ActionKey("SomeModSurface", 0, "IncreaseDeflect"), ActionGroupFlags.Custom01, ActionGroupFlags.None);
+        Assert.Equal("ActivateSpoiler=Brakes;IncreaseDeflect=Custom01", ActionsText(changed));
+        // The craft's own nodes are not edited.
+        Assert.Equal("None", kept.Single().Nodes.Single().Nodes.Last().GetValues("actionGroup")[0]);
+    }
+
     [Trait("Tier", "Install")]
     [InstallFact]
     public void Corpus_flag_strings_round_trip_and_assigned_nodes_are_counted()

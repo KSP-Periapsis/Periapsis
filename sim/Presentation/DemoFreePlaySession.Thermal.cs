@@ -569,6 +569,8 @@ public sealed partial class DemoFreePlaySession
                 : 0;
             if (_moduleHeatWatts is { } moduleHeat && moduleHeat.TryGetValue(p.PartInstanceId, out var moduleWatts))
                 heat += moduleWatts; // plan 1445: a discharging capacitor's own heat
+            if (_externalHeatWatts is { } externalHeat && externalHeat.TryGetValue(p.PartInstanceId, out var externalWatts))
+                heat += externalWatts; // plan 1614: a mod DLL's AddThermalFlux
             ablatorTankIndex[i] = -1;
             double ablatorKg = 0;
             AblatorSpec? ablatorSpec = null;

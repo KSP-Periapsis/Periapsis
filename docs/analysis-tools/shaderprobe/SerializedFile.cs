@@ -25,6 +25,7 @@ sealed class SType
 sealed class SObject
 {
     public long PathId; public long Start; public uint Size; public int TypeIndex;
+    public int Cls16 = -1, Script16 = -1, Stripped8 = -1;   // version 15 object record: class id, script index, stripped byte
 }
 
 sealed class SExternal
@@ -40,6 +41,7 @@ sealed class SFile
     public string UnityVersion = "";
     public int Platform;
     public bool TypeTrees;
+    public uint MetadataSize; public int MetaEnd;   // plan 2031: the header's metadata size, and where the reader stopped
     public List<SType> Types = new();
     public List<SObject> Objects = new();
     public List<SExternal> Externals = new();
@@ -92,7 +94,7 @@ static class SFileReader
     {
         var f = new SFile { B = b, Name = name };
         var r = new R(b, 0) { Big = true };
-        r.U32();                         // metadata size
+        f.MetadataSize = r.U32();        // metadata size
         uint fileSize = r.U32();
         f.Version = r.U32();
         f.DataOffset = r.U32();
@@ -114,7 +116,7 @@ static class SFileReader
             if (f.Version < 16)
             {
                 // pre-16 files store the class id here, not an index into the type table
-                int cls = o.TypeIndex; r.U16(); r.U16(); r.U8();
+                int cls = o.TypeIndex; o.Cls16 = (short)r.U16(); o.Script16 = (short)r.U16(); o.Stripped8 = r.U8();
                 o.TypeIndex = f.Types.FindIndex(t => t.ClassId == cls);
             }
             else if (f.Version == 16) { r.U16(); r.U8(); }
@@ -131,6 +133,7 @@ static class SFileReader
             for (int i = 0; i < nRef; i++) ReadType(r, f, true);
         }
         r.CStr();                        // user information
+        f.MetaEnd = r.P;
         return f;
     }
 

@@ -82,6 +82,8 @@ public sealed class Harness
     public const string HudLayoutScenario = "hud-layout";
     /// <summary>Plan 1797: the flight's tool rail on the pad and in the map at the process's <c>--resolution</c>, with <c>-rail-extra N</c> extra buttons (<see cref="RailFitCheck"/>).</summary>
     public const string RailFitScenario = "rail-fit";
+    /// <summary>Plan 2086: the Kerbal Engineer top readout stack shot, dragged and held (<see cref="KerFlightDragCheck"/>).</summary>
+    public const string KerFlightDragScenario = "ker-flight-drag";
     public const string AscentScenario = "ascent";
     /// <summary>Plan 277: the effects scenarios (<see cref="EffectsCheck"/>): plumes (flown to 30 km by the ascent script), smoke and rcs.</summary>
     public const string PlumesScenario = EffectsCheck.PlumesScenario;
@@ -173,6 +175,13 @@ public sealed class Harness
     private string _firstTerrainStep = "none";
 
     private double _simSeconds;
+    /// <summary>Plan 2062: the first launch trace line dumps what the part catalogue holds for the probes (modules, gimbals, wheels).</summary>
+    private bool _partDumpPending = true;
+
+    /// <summary>Plan 2062: the launch scenario's length, 30 s unless PERIAPSIS_LAUNCH_SECONDS names a longer run (to burnout).</summary>
+    private static double LaunchSecondsOverride() =>
+        double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_LAUNCH_SECONDS"), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s : 30.0;
     private bool _stageRequested;
     private readonly double _stageEverySeconds = double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_LAUNCH_STAGE_EVERY"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var every) ? every : 0.0;
     private int _extraStages;
@@ -190,9 +199,9 @@ public sealed class Harness
         _scenario = scenario;
         _site = site;
         _settleSeconds = settleSeconds;
-        _endSeconds = CheatsCheck.IsScenario(scenario) ? CheatsCheck.ScenarioSeconds : KalCheck.IsScenario(scenario) ? KalCheck.ScenarioSeconds : ScienceCheck.IsScenario(scenario) ? ScienceCheck.ScenarioSeconds :LandingCheck.IsScenario(scenario) ? LandingCheck.ScenarioSeconds : Iva.IvaCheck.IsScenario(scenario) ? Iva.IvaCheck.ScenarioSeconds : scenario == MapScenario ? MapMaxSeconds : FuelFlowCheck.IsScenario(scenario) ? FuelFlowCheck.ScenarioSeconds : TransferCheck.IsScenario(scenario) ? TransferCheck.ScenarioSeconds : RoverTerrainCheck.IsScenario(scenario) ? RoverTerrainCheck.ScenarioSeconds : PrecisionCheck.IsScenario(scenario) ? PrecisionCheck.ScenarioSeconds : VesselsCheck.IsScenario(scenario) ? VesselsCheck.ScenarioSeconds : EvaCheck.IsScenario(scenario) ? EvaCheck.ScenarioSeconds : AsymmetricPhysicsCheck.IsScenario(scenario) ? AsymmetricPhysicsCheck.ScenarioSeconds : TurnCheck.IsScenario(scenario) ? TurnCheck.ScenarioSeconds : AeroStressCheck.IsScenario(scenario) ? AeroStressCheck.ScenarioSeconds : WreckCheck.IsScenario(scenario) ? WreckCheck.ScenarioSeconds : CrashCheck.IsScenario(scenario) ? CrashCheck.ScenarioSeconds : SurfaceCheck.IsScenario(scenario) ? SurfaceCheck.ScenarioSeconds : GimbalSenseCheck.IsScenario(scenario) ? GimbalSenseCheck.ScenarioSeconds : GlowCheck.IsScenario(scenario) ? GlowCheck.ScenarioSeconds : MapPlumeCheck.IsScenario(scenario) ? MapPlumeCheck.SecondsFor(site) : Periapsis.Sim.Presentation.Mods.ModHeads.FindScenario(scenario) is { } modScenario ? modScenario.Seconds :SoundCheck.IsScenario(scenario) ? SoundCheck.ScenarioSeconds : MirrorParityCheck.IsScenario(scenario) ? MirrorParityCheck.ScenarioSeconds : scenario == PlumesScenario ? AscentMaxSeconds : scenario == SmokeScenario ? EffectsCheck.SmokeScenarioSeconds : scenario == RcsScenario ? EffectsCheck.RcsScenarioSeconds : scenario is StagingScenario or WarpScenario or ResourcesScenario or PartWindowScenario or MessagesScenario or MapScenario or HudLayoutScenario or RailFitScenario ? UiScenarioMaxSeconds : scenario == ManoeuvreScenario ? ManoeuvreMaxSeconds : scenario == AscentScenario ? AscentMaxSeconds : scenario == NavballScenario ? (site == "orbit" ? NavballOrbitMaxSeconds : NavballPadSeconds + (NavballCheck.LookEnabled ? NavballCheck.LookSeconds : 0.0)) : scenario == DeployScenario ? DeploySeconds : scenario == ChuteScenario ? ChuteSeconds : ShadeRayCheck.IsScenario(scenario) ? ShadeRayCheck.ScenarioSeconds : scenario == LinkedScenario ? LinkedSeconds
+        _endSeconds = scenario == KerFlightDragScenario ? KerFlightDragCheck.ScenarioSeconds : CheatsCheck.IsScenario(scenario) ? CheatsCheck.ScenarioSeconds : KalCheck.IsScenario(scenario) ? KalCheck.ScenarioSeconds : ScienceCheck.IsScenario(scenario) ? ScienceCheck.ScenarioSeconds :LandingCheck.IsScenario(scenario) ? LandingCheck.ScenarioSeconds : Iva.IvaCheck.IsScenario(scenario) ? Iva.IvaCheck.ScenarioSeconds : scenario == MapScenario ? MapMaxSeconds : FuelFlowCheck.IsScenario(scenario) ? FuelFlowCheck.ScenarioSeconds : TransferCheck.IsScenario(scenario) ? TransferCheck.ScenarioSeconds : RoverTerrainCheck.IsScenario(scenario) ? RoverTerrainCheck.ScenarioSeconds : PrecisionCheck.IsScenario(scenario) ? PrecisionCheck.ScenarioSeconds : VesselsCheck.IsScenario(scenario) ? VesselsCheck.ScenarioSeconds : EvaCheck.IsScenario(scenario) ? EvaCheck.ScenarioSeconds : AsymmetricPhysicsCheck.IsScenario(scenario) ? AsymmetricPhysicsCheck.ScenarioSeconds : TurnCheck.IsScenario(scenario) ? TurnCheck.ScenarioSeconds : AeroStressCheck.IsScenario(scenario) ? AeroStressCheck.ScenarioSeconds : WreckCheck.IsScenario(scenario) ? WreckCheck.ScenarioSeconds : CrashCheck.IsScenario(scenario) ? CrashCheck.ScenarioSeconds : SurfaceCheck.IsScenario(scenario) ? SurfaceCheck.ScenarioSeconds : GimbalSenseCheck.IsScenario(scenario) ? GimbalSenseCheck.ScenarioSeconds : GlowCheck.IsScenario(scenario) ? GlowCheck.ScenarioSeconds : MapPlumeCheck.IsScenario(scenario) ? MapPlumeCheck.SecondsFor(site) : Periapsis.Sim.Presentation.Mods.ModHeads.FindScenario(scenario) is { } modScenario ? modScenario.Seconds :SoundCheck.IsScenario(scenario) ? SoundCheck.ScenarioSeconds : MirrorParityCheck.IsScenario(scenario) ? MirrorParityCheck.ScenarioSeconds : scenario == PlumesScenario ? AscentMaxSeconds : scenario == SmokeScenario ? EffectsCheck.SmokeScenarioSeconds : scenario == RcsScenario ? EffectsCheck.RcsScenarioSeconds : scenario is StagingScenario or WarpScenario or ResourcesScenario or PartWindowScenario or MessagesScenario or MapScenario or HudLayoutScenario ? UiScenarioMaxSeconds : scenario == ManoeuvreScenario ? ManoeuvreMaxSeconds : scenario == AscentScenario ? AscentMaxSeconds : scenario == NavballScenario ? (site == "orbit" ? NavballOrbitMaxSeconds : NavballPadSeconds + (NavballCheck.LookEnabled ? NavballCheck.LookSeconds : 0.0)) : scenario == DeployScenario ? DeploySeconds : scenario == ChuteScenario ? ChuteSeconds : ShadeRayCheck.IsScenario(scenario) ? ShadeRayCheck.ScenarioSeconds : KasCableCheck.IsScenario(scenario) ? KasCableCheck.ShotAtSeconds + 1.0 : ScansatFlightCheck.IsScenario(scenario) ? ScansatFlightCheck.ScenarioSeconds : scenario == LinkedScenario ? LinkedSeconds
             : scenario == VariantsScenario ? VariantsSeconds : scenario == HeatScenario ? HeatSeconds : scenario == GimbalScenario ? GimbalSeconds : scenario == WheelsScenario ? WheelsSettleSeconds + WheelsRollSeconds : scenario == ContactsScenario ? settleSeconds + (site == "runway" ? ContactsRollSeconds : 0.0)
-            : scenario == LaunchScenario ? 30.0 : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == BodyLookScenario || scenario == SurfaceObjectsScenario || scenario == SiteScenario || scenario is ShadowsScenario or GrassScenario or GrassColourScenario or GearLightsScenario or AtmosphereScenario or DecalFightScenario or FacilityAnimationScenario ? 3.0 : 10.0;
+            : scenario == LaunchScenario ? LaunchSecondsOverride() : scenario == AsymmetricScenario ? 2.0 : scenario == TerrainScenario || scenario == BodyLookScenario || scenario == SurfaceObjectsScenario || scenario == SiteScenario || scenario is ShadowsScenario or GrassScenario or GrassColourScenario or GearLightsScenario or AtmosphereScenario or DecalFightScenario or FacilityAnimationScenario ? 3.0 : 10.0;
         // Plan 473: PERIAPSIS_HARNESS_SECONDS=<s> overrides how long the scenario runs (the picture scripts of FxShots).
         if (double.TryParse(System.Environment.GetEnvironmentVariable("PERIAPSIS_HARNESS_SECONDS"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var overrideSeconds) && overrideSeconds > 0)
             _endSeconds = overrideSeconds;
@@ -212,7 +221,7 @@ public sealed class Harness
     public void FinishNow() => _endSeconds = _simSeconds;
 
     /// <summary>True once the scenario time is reached.</summary>
-    public bool Finished => _simSeconds >= _endSeconds - 1e-9;
+    public bool Finished => _simSeconds >= _endSeconds - 1e-9 || (_frameLimit > 0 && _frameMs.Count >= _frameLimit);
 
     /// <summary>Scenario time reached so far, in seconds.</summary>
     public double SimSeconds => _simSeconds;
@@ -285,13 +294,237 @@ public sealed class Harness
         }
         var previous = _session.CurrentControls;
         var steerPitch = LaunchSteer.Length == 3 && _simSeconds >= LaunchSteer[0] && _simSeconds < LaunchSteer[0] + LaunchSteer[1] ? LaunchSteer[2] : 0.0;
-        _session.SetControls(new FlightControls(LaunchThrottle, previous.Attitude, steerPitch, 0.0, 0.0, StageRequested: stage));
+        var steerYaw = 0.0;
+        // Plan 2093: a train of key taps (see LaunchTaps).
+        if (LaunchTaps.Length >= 5)
+        {
+            var period = LaunchTaps[1] + LaunchTaps[2];
+            var since = _simSeconds - LaunchTaps[0];
+            if (since >= 0 && since < period * LaunchTaps[3] && since % period < LaunchTaps[1] - 1e-9)
+            {
+                if (LaunchTaps.Length >= 6 && LaunchTaps[5] < 0.5)
+                    steerPitch = LaunchTaps[4];
+                else
+                    steerYaw = LaunchTaps[4];
+            }
+        }
+        if (LaunchSasOff && _session.StabilityAssistEnabled)
+            _session.StabilityAssistEnabled = false;
+        _session.SetControls(new FlightControls(LaunchThrottle, previous.Attitude, steerPitch, steerYaw, 0.0, StageRequested: stage));
     }
+
+    // Plan 2093: PERIAPSIS_LAUNCH_TAPS=<start s>,<tap length s>,<gap s>,<count>,<rate rad/s>[,<axis: 0 pitch, 1 yaw (default)>] presses a steering key in short taps during the
+    // launch scenario, and the report's tapTrace holds one line per physics tick from 1 s before the first tap to PERIAPSIS_LAUNCH_TAP_TRACE_SECONDS (10) after the last.
+    // PERIAPSIS_LAUNCH_SAS=0 flies the scenario with stability assist off.
+    private static readonly double[] LaunchTaps = ParseNumberList(System.Environment.GetEnvironmentVariable("PERIAPSIS_LAUNCH_TAPS"));
+    private static readonly bool LaunchSasOff = System.Environment.GetEnvironmentVariable("PERIAPSIS_LAUNCH_SAS") == "0";
+    private static readonly double LaunchTapTraceSeconds = ParseNumberList(System.Environment.GetEnvironmentVariable("PERIAPSIS_LAUNCH_TAP_TRACE_SECONDS")) is { Length: 1 } tts ? tts[0] : 10.0;
+    private readonly List<object?[]> _tapTrace = new();
+    private static readonly string[] TapTraceColumns =
+    {
+        "t", "alt", "apo", "surfSpeed", "qkPa", "parts", "massKg", "inertia", "yawCmd", "pitchCmd", "wx", "wy", "wz", "holdErrDeg",
+        "wheelX", "wheelY", "gimbalX", "gimbalY", "gimbalPitchDeg", "gimbalYawDeg", "aeroX", "aeroY", "extAeroX", "extAeroY", "worst", "worstPart", "breaks", "hz",
+        "joint", "jointThrustAndControl", "jointAeroOnly", "alpha", "rootMomentLeft", "jointParentAndStruts",
+    };
+
+    private static double[] ParseNumberList(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return Array.Empty<double>();
+        var parts = text.Split(',');
+        var numbers = new double[parts.Length];
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (!double.TryParse(parts[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out numbers[i]))
+                return Array.Empty<double>();
+        }
+        return numbers;
+    }
+
+    private void RecordTapTrace()
+    {
+        if (_scenario != LaunchScenario || LaunchTaps.Length < 5)
+            return;
+        _session.StressBreakdownWanted = true;
+        var end = LaunchTaps[0] + (LaunchTaps[1] + LaunchTaps[2]) * LaunchTaps[3] + LaunchTapTraceSeconds;
+        if (_simSeconds < LaunchTaps[0] - 1.0 || _simSeconds > end || _session.BuildFlightHudSnapshot() is not { } hud)
+            return;
+        var w = _session.AngularVelocity;
+        var flight = _session.FlightForDiagnostics;
+        var wheel = flight?.LastReactionWheelTorqueBodyFrame ?? Periapsis.Sim.Math.Vec3.Zero;
+        var gimbal = flight?.LastGimbalTorqueBodyFrame ?? Periapsis.Sim.Math.Vec3.Zero;
+        var aero = flight is null ? Periapsis.Sim.Math.Vec3.Zero : flight.LastDragTorqueBodyFrame + flight.LastLiftTorqueBodyFrame;
+        var ext = _session.LastExternalAero?.TorqueBody ?? Periapsis.Sim.Math.Vec3.Zero;
+        var controls = _session.CurrentControls;
+        var parts = _session.World.Vessels.Count > DemoFreePlaySession.PrimaryVesselIndex ? _session.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts : null;
+        _session.TryPrimaryPhys(out var phys, out _);
+        var joint = _session.DebugStressBreakdown(System.Environment.GetEnvironmentVariable("PERIAPSIS_LAUNCH_TAP_JOINT") ?? "fuelTank_long");
+        _tapTrace.Add(new object?[]
+        {
+            Round(_simSeconds, 3), Round(hud.SeaLevelAltitudeMetres, 0), hud.ApoapsisAltitudeMetres is { } apo ? Round(apo, 0) : null, Round(hud.SurfaceSpeedMetresPerSecond, 1),
+            Round(_session.DynamicPressureKPa, 2), parts?.Count ?? 0, Round(phys.Mass, 0), Round(_session.MomentOfInertiaAboutCom, 0), Round(controls.YawRate, 3), Round(controls.PitchRate, 3),
+            Round(w.X, 5), Round(w.Y, 5), Round(w.Z, 5), Round(_session.HoldAttitudeErrorDegrees, 3),
+            Round(wheel.X, 0), Round(wheel.Y, 0), Round(gimbal.X, 0), Round(gimbal.Y, 0),
+            Round((flight?.LastGimbalPitchRadians ?? 0) * 180 / System.Math.PI, 3), Round((flight?.LastGimbalYawRadians ?? 0) * 180 / System.Math.PI, 3),
+            Round(aero.X, 0), Round(aero.Y, 0), Round(ext.X, 0), Round(ext.Y, 0),
+            Round(_session.StressWorstRatio, 4), _session.StressWorstPartId, _session.StressBreakCount, _session.PhysicsRateHz,
+            joint is { } b ? Round(b.Full, 4) : null, joint is { } b1 ? Round(b1.ThrustAndControl, 4) : null, joint is { } b2 ? Round(b2.AeroOnly, 4) : null,
+            joint is { } b3 ? Round(b3.AlphaMagnitude, 4) : null, joint is { } b4 ? Round(b4.RootMoment, 3) : null,
+            joint is { } b5 ? b5.Parent + "/" + b5.Struts : null,
+        });
+    }
+
+    /// <summary>
+    /// Plan 2064: with <c>PERIAPSIS_HARNESS_PRESS_TOOLBAR=&lt;owner prefix&gt;</c>, at 3 s of the run every rail button of that owner is pressed, once,
+    /// the way a head click presses it (<c>ToolbarPress</c>). The presses go in the report (<c>pressedToolbar</c>).
+    /// </summary>
+    private void PressToolbarOnce()
+    {
+        var prefix = System.Environment.GetEnvironmentVariable("PERIAPSIS_HARNESS_PRESS_TOOLBAR");
+        if (string.IsNullOrEmpty(prefix) || _pressDone || _simSeconds < 3.0)
+            return;
+        _pressDone = true;
+        if (Periapsis.Sim.World.ExternalModules.Provider is not Periapsis.ModHost.Native.NativeModuleProvider native)
+            return;
+        foreach (var b in native.ToolbarButtons().Where(x => x.Owner.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+        {
+            native.ToolbarPress(b.Key);
+            _pressedToolbar.Add($"t={_simSeconds:F3}s {b.Owner} key={b.Key}");
+        }
+    }
+
+    /// <summary>
+    /// Plan 2121 (follow-up): with <c>PERIAPSIS_HARNESS_EVA=&lt;out s&gt;[,&lt;board s&gt;]</c> the first crew member of the craft goes outside at that time (the craft becomes an other vessel,
+    /// drawn by <see cref="OtherVesselNodes"/>) and, when a second time is given, boards again. <c>switchedObjects</c> reads every drawn vessel at the end of the run, so the report
+    /// shows whether the left-behind craft draws the same model objects as the editor. The steps go in the report (<c>evaSteps</c>).
+    /// </summary>
+    private void EvaOutAndBackOnce()
+    {
+        if (_evaStage >= 2 || System.Environment.GetEnvironmentVariable("PERIAPSIS_HARNESS_EVA") is not { Length: > 0 } spec)
+            return;
+        var times = spec.Split(',').Select(t => double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : double.NaN).ToArray();
+        if (_evaStage == 0 && _simSeconds >= times[0])
+        {
+            var crew = _session.PrimaryCrew.Values.SelectMany(n => n).FirstOrDefault();
+            var result = crew is null ? "nobody aboard" : _session.GoEva(crew);
+            _evaSteps.Add($"t={_simSeconds:F2}s go EVA {crew}: {result ?? "ok"}");
+            _evaStage = times.Length > 1 && double.IsFinite(times[1]) ? 1 : 2;
+        }
+        else if (_evaStage == 1 && _simSeconds >= times[1])
+        {
+            var result = _session.Board();
+            _evaSteps.Add($"t={_simSeconds:F2}s board: {result ?? "ok"}");
+            _evaStage = 2;
+        }
+    }
+
+    private int _evaStage;
+    private readonly List<string> _evaSteps = new();
+
+    private bool _pressDone;
+    private readonly List<string> _pressedToolbar = new();
+
+    /// <summary>
+    /// Plan 2064: with <c>PERIAPSIS_HARNESS_CLICK=&lt;key suffix&gt;</c>, at 6 s of the run one head click goes to the window element whose key ends
+    /// with that suffix (<c>GuiInput</c>, Click), and its value and text are read before and 2 s after (<c>clicks</c> in the report).
+    /// </summary>
+    private void ClickElementOnce()
+    {
+        var suffix = System.Environment.GetEnvironmentVariable("PERIAPSIS_HARNESS_CLICK");
+        if (string.IsNullOrEmpty(suffix) || _clickStage == 2)
+            return;
+        if (Periapsis.Sim.World.ExternalModules.Provider is not Periapsis.ModHost.Native.NativeModuleProvider native)
+            return;
+        if (_clickStage == 0 && _simSeconds >= 6.0)
+        {
+            var target = native.GuiWindows().SelectMany(w => w.Elements).FirstOrDefault(e => e.Key.EndsWith(suffix, StringComparison.Ordinal));
+            if (target is null)
+            {
+                _clickLog.Add($"t={_simSeconds:F2}s no element with key ending {suffix}");
+                _clickStage = 2;
+                return;
+            }
+            _clickLog.Add($"t={_simSeconds:F2}s before '{target.Text}' key={target.Key} value={target.Value} enabled={target.Enabled}");
+            native.GuiInput(new Periapsis.Sim.World.ExternalGuiInput(Periapsis.Sim.World.ExternalGuiInputKind.Click, target.Key));
+            _clickKey = target.Key;
+            _clickStage = 1;
+            _clickAt = _simSeconds;
+        }
+        else if (_clickStage == 1 && _simSeconds >= _clickAt + 2.0)
+        {
+            var after = native.GuiWindows().SelectMany(w => w.Elements).FirstOrDefault(e => e.Key == _clickKey);
+            _clickLog.Add(after is null ? $"t={_simSeconds:F2}s element gone" : $"t={_simSeconds:F2}s after '{after.Text}' value={after.Value} enabled={after.Enabled}");
+            _clickStage = 2;
+        }
+    }
+
+    private int _clickStage;
+    private double _clickAt;
+    private string _clickKey = "";
+    private readonly List<string> _clickLog = new();
+
+    /// <summary>
+    /// Plan 2063: with <c>PERIAPSIS_HARNESS_CLOSE_WINDOWS=&lt;owner prefix&gt;</c>, at 3 s of the run every external window of that owner is closed by the
+    /// head's close X path (the provider's <c>GuiClose</c>, which the X press calls), once. The outcome goes in the report (<c>closedWindows</c>).
+    /// </summary>
+    private void CloseExternalWindowsOnce()
+    {
+        var prefix = System.Environment.GetEnvironmentVariable("PERIAPSIS_HARNESS_CLOSE_WINDOWS");
+        if (string.IsNullOrEmpty(prefix) || _closeDone || _simSeconds < 3.0)
+            return;
+        _closeDone = true;
+        var provider = Periapsis.Sim.World.ExternalModules.Provider;
+        if (provider is null)
+            return;
+        foreach (var w in provider.GuiWindows().Where(x => !x.Screen && x.Owner.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+        {
+            provider.GuiClose(w.Owner, w.Id);
+            _closedKeys.Add((w.Owner, w.Id));
+            _closedWindows.Add($"{w.Owner}|{w.Id}|{w.Title} -> {(provider as Periapsis.ModHost.Native.NativeModuleProvider)?.LastGuiClose}");
+        }
+        _sampleEnd = _simSeconds + 2.0;
+    }
+
+    /// <summary>
+    /// Plan 2063: after the close, every physics step for 2 s: each closed window's EnabledFlight, whether it is still drawn, and whether its own
+    /// close button's click was taken by a pass (<c>KeyTakenLastPass</c>). A line is written when one of them changes, and the last state at the end.
+    /// </summary>
+    private void SampleClosedWindows()
+    {
+        if (double.IsNaN(_sampleEnd) || Periapsis.Sim.World.ExternalModules.Provider is not { } provider)
+            return;
+        var native = provider as Periapsis.ModHost.Native.NativeModuleProvider;
+        var ended = _simSeconds >= _sampleEnd;
+        foreach (var (owner, id) in _closedKeys)
+        {
+            var flag = native?.WindowFlag(owner, id)?.ToString() ?? "none";
+            var drawn = provider.GuiWindows().Any(x => !x.Screen && x.Owner == owner && x.Id == id);
+            var taken = native?.CloseClickTaken(owner, id) ?? false;
+            var state = $"EnabledFlight={flag} drawn={drawn} clickTaken={taken}";
+            if (_lastSample.TryGetValue((owner, id), out var last) && last == state && !ended)
+                continue;
+            _lastSample[(owner, id)] = state;
+            _closedWindows.Add($"  t={_simSeconds:F3}s {owner}|{id} {state}{(ended ? " (end)" : "")}");
+        }
+        if (ended)
+            _sampleEnd = double.NaN;
+    }
+
+    private bool _closeDone;
+    private double _sampleEnd = double.NaN;
+    private readonly Dictionary<(string, int), string> _lastSample = new();
+    private readonly List<(string Owner, int Id)> _closedKeys = new();
+    private readonly List<string> _closedWindows = new();
 
     /// <summary>Advances the scenario clock by the fixed step that was just taken.</summary>
     public void Advance()
     {
         _simSeconds += FixedStepSeconds;
+        CloseExternalWindowsOnce();
+        EvaOutAndBackOnce();
+        PressToolbarOnce();
+        ClickElementOnce();
+        SampleClosedWindows();
         if (_session.LastFacilityProbeResult is not null)
             _probeMs.Add(_session.LastFacilityProbeMilliseconds);
         if (_scenario == ContactsScenario && !_settleTaken && _simSeconds >= _settleSeconds - 1e-9)
@@ -323,7 +556,7 @@ public sealed class Harness
             && _session.BuildFlightHudSnapshot() is { } launchHud)
         {
             var w = _session.AngularVelocity;
-            _launchTrace.Add(new Dictionary<string, object?>
+            var launchLine = new Dictionary<string, object?>
             {
                 ["t"] = Round(_simSeconds, 2),
                 ["alt"] = _session.TryGetPrimaryAltitudes(out var launchRadar, out _) ? Round(launchRadar, 2) : null,
@@ -331,8 +564,73 @@ public sealed class Harness
                 ["pitch"] = Round(launchHud.PitchDegrees, 1),
                 ["roll"] = Round(launchHud.RollDegrees, 1),
                 ["w"] = new[] { Round(w.X, 3), Round(w.Y, 3), Round(w.Z, 3) },
-            });
+            };
+            // Plan 2062: the hosted aero load of the last step (force and torque about the CoM, the host's dynamic pressure), our dynamic pressure at the same
+            // air, the centre of mass, the lever of the centre of pressure from it, and the control law's torque demand.
+            var ext = _session.LastExternalAero;
+            var air = _session.LastAir;
+            var com = _session.PrimaryCentreOfMassBodyFrame;
+            launchLine["com"] = new[] { Round(com.X, 3), Round(com.Y, 3), Round(com.Z, 3) };
+            launchLine["airspeed"] = Round(air.Airspeed, 2);
+            launchLine["sas"] = _session.StabilityAssistEnabled;
+            launchLine["holdErrDeg"] = Round(_session.HoldAttitudeErrorDegrees, 2);
+            launchLine["holdMode"] = _session.StabilityHoldMode.ToString();
+            launchLine["directional"] = _session.DirectionalHoldResolved;
+            launchLine["holdHeld"] = _session.HoldAttitude is { } heldQ ? "yes" : "no";
+            if (_partDumpPending && _session.TechParts is { } techParts)
+            {
+                _partDumpPending = false;
+                foreach (var probe in new[] { "restock-engine-125-valiant", "mk1pod_v2" })
+                {
+                    if (!techParts.TryGet(probe, out var pdef))
+                    {
+                        launchLine["dump-" + probe] = "not in catalogue";
+                        continue;
+                    }
+                    var modules = string.Join(",", pdef.SourceNode.Nodes.Where(n => n.Name == "MODULE").Select(n => n.GetValues("name").Count > 0 ? n.GetValues("name")[0] : "?"));
+                    var gimbals = Periapsis.Data.Parts.EnginePartData.TryParseGimbal(pdef, out var gs) ? gs.Count : -1;
+                    var wheel = Periapsis.Data.Parts.ReactionWheelData.BuildByPartName(new[] { pdef });
+                    launchLine["dump-" + probe] = $"modules=[{modules}] gimbals={gimbals} wheelEntries={wheel.Count}";
+                }
+            }
+            launchLine["inertia"] = Round(_session.MomentOfInertiaAboutCom, 1);
+            launchLine["outOfPower"] = _session.IsOutOfPower;
+            launchLine["hasAuthority"] = _session.HasControlAuthority;
+            launchLine["qSim"] = Round(0.5 * air.Density * air.Airspeed * air.Airspeed, 1);
+            if (ext is not null)
+            {
+                var f = ext.ForceBody;
+                var t = ext.TorqueBody;
+                var toOrigin = t + Periapsis.Sim.Math.Vec3.Cross(com, f);
+                var fsq = f.SqrMagnitude;
+                var cop = fsq > 1e-9 ? Periapsis.Sim.Math.Vec3.Cross(f, t) * (1.0 / fsq) : Periapsis.Sim.Math.Vec3.Zero;
+                launchLine["qHost"] = Round(ext.DynamicPressurePa, 1);
+                launchLine["force"] = new[] { Round(f.X, 1), Round(f.Y, 1), Round(f.Z, 1) };
+                launchLine["torqueCoM"] = new[] { Round(t.X, 1), Round(t.Y, 1), Round(t.Z, 1) };
+                launchLine["torqueOrigin"] = new[] { Round(toOrigin.X, 1), Round(toOrigin.Y, 1), Round(toOrigin.Z, 1) };
+                launchLine["cop"] = new[] { Round(cop.X, 3), Round(cop.Y, 3), Round(cop.Z, 3) };
+                if (Periapsis.ModHost.Native.NativeModuleProvider.PartAeroLogOn) // plan 2062: PERIAPSIS_PART_AERO_LOG=1
+                    launchLine["parts"] = Periapsis.ModHost.Native.NativeModuleProvider.LastPartAeroLog.ToArray();
+            }
+            // Plan 2062: our own aero of the same step (drag and lift as the sim's sampler gives them, body frame, about the CoM), for the comparison.
+            if (_session.FlightForDiagnostics is { } flightLine)
+            {
+                var of = flightLine.LastDragForceBodyFrame + flightLine.LastLiftForceBodyFrame;
+                var ot = flightLine.LastDragTorqueBodyFrame + flightLine.LastLiftTorqueBodyFrame;
+                var ofsq = of.SqrMagnitude;
+                var ocop = ofsq > 1e-9 ? Periapsis.Sim.Math.Vec3.Cross(of, ot) * (1.0 / ofsq) : Periapsis.Sim.Math.Vec3.Zero;
+                launchLine["ourForce"] = new[] { Round(of.X, 1), Round(of.Y, 1), Round(of.Z, 1) };
+                launchLine["ourTorque"] = new[] { Round(ot.X, 1), Round(ot.Y, 1), Round(ot.Z, 1) };
+                launchLine["ourCop"] = new[] { Round(ocop.X, 3), Round(ocop.Y, 3), Round(ocop.Z, 3) };
+                var wt = flightLine.LastReactionWheelTorqueBodyFrame;
+                var gt = flightLine.LastGimbalTorqueBodyFrame;
+                launchLine["physWheelTau"] = new[] { Round(wt.X, 2), Round(wt.Y, 2), Round(wt.Z, 2) };
+                launchLine["physGimbalTau"] = new[] { Round(gt.X, 2), Round(gt.Y, 2), Round(gt.Z, 2) };
+                launchLine["physGimbalDeg"] = new[] { Round(flightLine.LastGimbalPitchRadians * 180 / System.Math.PI, 2), Round(flightLine.LastGimbalYawRadians * 180 / System.Math.PI, 2) };
+            }
+            _launchTrace.Add(launchLine);
         }
+        RecordTapTrace();
         // Plan 2088: what is drawn, every frame of the steer and for 3 s after it (see LaunchSteer).
         if (_scenario == LaunchScenario && LaunchSteer.Length == 3 && PivotReader is not null
             && _simSeconds >= LaunchSteer[0] - 0.5 && _simSeconds <= LaunchSteer[0] + LaunchSteer[1] + 3.0 && PivotReader() is { } pivot)
@@ -498,6 +796,20 @@ public sealed class Harness
     /// <summary>Wall-clock time of one harness frame, in milliseconds.</summary>
     public void RecordFrame(double milliseconds) => _frameMs.Add(milliseconds);
 
+    private int _frameLimit;
+
+    /// <summary>
+    /// Plan 1786: the scenario runs for <paramref name="frames"/> rendered frames instead of its simulated seconds (<c>-frames N</c>, for a long
+    /// freeze check of pad-idle; 3,000 frames is about 100 s at 30 Hz). The seconds limit is lifted.
+    /// </summary>
+    public void UseFrameLimit(int frames)
+    {
+        if (frames <= 0)
+            return;
+        _frameLimit = frames;
+        _endSeconds = double.PositiveInfinity;
+    }
+
     private readonly List<double> _wallMs = new();
     private long _drawCalls, _objects, _nodes;
 
@@ -542,7 +854,7 @@ public sealed class Harness
     /// <param name="partState">The gimbal, wheels or pad-idle clamp report (<see cref="PartStateCheck.Report"/>) or the part-animation report (<see cref="AnimationCheck.Report"/>), or null.</param>
     public void WriteReport(
         RenderFrameSnapshot frame, int bodyId, Node3D? bodyNode, Node3D vesselRoot, string? resolvedCraft,
-        Camera3D? camera = null, VesselNodes? vessel = null, object? terrain = null, object? site = null, object? partState = null)
+        Camera3D? camera = null, VesselNodes? vessel = null, object? terrain = null, object? site = null, object? partState = null, OtherVesselNodes? others = null)
     {
         double? gravityAngle = null;
         Vector3? snapshotDown = null;
@@ -586,9 +898,25 @@ public sealed class Harness
             ? new Dictionary<string, object?> { ["settled"] = _settle, ["end"] = ContactsReading(), ["rollSteps"] = _rollSteps, ["rollStepsWithTerrainWheel"] = _rollStepsOnTerrain, ["firstTerrainStep"] = _firstTerrainStep, ["lastAllPavingAlongMetres"] = _lastAllPavingMetres, ["runwayLengthMetres"] = RunwayLengthMetres(), ["trace"] = _trace }
             : null;
 
+        var switched = vessel is null ? null : SwitchedObjectsReading(frame, vessel, others);
+        SwitchedObjectsWrong = switched?.Wrong ?? 0;
         var report = new
         {
             scenario = _scenario,
+            switchedObjects = switched, // plan 2121
+            evaSteps = _evaSteps.ToArray(),
+            externalWindows = ExternalWindowRows(),
+            closedWindows = _closedWindows.ToArray(), // Plan 2063
+            pressedToolbar = _pressedToolbar.ToArray(), // Plan 2064
+            clicks = _clickLog.ToArray(), // Plan 2064
+            kerElements = ExternalElementRows(), // Plan 2064 (diagnostic)
+            railButtons = (Periapsis.Sim.World.ExternalModules.Provider as Periapsis.ModHost.Native.NativeModuleProvider)?.ToolbarButtons()
+                .Select(b => b.Key + " " + b.Owner).ToArray() ?? System.Array.Empty<string>(), // Plan 2064: the rail's buttons (count before and after)
+            mainCanvasTree = (Periapsis.Sim.World.ExternalModules.Provider as Periapsis.ModHost.Native.NativeModuleProvider)?.CanvasTree("MainCanvas").ToArray()
+                ?? System.Array.Empty<string>(), // Plan 2064: the stock main canvas's objects at the report (the flight engineer's popup lives there)
+            bundleDump = System.Environment.GetEnvironmentVariable("PERIAPSIS_HARNESS_BUNDLE_DUMP") is { Length: > 0 } bundlePath
+                && Periapsis.Sim.World.ExternalModules.Provider is Periapsis.ModHost.Native.NativeModuleProvider dumper
+                ? dumper.BundleDump(bundlePath).ToArray() : System.Array.Empty<string>(), // Plan 2064 (diagnostic)
             craft = resolvedCraft ?? _craftLabel,
             simSeconds = Round(_simSeconds),
             frames = _frameMs.Count,
@@ -605,6 +933,12 @@ public sealed class Harness
             altitudeStartMetres = Round(_altitudeStart),
             altitudeEndMetres = Round(radar),
             verticalSpeedEndMetresPerSecond = Round(verticalSpeed),
+            // Plan 1794: the craft's speed over the ground (the view's speed), its inventory mass and the load the mods' bodies put on it at the end.
+            speedEndMetresPerSecond = _session.TryGetPrimaryViewSpeed(out var viewSpeed, out _) ? Round(viewSpeed) : (double?)null,
+            inventoryMassEndKg = _session.PrimaryInventory is { } inventoryEnd ? Round(inventoryEnd.TotalMassKg) : (double?)null,
+            partLoadEndForceN = _session.LastPartLoad is { } partLoadEnd ? Round(partLoadEnd.ForceBody.Magnitude) : (double?)null,
+            partLoadEndForceBodyN = _session.LastPartLoad is { } partLoadBody ? new[] { Round(partLoadBody.ForceBody.X), Round(partLoadBody.ForceBody.Y), Round(partLoadBody.ForceBody.Z) } : null,
+            partLoadEndTorqueBodyNm = _session.LastPartLoad is { } partLoadTorque ? new[] { Round(partLoadTorque.TorqueBody.X), Round(partLoadTorque.TorqueBody.Y), Round(partLoadTorque.TorqueBody.Z) } : null,
             stageStart = _stageStart,
             stage = _session.CurrentStage,
             partCountStart = _partCountStart,
@@ -615,6 +949,8 @@ public sealed class Harness
             renderObjects = _objects,
             treeNodes = _nodes,
             frameTimeMeanMs = Round(mean, 3),
+            // Plan 1786: the steady mean (the frames after the warm-up only; loading frames are not in it).
+            frameTimeMeanAfterWarmupMs = _frameMs.Count > Periapsis.Sim.Diagnostics.FrameProfiler.WarmupFrames ? Round(_frameMs.Skip(Periapsis.Sim.Diagnostics.FrameProfiler.WarmupFrames).Average(), 3) : (double?)null,
             frameTimeMaxMs = Round(max, 3),
             frameTimeMaxAfterWarmupMs = Round(worstAfterWarmup, 3),
             framesOver50msAfterWarmup = over50,
@@ -633,6 +969,12 @@ public sealed class Harness
             smokeMaxMs = _smokeMs.Count > 0 ? Round(_smokeMs.Max(), 4) : (double?)null,
             profileMsPerFrame = PerfLog.Profiling ? PerfLog.ProfileReport() : null,
             profileHitches = PerfLog.Profiling ? PerfLog.ProfileHitches() : null,
+            modExceptions = (Periapsis.Sim.World.ExternalModules.Provider as Periapsis.ModHost.Native.NativeModuleProvider)?.ExceptionReport(), // plan 1781: per mod and method, capped logging
+            // Plan 1948: the mod renders the cache kept without a read, and the ones read in full (since the provider was made).
+            modRenderGateHits = (Periapsis.Sim.World.ExternalModules.Provider as Periapsis.ModHost.Native.NativeModuleProvider)?.RenderGateHits,
+            modRenderFullReads = (Periapsis.Sim.World.ExternalModules.Provider as Periapsis.ModHost.Native.NativeModuleProvider)?.RenderFullReads,
+            modRenderCandidates = (Periapsis.Sim.World.ExternalModules.Provider as Periapsis.ModHost.Native.NativeModuleProvider)?.RenderCandidates,
+            modRenderOwned = (Periapsis.Sim.World.ExternalModules.Provider as Periapsis.ModHost.Native.NativeModuleProvider)?.RenderOwned,
             profilePresses = PerfLog.Profiling ? PerfLog.ProfilePresses() : null,
             workingSetMiB = Round(System.Environment.WorkingSet / 1048576.0, 0),
             backgroundWindow = BackgroundWindow.Report(), // plan 485
@@ -664,6 +1006,9 @@ public sealed class Harness
             launchTrace = _scenario == LaunchScenario ? _launchTrace : null,
             launchSteer = _scenario == LaunchScenario && LaunchSteer.Length == 3 ? LaunchSteer : null,
             pivotTrace = _scenario == LaunchScenario && LaunchSteer.Length == 3 ? _pivotTrace : null,
+            launchTaps = _scenario == LaunchScenario && LaunchTaps.Length >= 5 ? LaunchTaps : null,
+            tapTraceColumns = _scenario == LaunchScenario && LaunchTaps.Length >= 5 ? TapTraceColumns : null,
+            tapTrace = _scenario == LaunchScenario && LaunchTaps.Length >= 5 ? _tapTrace : null,
             // Plan 1618: the structural stress of the run (the worst joint's load over its limit, what broke).
             stress = new
             {
@@ -694,6 +1039,68 @@ public sealed class Harness
         }
     }
 
+    /// <summary>Plan 2121: how many model objects named by a part's bound B9 subtypes are drawn wrongly (a hidden one drawn, a shown one not, or one the tree has no node for); the run fails above zero.</summary>
+    public int SwitchedObjectsWrong { get; private set; }
+
+    /// <summary>
+    /// Plan 2121: for every drawn part whose B9 switcher or mount layout names model objects, whether each named object is drawn as the bound subtype says (the effective visibility,
+    /// parents included). Flight draws what the editor draws: before the fix a collapsed template had no named objects, so a truss drew its three profiles at once.
+    /// </summary>
+    private static SwitchedObjectsRead SwitchedObjectsReading(RenderFrameSnapshot frame, VesselNodes vessel, OtherVesselNodes? others)
+    {
+        var rows = new List<string>();
+        var wrong = 0;
+        if (frame.Vessels.Count > 0)
+            wrong += ReadVesselObjects(frame.Vessels[0], vessel, "primary", rows);
+        // Plan 2121 (follow-up): every other drawn vessel too (a craft its person left, a docked-away half): it is drawn by its own nodes and must hide the same objects.
+        if (others is not null)
+        {
+            foreach (var (index, nodes) in others.Drawn)
+            {
+                if (index < frame.Vessels.Count)
+                    wrong += ReadVesselObjects(frame.Vessels[index], nodes, "vessel " + index, rows);
+            }
+        }
+        return new SwitchedObjectsRead(wrong, rows);
+    }
+
+    private static int ReadVesselObjects(RenderVesselSnapshot snapshot, VesselNodes vessel, string label, List<string> rows)
+    {
+        var wrong = 0;
+        if (snapshot.Parts is not { } parts)
+            return 0;
+        for (var i = 0; i < parts.Count && i < vessel.PartNodes.Count; i++)
+        {
+            if (vessel.PartDefinitionAt(i) is not { ShowsObjectsByName: true } def || !GodotObject.IsInstanceValid(vessel.PartNodes[i]))
+                continue;
+            if (def.WithB9Choices(parts[i].B9Choices).B9State is not { } state)
+                continue;
+            foreach (var (names, wanted) in new[] { (state.HiddenTransforms, false), (state.ShownTransforms, true) })
+            {
+                foreach (var name in names)
+                {
+                    var node = GodotClipTree.FindBelow(vessel.PartNodes[i], name);
+                    bool? effective = node is null ? null : AllVisibleUpTo(node, vessel.PartNodes[i]);
+                    var ok = effective == wanted;
+                    if (!ok)
+                        wrong++;
+                    rows.Add($"{label}: {parts[i].PartName} #{i} {name}: {(effective is null ? "no node" : effective.Value ? "drawn" : "hidden")}, wanted {(wanted ? "drawn" : "hidden")}{(ok ? "" : " WRONG")}");
+                }
+            }
+        }
+        return wrong;
+    }
+
+    private static bool AllVisibleUpTo(Node3D node, Node3D holder)
+    {
+        for (Node? n = node; n is Node3D n3 && !ReferenceEquals(n, holder.GetParent()); n = n.GetParent())
+            if (!n3.Visible)
+                return false;
+        return true;
+    }
+
+    private sealed record SwitchedObjectsRead(int Wrong, List<string> Rows);
+
     private static int PartCount(RenderFrameSnapshot frame) =>
         frame.Vessels.Count > 0 && frame.Vessels[0].Parts is { } parts ? parts.Count : 0;
 
@@ -722,6 +1129,19 @@ public sealed class Harness
         }
         return new { missing = "the snapshot has no star body" };
     }
+
+    /// <summary>Plan 2063: the external GUI windows the host holds when the report is written (owner, id, title, rectangle, element count).</summary>
+    /// <summary>Plan 2064 (diagnostic): every recorded element of each Kerbal Engineer window: kind, rectangle, style, texture, text, key.</summary>
+    private static string[] ExternalElementRows() =>
+        (Periapsis.Sim.World.ExternalModules.Provider?.GuiWindows() ?? Array.Empty<Periapsis.Sim.World.ExternalGuiWindow>())
+            .Where(w => w.Owner.StartsWith("KerbalEngineer", StringComparison.Ordinal) || w.Owner.StartsWith("Canvas:", StringComparison.Ordinal))
+            .SelectMany(w => w.Elements.Select(e => $"{w.Owner}|{w.Id} @({w.X:F0},{w.Y:F0}) {e.Kind} at ({e.X:F0},{e.Y:F0}) {e.Width:F0}x{e.Height:F0} style='{e.Style}' texture='{e.TextureName}' text='{e.Text}' key='{e.Key}' enabled={e.Enabled} tint={e.Tint}"))
+            .ToArray();
+
+    private static object[] ExternalWindowRows() =>
+        (Periapsis.Sim.World.ExternalModules.Provider?.GuiWindows() ?? Array.Empty<Periapsis.Sim.World.ExternalGuiWindow>())
+            .Select(w => (object)new { owner = w.Owner, id = w.Id, title = w.Title, x = Round(w.X), y = Round(w.Y), width = Round(w.Width), height = Round(w.Height), elements = w.Elements.Count })
+            .ToArray();
 
     private static double? Round(double value, int digits = 4) =>
         double.IsFinite(value) ? Math.Round(value, digits, MidpointRounding.AwayFromZero) : null;

@@ -22,8 +22,27 @@ public sealed partial class SymmetryBar : Control
     private Button? _axes;
     private Label? _state;
     private HBoxContainer? _host;
+    private float _rightReserve;
 
     public SymmetryBar(Func<EditorAssemblyDraft> draft) => _draft = draft;
+
+    /// <summary>The panel of the bar (the editor's rail is placed by its edge; the harness reads its rectangle).</summary>
+    public Control? Panel => FindChild("SymmetryPanel", true, false) as Control;
+
+    /// <summary>
+    /// Plan 2068: the width the bar leaves free at its right edge, next to the staging column (the editor's mod row sits there, to the right of the bar).
+    /// The bar keeps its width and moves left by it.
+    /// </summary>
+    public float RightReserve
+    {
+        get => _rightReserve;
+        set
+        {
+            _rightReserve = Mathf.Max(0f, value);
+            if (_host is not null)
+                _host.OffsetRight = -UiTheme.Px(UiTheme.Margin * 2f + UiTheme.EditorStagingWidth) - _rightReserve;
+        }
+    }
 
     /// <summary>Plan 719: the size of the symmetry group the held part is hovering (2 or more), or null; while set the bar shows it instead of the chosen count (which stays).</summary>
     public Func<int?>? HoveredGroupSize { get; set; }
@@ -90,13 +109,14 @@ public sealed partial class SymmetryBar : Control
 
         var panel = UiKit.Panel(row);
         panel.Name = "SymmetryPanel";
+        Periapsis.GodotHead.Ui.ModReservedHud.Add(panel); // plan 2069: the editor's bottom bar (symmetry, axes) is a panel a mod window first shown stays off
         panel.MouseFilter = MouseFilterEnum.Stop;
         // Plan 1603: the bar is centred in the space left of the staging column (it was centred on the screen, and its state text ran under the column at 1280 px).
         var host = new HBoxContainer { Name = "SymmetryHost", Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore };
         host.SetAnchorsPreset(LayoutPreset.BottomWide);
         host.GrowVertical = GrowDirection.Begin;
         host.OffsetLeft = UiTheme.Px(UiTheme.Margin);
-        host.OffsetRight = -UiTheme.Px(UiTheme.Margin * 2f + UiTheme.EditorStagingWidth);
+        host.OffsetRight = -UiTheme.Px(UiTheme.Margin * 2f + UiTheme.EditorStagingWidth) - _rightReserve;
         host.OffsetBottom = -UiTheme.Px(UiTheme.EditorSymmetryBottom);
         host.AddChild(panel);
         _host = host;

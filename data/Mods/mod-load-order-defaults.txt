@@ -1,0 +1,5 @@
+# Plan 2008: the default placement of external mods in the load order (data/Content/ModLoadOrder.cs).
+# One rule per line: 'first <name>' or 'last <name>'. <name> is a mod folder name or an assembly name it holds.
+# A rule applies only to a mod the player has never placed on the mods page; a placed mod keeps its place.
+# Blank lines and lines starting with # are ignored.
+last FerramAerospaceResearch

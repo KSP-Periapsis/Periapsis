@@ -126,6 +126,38 @@ public sealed partial class IvaCheck
     {
         // Wait for the seated figures (one is built a frame) and the first redraw.
         _queue.Enqueue((45, () => _hud.Visible = false));
+        if (seat == 0 && Periapsis.Sim.World.ExternalModules.Provider is Periapsis.ModHost.Native.NativeModuleProvider native)
+        {
+            // Plan 1647: a cockpit whose props carry a mod's screens (RasterPropMonitor): its first update comes 60 frames after its start, then a
+            // menu page with text is shown on every screen (as a press on its page button would), and the pictures go onto the room's screens.
+            _queue.Enqueue((120, () =>
+            {
+                _view.SetLook(0, -20);
+                _steps.Add(new Dictionary<string, object?> { ["step"] = "mod-screens-default", ["shown"] = _view.ModScreensShown, ["screens"] = native.IvaScreens().Count });
+            }));
+            _queue.Enqueue((4, () => Shot("iva-mod-screens-default")));
+            _queue.Enqueue((2, () => _steps.Add(new Dictionary<string, object?> { ["step"] = "mod-screens-page", ["switched"] = native.ShowScreenPage(System.Environment.GetEnvironmentVariable("PERIAPSIS_IVA_MOD_PAGE") ?? "menuFlight") })));
+            _queue.Enqueue((30, () =>
+            {
+                var screens = native.IvaScreens();
+                var lit = screens.Count(s => s.Rgba.Where((_, i) => i % 4 == 0).Distinct().Count() > 2);
+                _steps.Add(new Dictionary<string, object?> { ["step"] = "mod-screens", ["shown"] = _view.ModScreensShown, ["screens"] = screens.Count, ["screensWithContent"] = lit });
+                if (_view.ModScreensShown == 0)
+                    Problem("no mod screen picture was put on the room's screens");
+            }));
+            _queue.Enqueue((4, () => Shot("iva-mod-screens")));
+            _queue.Enqueue((1, () =>
+            {
+                _view.SetLook(0, -42);
+                _view.SetFov(26);
+            }));
+            _queue.Enqueue((6, () => Shot("iva-mod-screens-close")));
+            _queue.Enqueue((1, () =>
+            {
+                _view.SetLook(0, 0);
+                _view.SetFov(IvaLookRules.DefaultFovDegrees);
+            }));
+        }
         if (seat == 0)
         {
             // The room seen from outside it: through the part's own model drawn see-through, from the side, the other side and above, and bare (how the room sits in its hull).

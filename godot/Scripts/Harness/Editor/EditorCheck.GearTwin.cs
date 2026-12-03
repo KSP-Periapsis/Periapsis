@@ -103,8 +103,11 @@ public sealed partial class EditorCheck
             case "reattach":
                 AddSym755Reattach();
                 break;
+            case "partwindows":
+                AddPartWindows();
+                break;
             default:
-                Do(() => Fail("-sym633 takes sph, vab, shot or stack"));
+                Do(() => Fail("-sym633 takes sph, vab, shot, stack, reattach or partwindows"));
                 break;
         }
     }

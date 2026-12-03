@@ -2,7 +2,6 @@
 // Copyright 2026 Onack and the Periapsis contributors
 using Periapsis.Data.Parts;
 using Periapsis.Data.Parts.Modules;
-using Periapsis.Mod.SCANsat;
 using Periapsis.Sim.Config;
 using Periapsis.Sim.Craft;
 using Periapsis.Sim.Math;
@@ -200,13 +199,19 @@ public class ScanCoverageTests
 
 }
 
-/// <summary>Plan 1402: a synthetic SCANsat scanner part flown in orbit for thousands of simulated seconds (the registry route, the electric draw, warp, save); slow tier, a few seconds each.</summary>
+/// <summary>Plan 1402 (plan 2096: the scanner module is a test double, the mod port is gone): a synthetic scanner part flown in orbit for thousands of simulated seconds (the registry route, warp, save); slow tier, a few seconds each.</summary>
 [Trait("Tier", "Slow")]
-public class ScanCoverageFlightTests
+public class ScanCoverageFlightTests : IDisposable
 {
     private readonly ITestOutputHelper _out;
 
-    public ScanCoverageFlightTests(ITestOutputHelper output) => _out = output;
+    public ScanCoverageFlightTests(ITestOutputHelper output)
+    {
+        _out = output;
+        ModuleBehaviourRegistry.Register(new FlightScannerDefinition());
+    }
+
+    public void Dispose() => ModuleBehaviourRegistry.Unregister(FlightScannerDefinition.ModuleName);
 
     private const string BodiesText = """
         BODY
@@ -248,7 +253,7 @@ public class ScanCoverageFlightTests
             mass = 0.1
             MODULE
             {
-                name = SCANsat
+                name = TestFlightScanner
                 sensorType = 1
                 fov = 5
                 min_alt = 0
@@ -346,33 +351,6 @@ public class ScanCoverageFlightTests
     }
 
     [Fact]
-    public void The_scanner_draws_its_config_charge_and_a_stopped_one_draws_none_and_scans_nothing()
-    {
-        var s = Session(200_000.0, 90.0);
-        var id = s.World.Vessels[DemoFreePlaySession.PrimaryVesselIndex].AssemblyParts!.First(p => p.PartName == "demo_scanner").PartInstanceId;
-        var before = Pool(s);
-        Run(s, 20.0, 1.0);
-        var drawn = before - Pool(s);
-        _out.WriteLine($"EC drawn in 20 s: {drawn:F2} (config 2 EC/s = 40)");
-        Assert.InRange(drawn, 40.0 * 0.9, 40.0 * 1.1);
-        var fields = s.GetModuleStatuses(DemoFreePlaySession.PrimaryVesselIndex, id).SelectMany(m => m.Fields).ToList();
-        Assert.Contains(fields, f => f.Label == "RADAR" && f.Value == "Scanning");
-        Assert.Contains(s.GetModuleStatuses(DemoFreePlaySession.PrimaryVesselIndex, id).SelectMany(m => m.Actions), a => a.Id == ScanSatModuleDefinition.ActionStop);
-
-        Assert.Null(s.InvokeModuleAction(DemoFreePlaySession.PrimaryVesselIndex, id, "SCANsat", ScanSatModuleDefinition.ActionStop));
-        var covered = s.ScanPercent("Earth", ScanTypes.AltimetryLoRes);
-        var poolStopped = Pool(s);
-        Run(s, 600.0, 10.0);
-        Assert.Equal(covered, s.ScanPercent("Earth", ScanTypes.AltimetryLoRes), 9);
-        Assert.Equal(poolStopped, Pool(s), 6);
-        Assert.Contains(s.GetModuleStatuses(DemoFreePlaySession.PrimaryVesselIndex, id).SelectMany(m => m.Fields), f => f.Label == "RADAR" && f.Value == "Stopped");
-
-        Assert.Null(s.InvokeModuleAction(DemoFreePlaySession.PrimaryVesselIndex, id, "SCANsat", ScanSatModuleDefinition.ActionStart));
-        Run(s, 600.0, 10.0);
-        Assert.True(s.ScanPercent("Earth", ScanTypes.AltimetryLoRes) > covered);
-    }
-
-    [Fact]
     public void A_scanner_above_its_maximum_altitude_covers_nothing_and_says_so()
     {
         var s = Session(1_500_000.0, 90.0); // the part works up to 1000 km
@@ -415,6 +393,57 @@ public class ScanCoverageFlightTests
         finally
         {
             ModuleBehaviourRegistry.Unregister("OtherModScanner");
+        }
+    }
+
+    /// <summary>
+    /// Plan 2096: a scanner module for the flown fixture, with the keys and the readout the removed hand-written SCANsat port had (sensorType, fov, min_alt, max_alt, best_alt, scanName, an
+    /// ElectricCharge RESOURCE rate), so the session's scan driver, the electric draw and the part window are still exercised through the generic registry.
+    /// </summary>
+    private sealed class FlightScannerDefinition : ScannerModuleDefinition
+    {
+        public const string ModuleName = "TestFlightScanner";
+
+        public override string Name => ModuleName;
+
+        public override ScannerSpec? ReadSpec(Periapsis.Data.Config.ConfigNode module)
+        {
+            var bits = (int)ModuleBehaviourRegistry.Number(module, "sensorType", 0.0);
+            if (bits == 0)
+                return null;
+            var ec = 0.0;
+            foreach (var child in module.Nodes)
+                if (child.Name == "RESOURCE" && ModuleBehaviourRegistry.Text(child, "name") == "ElectricCharge")
+                    ec += ModuleBehaviourRegistry.Number(child, "rate", 0.0);
+            return new ScannerSpec(bits, ModuleBehaviourRegistry.Number(module, "fov", 3.0), ModuleBehaviourRegistry.Number(module, "min_alt", 5000.0),
+                ModuleBehaviourRegistry.Number(module, "max_alt", 500000.0), ModuleBehaviourRegistry.Number(module, "best_alt", 250000.0),
+                ModuleBehaviourRegistry.Bool(module, "requireLight", false), ModuleBehaviourRegistry.Text(module, "scanName") ?? "Scanner", ec);
+        }
+
+        public override IModuleBehaviour? Create(Periapsis.Data.Config.ConfigNode module) => ReadSpec(module) is { } spec ? new Instance(spec) : null;
+
+        private sealed class Instance : IModuleBehaviour
+        {
+            private readonly ScannerSpec _spec;
+
+            public Instance(ScannerSpec spec) => _spec = spec;
+
+            public string ModuleName => FlightScannerDefinition.ModuleName;
+
+            public IReadOnlyList<ModuleAction> Actions { get; } = Array.Empty<ModuleAction>();
+
+            public ModuleStepOutput Step(IModuleStepContext c) =>
+                _spec.EcRate > 0.0 && c.PoolCharge > 0.0 ? new ModuleStepOutput(EcDrawRate: _spec.EcRate) : ModuleStepOutput.None;
+
+            public IReadOnlyList<ModuleField> Fields(IModuleStepContext c)
+            {
+                var status = c.Scan is null
+                    ? "Scanning"
+                    : _spec.Refusal(c.Scan.Altitude, c.Scan.Sunlit) switch { "no light" => "No light", "too low" => "Too low", "too high" => "Too high", _ => "Scanning" };
+                return new[] { new ModuleField("Status", _spec.ScanName, status) };
+            }
+
+            public IReadOnlyList<FlagChange> Invoke(string actionId, IModuleStepContext c) => Array.Empty<FlagChange>();
         }
     }
 

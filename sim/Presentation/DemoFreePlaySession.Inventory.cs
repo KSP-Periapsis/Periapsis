@@ -127,7 +127,7 @@ public sealed partial class DemoFreePlaySession
     /// <summary>The slots of a part's inventory as a window row, or null when it has none. <paramref name="session"/> display names come from the catalogue.</summary>
     public PartWindowInventoryRow? InventoryRowOf(int vesselIndex, string partId)
     {
-        if (HolderOf(vesselIndex, partId) is not { } holder)
+        if (HolderOf(vesselIndex, partId) is not { } holder || StockPackHidden(vesselIndex, partId, holder))
             return null;
         return PartWindowModel.RowOf(holder.Items, DisplayNameOfItem, Array.Empty<PartWindowInventoryChoice>(), vesselIndex, partId);
     }
@@ -333,10 +333,12 @@ public sealed partial class DemoFreePlaySession
         if (actionId.StartsWith(ActionInvPlace, StringComparison.Ordinal))
         {
             var bits = actionId.Substring(ActionInvPlace.Length).Split(':');
-            // Only the person's own slots can be put down (a click on a cell of their window).
-            return bits.Length == 3 && int.TryParse(bits[0], NumberStyles.Integer, ci, out var pv) && int.TryParse(bits[2], NumberStyles.Integer, ci, out var ps)
-                ? pv == PrimaryVesselIndex && string.Equals(bits[1], PersonPartId(), StringComparison.Ordinal) ? PlaceItem(ps) : "only the person's own items can be placed"
-                : "bad place " + actionId;
+            // The person's own slots (a click on a cell of their window), or, plan 2131, a stock container's (a drag out of its window to the ground).
+            if (bits.Length != 3 || !int.TryParse(bits[0], NumberStyles.Integer, ci, out var pv) || !int.TryParse(bits[2], NumberStyles.Integer, ci, out var ps))
+                return "bad place " + actionId;
+            if (pv == PrimaryVesselIndex)
+                return string.Equals(bits[1], PersonPartId(), StringComparison.Ordinal) ? PlaceItem(ps) : "only the person's own items can be placed";
+            return pv >= 0 && pv < World.Vessels.Count && HasInventory(pv, bits[1]) ? PlaceContainerItem(pv, bits[1], ps) : "only the person's own items can be placed";
         }
         if (actionId.StartsWith(ActionInvTransfer, StringComparison.Ordinal))
         {

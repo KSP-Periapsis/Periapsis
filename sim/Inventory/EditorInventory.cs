@@ -76,6 +76,24 @@ public static class EditorInventory
         _ => OwnText.Get("#PERI_inv_r_refused"),
     };
 
+    /// <summary>
+    /// The refusal of adding <paramref name="item"/> (called <paramref name="name"/>) to <paramref name="items"/>, with the numbers for the two limits that have them: "Not enough volume: X needs 325 L, 180 L free"
+    /// and "Too heavy: X needs 40 kg, 10 kg left". The other refusals keep their short words. The drag and the click with a part in hand share it.
+    /// </summary>
+    public static string AddRefusalText(InventoryRefusal why, string name, InventoryItemSpec item, ItemInventory items)
+    {
+        var ci = CultureInfo.InvariantCulture;
+        switch (why)
+        {
+            case InventoryRefusal.VolumeExceeded:
+                return OwnText.Get("#PERI_inv_r_volume_n", name, item.PackedVolume.ToString("0.##", ci), items.FreeVolume.ToString("0.##", ci));
+            case InventoryRefusal.MassExceeded when items.Limits.MassLimitKg is { } limit:
+                return OwnText.Get("#PERI_inv_r_mass_n", name, item.MassKgEach.ToString("0.##", ci), System.Math.Max(0.0, limit - items.StoredMassKg).ToString("0.##", ci));
+            default:
+                return RefusalText(why);
+        }
+    }
+
     /// <summary>"2 of 3 slots, volume 40 of 100" (the wording is ours <c>[H]</c>; the numbers are the part's).</summary>
     public static string Summary(ItemInventory items)
     {

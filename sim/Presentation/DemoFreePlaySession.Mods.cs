@@ -32,6 +32,8 @@ public sealed partial class DemoFreePlaySession
     /// </summary>
     public double ModLimitedRate(double rate)
     {
+        // Plan 2081: a loaded native mod's warp ceiling (its stand-in TimeWarp.SetRate), the same clamp as the session's own mods.
+        rate = Periapsis.Sim.World.ExternalModules.Provider?.LimitWarpRate(rate) ?? rate;
         foreach (var mod in ModSessions.Installed)
             rate = mod.LimitWarpRate(this, rate);
         return rate;
@@ -92,6 +94,9 @@ public sealed partial class DemoFreePlaySession
     {
         var asked = _warpResetRequested;
         _warpResetRequested = false;
+        // Plan 1653 (lost in plan 1808): a loaded mod's own warp stop (the provider's hook, e.g. the stock alarm clock's warp kill inside a native mod) reaches the head's rate the same way.
+        if (Periapsis.Sim.World.ExternalModules.Provider?.TakeWarpStopRequest() == true)
+            asked = true;
         return asked;
     }
 }

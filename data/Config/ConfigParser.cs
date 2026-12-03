@@ -56,6 +56,11 @@ public static class ConfigParser
         private int _line = 1;
         private int _column = 1;
         private readonly List<ConfigDiagnostic> _diagnostics = new();
+        private readonly List<ConfigDroppedBlock> _droppedBlocks = new();
+        private readonly List<ConfigDroppedBlock> _skippedNameless = new();
+        private int _orphanDepth; // inside a skipped nameless block: nested nameless blocks go with it, unreported
+        // Nodes whose closing brace was never reached (the file ended inside them). Only the outermost of them can be a file-scope node.
+        private readonly HashSet<ConfigNode> _openAtEof = new(ReferenceEqualityComparer.Instance);
 
         public Parser(string text)
         {
@@ -82,12 +87,14 @@ public static class ConfigParser
             }
 
             var hasError = _diagnostics.Any(d => d.Severity == ConfigDiagnosticSeverity.Error);
-            return new ConfigParseResult(hasError ? null : new ConfigFile(elements), _diagnostics);
+            return new ConfigParseResult(hasError ? null : new ConfigFile(elements), _diagnostics, _droppedBlocks, _skippedNameless);
         }
 
         /// <summary>
         /// Parse elements until EOF (file scope) or a closing brace (node body).
         /// Surplus '}' at file scope is warned and ignored (docs/01 §10.2).
+        /// A top-level block the file ends inside is dropped with a warning, and the nodes before it are kept (owner decision, 2026-11-18).
+        /// Its contents are parsed only to find where the file ends; they are not kept.
         /// </summary>
         private void ParseElements(List<ConfigElement> into, bool atFileScope)
         {
@@ -114,6 +121,17 @@ public static class ConfigParser
                 }
 
                 var element = ParseElement();
+                if (atFileScope && element is ConfigNode open && _openAtEof.Contains(open))
+                {
+                    _droppedBlocks.Add(new ConfigDroppedBlock(open.Name, open.Line));
+                    _diagnostics.Add(new ConfigDiagnostic(
+                        ConfigDiagnosticSeverity.Warning,
+                        $"Block '{open.Name}' is not closed before end of file: the block is not loaded (the nodes before it are kept).",
+                        open.Line,
+                        1));
+                    continue;
+                }
+
                 if (element is not null)
                     into.Add(element);
             }
@@ -128,12 +146,26 @@ public static class ConfigParser
             // Opening brace without a name is invalid.
             if (Peek() == '{')
             {
-                Error("Opening brace without a preceding node name.");
+                // Plan 2108 (owner decision, 2026-11-30): a nameless block is skipped (balanced braces, nested blocks with it), everything before and after it is kept,
+                // and one warning names its line. A block that never closes is not skipped: where it ends is unknown, so the file is refused.
+                var (orphanLine, orphanCol) = (_line, _column);
                 Advance();
                 var orphan = new List<ConfigElement>();
+                _orphanDepth++;
                 ParseElements(orphan, atFileScope: false);
-                if (!IsEof && Peek() == '}')
-                    Advance();
+                _orphanDepth--;
+                SkipTrivia();
+                if (IsEof)
+                {
+                    Error($"Opening brace without a preceding node name (line {orphanLine}) is never closed.");
+                    return null;
+                }
+                Advance(); // '}'
+                if (_orphanDepth == 0)
+                {
+                    _skippedNameless.Add(new ConfigDroppedBlock("", orphanLine));
+                    Warn("Opening brace without a preceding node name: the block is skipped (the rest of the file is kept).", orphanLine, orphanCol);
+                }
                 return null;
             }
 
@@ -145,9 +177,10 @@ public static class ConfigParser
             // Comment handling is applied after deciding pair vs name (docs/01 §2.2 spirit).
             var fragment = ReadLineFragment();
 
-            // Pair if the fragment contains '=' (first '=' is the separator — docs/01 §3.1).
+            // Pair if the fragment contains '=' (first '=' is the separator — docs/01 §3.1). Plan 1757: a '=' inside a trailing comment is not one
+            // (a ModuleManager header `@PART[x]:NEEDS[A,B] // KSP >= 1.5` was read as the pair `@PART[x]... KSP >` and its brace orphaned).
             var eq = fragment.IndexOf('=');
-            if (eq >= 0)
+            if (eq >= 0 && CommentStart(fragment) is var comment && (comment < 0 || eq < comment))
             {
                 var key = fragment[..eq].Trim();
                 var rawValue = fragment[(eq + 1)..];
@@ -223,8 +256,10 @@ public static class ConfigParser
             SkipTrivia();
             if (IsEof)
             {
-                Error($"Unclosed node '{name}' (reached end of file).");
-                return new ConfigNode(name, children);
+                // Not an error by itself: a file-scope node is dropped by ParseElements; a nested one goes with its outermost open block.
+                var open = new ConfigNode(name, children);
+                _openAtEof.Add(open);
+                return open;
             }
 
             if (Peek() != '}')
@@ -265,6 +300,20 @@ public static class ConfigParser
         {
             var idx = text.IndexOf("//", StringComparison.Ordinal);
             return idx >= 0 ? text[..idx] : text;
+        }
+
+        /// <summary>
+        /// Plan 1757: the index of a comment that starts a trailing comment of a line (a '//' at the start or after a blank), or -1. A '//' inside a word
+        /// (a key such as <c>https://…</c>) does not start one.
+        /// </summary>
+        private static int CommentStart(string text)
+        {
+            for (var i = 0; i + 1 < text.Length; i++)
+            {
+                if (text[i] == '/' && text[i + 1] == '/' && (i == 0 || IsBlank(text[i - 1])))
+                    return i;
+            }
+            return -1;
         }
 
         private static string Truncate(string s, int max) =>

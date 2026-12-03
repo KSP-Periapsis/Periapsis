@@ -20,6 +20,9 @@ public enum ScanMapLayer
 
     /// <summary>One resource's abundance (the low- or high-resolution resource scan).</summary>
     Resource,
+
+    /// <summary>Where the imager (SCANsat's visual scan, plan 1699) has covered the ground: one flat colour on the covered cells, no picture of the ground.</summary>
+    Imager,
 }
 
 /// <summary>One resource the big map can show on a body: the value at a point (a fraction of 1, difficulty applied) and the ends of the colour ramp.</summary>
@@ -203,6 +206,9 @@ public sealed class ScanMapCoverage
     public ScanCoverage? ResourceLoRes { get; init; }
     public ScanCoverage? ResourceHiRes { get; init; }
 
+    /// <summary>The imager's coverage (plan 1699): where the visual scan has covered the ground.</summary>
+    public ScanCoverage? Imager { get; init; }
+
     /// <summary>The snapshot of a body's maps.</summary>
     public static ScanMapCoverage Snapshot(ScanCoverageStore store, string body) => new()
     {
@@ -211,13 +217,14 @@ public sealed class ScanMapCoverage
         Biome = store.Find(body, ScanBits.Biome)?.Clone(),
         ResourceLoRes = store.Find(body, ScanBits.ResourceLoRes)?.Clone(),
         ResourceHiRes = store.Find(body, ScanBits.ResourceHiRes)?.Clone(),
+        Imager = store.Find(body, ScanBits.VisualHiRes)?.Clone(),
     };
 
     /// <summary>A number that changes whenever a cell of this body's maps is covered (the maps only grow, so the sum of their counts is one); the map window rebuilds its picture when it changes.</summary>
     public static long Signature(ScanCoverageStore store, string body)
     {
         long sum = 0;
-        foreach (var bit in new[] { ScanBits.AltimetryLoRes, ScanBits.AltimetryHiRes, ScanBits.Biome, ScanBits.ResourceLoRes, ScanBits.ResourceHiRes })
+        foreach (var bit in new[] { ScanBits.AltimetryLoRes, ScanBits.AltimetryHiRes, ScanBits.Biome, ScanBits.ResourceLoRes, ScanBits.ResourceHiRes, ScanBits.VisualHiRes })
             sum += store.Find(body, bit)?.Count ?? 0;
         return sum;
     }
@@ -227,6 +234,9 @@ public sealed class ScanMapCoverage
 public static class ScanBits
 {
     public const int AltimetryLoRes = 1, AltimetryHiRes = 2, Biome = 8, ResourceLoRes = 128, ResourceHiRes = 256;
+
+    /// <summary>The imager's visual scan (plan 1699): the high-resolution visual type (SCANsat's <c>VisualHiRes</c>, the High Resolution Imager's sensor). Only coverage is kept, never imagery.</summary>
+    public const int VisualHiRes = 64;
 }
 
 /// <summary>The colours of the big map (our own palettes <b>[H]</b>; SCANsat's published source draws its map from a palette lookup with a grey table for low-resolution altimetry, github.com/S-C-A-N/SCANsat SCAN_Map/SCANmap.cs, read as text 2026-11-02).</summary>
@@ -234,6 +244,9 @@ public static class ScanMapPalette
 {
     /// <summary>A cell nothing has scanned (SCANsat fills unscanned ground with grey or clear; ours is dark so the scanned ground shows).</summary>
     public static readonly (byte R, byte G, byte B) Unscanned = (22, 25, 32);
+
+    /// <summary>The colour of a cell the imager covered (plan 1699): one flat colour, so the layer shows coverage and no picture of the ground.</summary>
+    public static readonly (byte R, byte G, byte B) Imaged = (60, 190, 200);
 
     private static readonly (double At, byte R, byte G, byte B)[] Land =
     {
@@ -349,6 +362,9 @@ public static class ScanMapRenderer
                             var packed = biomes[i];
                             colour = packed < 0 ? ((byte)90, (byte)90, (byte)90) : ((byte)(packed >> 16), (byte)(packed >> 8), (byte)packed);
                         }
+                        break;
+                    case ScanMapLayer.Imager when coverage.Imager?.IsCovered(cx, cy) == true:
+                        colour = ScanMapPalette.Imaged;
                         break;
                     case ScanMapLayer.Resource when values is { } v:
                         if (coverage.ResourceLoRes?.IsCovered(cx, cy) == true || coverage.ResourceHiRes?.IsCovered(cx, cy) == true)

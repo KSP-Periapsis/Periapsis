@@ -11,6 +11,7 @@ using Periapsis.GodotHead.Ui;
 using Periapsis.Sim.Career;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.Save;
+using Periapsis.Sim.World;
 
 namespace Periapsis.GodotHead;
 
@@ -35,6 +36,38 @@ public sealed partial class EditorCheck
     private DemoFreePlaySession TechSession => Flight!.Session!;
 
     private TechTreeWindow? TechWindow => Flight?.Hub?.View.TechTree;
+
+    /// <summary>
+    /// Plan 1892: closes the mod popups that cover the research tree (Kerbal Changelog's update notice, Kopernicus's load warning) through their own OK
+    /// button, so the tree's clicks reach the tree. Every window the layer draws is logged with its owner and buttons, so a run shows what it matched.
+    /// Returns how many were closed.
+    /// </summary>
+    private static int CloseModPopups()
+    {
+        var provider = NativeProvider;
+        if (provider is null)
+            return 0;
+        var closed = 0;
+        for (var round = 0; round < 6; round++)
+        {
+            var windows = provider.GuiWindows().ToList();
+            foreach (var w in windows)
+                GD.Print($"[Periapsis.Godot] harness popup check: window owner={w.Owner} title={w.Title} buttons={string.Join("|", w.Elements.Where(e => e.Kind == ExternalGuiKind.Button).Select(e => e.Text))}");
+            var popup = windows.FirstOrDefault(IsModPopup);
+            var button = popup?.Elements.FirstOrDefault(e => e.Kind == ExternalGuiKind.Button && (e.Text == "OK" || e.Text == "Close" || e.Text.StartsWith("Cancel", StringComparison.Ordinal)));
+            if (button is null)
+                break;
+            GD.Print($"[Periapsis.Godot] harness closes the mod popup '{popup!.Title}' of {popup.Owner}");
+            provider.GuiInput(new ExternalGuiInput(ExternalGuiInputKind.Click, button.Key));
+            closed++;
+        }
+        return closed;
+    }
+
+    /// <summary>Plan 1892: a mod's notice that is not a working window: the changelog's, or the planet pack's load failure.</summary>
+    private static bool IsModPopup(ExternalGuiWindow window) =>
+        window.Owner.Contains("Changelog", StringComparison.OrdinalIgnoreCase) || window.Owner.Contains("Kopernicus", StringComparison.OrdinalIgnoreCase)
+        || window.Title.Contains("Changelog", StringComparison.OrdinalIgnoreCase) || window.Title.Contains("Kopernicus", StringComparison.OrdinalIgnoreCase);
 
     private int ListedInGrid()
     {
@@ -142,6 +175,7 @@ public sealed partial class EditorCheck
             s.GameMode = "Science";
             Check(s.Tech.Nodes.SequenceEqual(new[] { "start" }), "a new science game starts with the start node researched and nothing else");
             Check(s.TechEnabled && s.PartAvailability.Gated, "science gates parts through the tree");
+            CloseModPopups(); // plan 1892: a mod's popup covers the tree and takes its clicks
             Flight!.ClickFacility("ResearchAndDevelopment");
         });
         Add(() => TechWindow is { Visible: true } && TechWindow.Canvas.Model.Nodes.Count > 0 && _stepSeconds > 0.8);
@@ -220,12 +254,17 @@ public sealed partial class EditorCheck
             for (var i = 0; i < 20; i++)
                 c.Fling(new Vector2(-30000, 0));
             c.PanBy(new Vector2(-100000, 0));
-            Check(c.Pan.X > -c.Size.X * 3 && c.Pan.X < c.Size.X, $"pan stays within the limits after repeated flings and a huge pan: {c.Pan.X}");
+            // Plan 1892: the limit is the tree's own extent at this zoom (TechTreeCanvas.ClampPan), not a multiple of the view's width: a huge pan stops there.
+            var atLimit = c.Pan.X;
+            c.PanBy(new Vector2(-100000, 0));
+            Check(Math.Abs(c.Pan.X - atLimit) < 0.5 && atLimit < 0 && c.Pan.X < c.Size.X, $"pan stops at the tree's limit after repeated flings and a huge pan: {atLimit} then {c.Pan.X}");
             c.ShowStart();
         });
         Add(() => _stepSeconds > 0.3);
 
         // 3. A click on a tile selects it.
+        Do(() => CloseModPopups()); // plan 1892: a popup the mods raised after the tree opened
+        Add(() => _stepSeconds > 0.3);
         Do(() =>
         {
             var w = TechWindow!;

@@ -50,6 +50,22 @@ public class PartInfoLines554Tests
     }
 
     [Fact]
+    public void Cargo_part_lists_its_packed_volume_and_stack_and_a_container_its_slots_and_limits()
+    {
+        var cargo = PartDefinition.Parse("PART\n{\n name = c\n mass = 0.02\n MODULE\n {\n  name = ModuleCargoPart\n  packedVolume = 325\n  stackableQuantity = 4\n }\n}\n");
+        var lines = PartInfoLines.For(cargo, "Pylon");
+        Assert.Contains("Packed volume 325 L", lines);
+        Assert.Contains("Stackable 4", lines);
+        var box = PartDefinition.Parse("PART\n{\n name = b\n mass = 1\n MODULE\n {\n  name = ModuleInventoryPart\n  InventorySlots = 9\n  packedVolumeLimit = 650\n  massLimit = 0.5\n }\n}\n");
+        var boxLines = PartInfoLines.For(box, "Box");
+        Assert.Contains("Inventory slots 9", boxLines);
+        Assert.Contains("Volume limit 650 L", boxLines);
+        Assert.Contains("Mass limit 0.5 t", boxLines);
+        var plain = PartDefinition.Parse("PART\n{\n name = p\n mass = 1\n MODULE\n {\n  name = ModuleCargoPart\n  packedVolume = -1\n }\n}\n");
+        Assert.DoesNotContain(PartInfoLines.For(plain, "Plain"), l => l.StartsWith("Packed volume", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Wing_and_control_surface_list_their_lift_number()
     {
         var wing = PartDefinition.Parse("PART\n{\n name = w\n mass = 0.1\n MODULE\n {\n  name = ModuleLiftingSurface\n  deflectionLiftCoeff = 3.5\n }\n}\n");

@@ -47,7 +47,7 @@ public sealed partial class DemoFreePlaySession
     /// The tracking station level whose DSN power applies: its level in a career game, the top level elsewhere (sandbox and science have no levels; commnet step 08 may add a
     /// game option) <c>[H]</c>.
     /// </summary>
-    public int DsnLevel => Facilities is { Leveled: true } levels ? levels.LevelOf(FacilityBuildings.TrackingStation) : FacilityBuildings.MaxLevel;
+    public int DsnLevel => Facilities is { Leveled: true } levels ? levels.LevelOf(FacilityBuildings.TrackingStation) : Facilities?.MaxLevelOf(FacilityBuildings.TrackingStation) ?? FacilityBuildings.MaxLevel;
 
     /// <summary>The DSN power in metres at <see cref="DsnLevel"/>, or null when the limits table records none (the install holds no figure; docs/38).</summary>
     public double? DsnPowerNow => DsnPowerRules.AtLevel(Facilities?.Table ?? FacilityLimitsTable.Current, DsnLevel);

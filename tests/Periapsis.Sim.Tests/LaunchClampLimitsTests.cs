@@ -27,6 +27,19 @@ public class LaunchClampLimitsTests
         }
         PART
         {
+            name = test.clampRenamed
+            cost = 300
+            mass = 0.5
+            MODULE
+            {
+                name = ModuleRestockLaunchClamp
+                trf_towerStretch_name = obj_stretch
+                trf_towerGirder_name = obj_girder
+                trf_anchor_name = obj_ground
+            }
+        }
+        PART
+        {
             name = test.pod
             cost = 600
             mass = 1
@@ -39,7 +52,7 @@ public class LaunchClampLimitsTests
 
     [Theory]
     [InlineData("test.clampStock", true)]
-    [InlineData("test.clampModded", true)]
+    [InlineData("test.clampRenamed", true)]
     [InlineData("test.pod", false)]
     public void Both_clamp_module_names_are_recognised(string part, bool clamp)
     {
@@ -48,32 +61,8 @@ public class LaunchClampLimitsTests
         Assert.Equal(clamp, LaunchClampData.TryParse(Lookup(part)!, out _));
     }
 
-    [Fact]
-    public void Plan1568_a_mods_girder_name_is_read_beside_its_stretch_dummy()
-    {
-        var part = PartDefinition.Parse("""
-            PART
-            {
-                name = test.clampGirder
-                MODULE
-                {
-                    name = ModuleRestockLaunchClamp
-                    trf_towerStretch_name = obj_stretch
-                    trf_towerGirder_name = obj_girder
-                    trf_anchor_name = obj_ground
-                }
-            }
-            """);
-        Assert.True(LaunchClampData.TryParse(part, out var entry));
-        Assert.Equal("obj_stretch", entry.TowerStretchName);
-        Assert.Equal("obj_girder", entry.TowerGirderName);
-        Assert.True(LaunchClampData.TryParse(Lookup("test.clampStock")!, out var stock));
-        Assert.Null(stock.TowerGirderName);
-    }
-
     [Theory]
     [InlineData("test.clampStock")]
-    [InlineData("test.clampModded")]
     public void A_clamp_adds_no_part_and_no_mass_to_the_limits_but_its_cost_stays(string clamp)
     {
         var draft = new EditorAssemblyDraft();

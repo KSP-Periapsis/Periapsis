@@ -180,7 +180,20 @@ public readonly record struct FlightControls(
         double ThrustShare,
         /// <summary>Plan 2083: how fast the nozzle swings toward its commanded angle, rad/s (the config's <c>gimbalResponseSpeed</c>, read as degrees per second).
         /// Zero when the part has none, and the nozzle then answers at once.</summary>
-        double ResponseSpeedRadPerSec = 0.0);
+        double ResponseSpeedRadPerSec = 0.0,
+        /// <summary>Plan 2093: the index of the engine's part in the list the mounts were built from (the stress pass puts the nozzle's side force there), -1 when not known.</summary>
+        int PartIndex = -1,
+        /// <summary>Plan 2112: the pitch half-range in radians when it differs from the cone (a pitch-only nozzle, B9's F119: yaw 0); negative means the cone.</summary>
+        double PitchConeRadians = -1.0,
+        /// <summary>Plan 2112: the yaw half-range in radians when it differs from the cone; negative means the cone.</summary>
+        double YawConeRadians = -1.0)
+    {
+        /// <summary>The half-range of the pitch swing, radians.</summary>
+        public double PitchCone => PitchConeRadians >= 0 ? PitchConeRadians : ConeHalfAngleRadians;
+
+        /// <summary>The half-range of the yaw swing, radians.</summary>
+        public double YawCone => YawConeRadians >= 0 ? YawConeRadians : ConeHalfAngleRadians;
+    }
 
     /// <summary>
     /// What <see cref="ControlTorque(FlightControls, AttitudeState, double, ReactionWheelData.TorquePerAxis, IReadOnlyList{RcsThruster}?, bool, double, IReadOnlyList{GimbalMount}?, double)"/>
@@ -309,6 +322,16 @@ public readonly record struct FlightControls(
     /// <c>g / ωn²</c> and the inner one <c>1 / g</c>, where <c>g = 2 ζ ωn</c>.</para>
     /// </remarks>
     public const double AttitudeHoldNaturalFrequencyRadPerSec = 8.0;
+
+    /// <summary>
+    /// Plan 2103: the hold's natural frequency on an axis whose torque comes from aerodynamic surfaces, rad/s. Surfaces answer through the actuator
+    /// lag (0.15 s) and the surface's own slew (a hosted aerodynamics mod's time constant), about 0.3 s in all; the rocket's 8 rad/s gives the PD a
+    /// damping crossover near 11 rad/s, where that lag is more than 3 rad of phase: the loop is unstable and rings bang-bang. Measured on the stock plane
+    /// under FAR at 350 m/s and 2 km, three pitch taps and then hands off: at 8 rad/s the pitch rate swung +-65 deg/s without decaying (with the press
+    /// ramp, 18 s to die out without it); at 4 it still rang at 20 deg/s; at 2.5 it settles in 4 s. Axes with wheels, a gimbal or RCS keep the 8 in
+    /// proportion to their share of the axis's capacity.
+    /// </summary>
+    public const double AttitudeHoldSurfaceNaturalFrequencyRadPerSec = 3.0;
 
     /// <summary>Plan 2062: damping ratio of the attitude hold (see <see cref="AttitudeHoldNaturalFrequencyRadPerSec"/>).</summary>
     public const double AttitudeHoldDampingRatio = 0.7;
@@ -441,7 +464,33 @@ public readonly record struct FlightControls(
         {
             // The craft's measured rates in the controls' sign convention (the yaw command is the negated body yaw rate, as in the hold below).
             var spin = current.AngularVelocity;
-            controls = handover.Ramp(controls, new Vec3(spin.X, -spin.Y, spin.Z), deltaTime);
+            Vec3? releaseLimit = null;
+            if (SteerExperiment.ReleaseShare > 0) // plan 2093 (experiment): a release brakes with a share of what the craft can make, not a fixed 0.3 rad/s^2
+            {
+                double gp = 0, gy = 0;
+                if (throttle > 0 && gimbalMounts is { Count: > 0 })
+                {
+                    foreach (var mount in gimbalMounts)
+                    {
+                        if (mount.ThrustShare <= 0)
+                            continue;
+                        var arm = mount.ComRelativePosition;
+                        gp += mount.ThrustShare * throttle * System.Math.Sqrt(arm.Y * arm.Y + arm.Z * arm.Z) * System.Math.Sin(mount.PitchCone);
+                        gy += mount.ThrustShare * throttle * System.Math.Sqrt(arm.X * arm.X + arm.Z * arm.Z) * System.Math.Sin(mount.YawCone);
+                    }
+                }
+                releaseLimit = new Vec3(reactionWheelTorque.Pitch + gp, reactionWheelTorque.Yaw + gy, reactionWheelTorque.Roll) * (SteerExperiment.ReleaseShare / momentOfInertia);
+            }
+            var ramped = handover.Ramp(controls, new Vec3(spin.X, -spin.Y, spin.Z), deltaTime, releaseLimit);
+            // Plan 2096: an axis an aerodynamic surface answers keeps the stick as it is. The ramp and the 0.3 rad/s^2 release exist to spare a stack's
+            // joints; on a plane they put a second of lag into the pilot's loop (the capped-speed jet climb dove into the ground, a sharp elevator pulse
+            // overshot its release attitude by 12 degrees).
+            controls = ramped with
+            {
+                PitchRate = surfaceAuthority.X > 1e-9 ? controls.PitchRate : ramped.PitchRate,
+                YawRate = surfaceAuthority.Y > 1e-9 ? controls.YawRate : ramped.YawRate,
+                RollRate = surfaceAuthority.Z > 1e-9 ? controls.RollRate : ramped.RollRate,
+            };
         }
 
         // When grounded and wheeled, PitchRate/YawRate drive throttle/steering (plan 039c Block 4),
@@ -468,6 +517,7 @@ public readonly record struct FlightControls(
         // sign in the blend step below.
         var gimbalCapacity = Vec3.Zero;
         var maxGimbalCone = 0.0;
+        double maxPitchCone = 0.0, maxYawCone = 0.0;
         var armSign = -1.0;
 
         if (throttle > 0 && gimbalMounts is { Count: > 0 })
@@ -478,13 +528,15 @@ public readonly record struct FlightControls(
                 if (mount.ThrustShare <= 0)
                     continue;
                 var arm = mount.ComRelativePosition;
-                var sinCone = System.Math.Sin(mount.ConeHalfAngleRadians);
 
                 // Capacity = thrust share × throttle × arm magnitude × sin(cone half-angle).
                 // Pitch torque from offset in Y-Z plane; yaw torque from offset in X-Z plane.
-                capPitch += mount.ThrustShare * throttle * System.Math.Sqrt(arm.Y * arm.Y + arm.Z * arm.Z) * sinCone;
-                capYaw += mount.ThrustShare * throttle * System.Math.Sqrt(arm.X * arm.X + arm.Z * arm.Z) * sinCone;
-                maxGimbalCone = System.Math.Max(maxGimbalCone, mount.ConeHalfAngleRadians);
+                // Plan 2112: each axis has its own half-range (the same as the cone for every stock engine; a pitch-only nozzle has no yaw).
+                capPitch += mount.ThrustShare * throttle * System.Math.Sqrt(arm.Y * arm.Y + arm.Z * arm.Z) * System.Math.Sin(mount.PitchCone);
+                capYaw += mount.ThrustShare * throttle * System.Math.Sqrt(arm.X * arm.X + arm.Z * arm.Z) * System.Math.Sin(mount.YawCone);
+                maxGimbalCone = System.Math.Max(maxGimbalCone, System.Math.Max(mount.PitchCone, mount.YawCone));
+                maxPitchCone = System.Math.Max(maxPitchCone, mount.PitchCone);
+                maxYawCone = System.Math.Max(maxYawCone, mount.YawCone);
                 weightedArmZ += mount.ThrustShare * arm.Z;
             }
 
@@ -565,12 +617,14 @@ public readonly record struct FlightControls(
         // Plan 2062: the hold's own torque demand (N m, body frame) on the axes the player does not command, when the hold is on.
         var holdActive = false;
         var holdTorque = Vec3.Zero;
+        var holdGainY = 1.0 / responseTimeSeconds; // plan 2104: the rate gain of the yaw damper (1/s): the hold's own on a plane, see below
 
         // Plan 2088 (lag-aware loop): the actuator lag (plan 2083) leaves the torque of the last sub-step on its way. The rate the craft will have once that
         // torque has acted is the current rate plus its impulse, the lag times the delivered torque over the moment of inertia. The loops answer that
         // rate, so they stop pushing before the target instead of overshooting it. Without a handover there is no lag and nothing to predict.
-        // The lag's state is the demand it follows, which can be far above what the actuators make (the blend below clamps it): the torque
-        // already on its way is what the capacity of each axis lets through.
+        // Plan 2093 (B): the lag's input is limited to the capacity of each axis (below), so its state is the torque on its way. The surfaces' share of that
+        // capacity is not a torque this method makes (it comes out of the deflected lift), so the prediction still takes at most what the wheels, the gimbal and
+        // RCS can deliver; for a craft without surfaces the limit below changes nothing.
         var lagTime = handover is null ? 0.0 : ControlHandover.ActuatorLagSeconds;
         var predictive = handover is not null && momentOfInertia > 0;
         var omegaNow = current.AngularVelocity;
@@ -606,6 +660,32 @@ public readonly record struct FlightControls(
 
             var sinHalf = axis.Magnitude;
             var holdRate = Vec3.Zero;
+            // Plan 2103: per axis, the hold's natural frequency drops from the rocket's value toward the surface value by the share of that axis's capacity
+            // that aerodynamic surfaces supply (see AttitudeHoldSurfaceNaturalFrequencyRadPerSec).
+            var wnAxis = new Vec3(AttitudeHoldNaturalFrequencyRadPerSec, AttitudeHoldNaturalFrequencyRadPerSec, AttitudeHoldNaturalFrequencyRadPerSec);
+            if (surfaceAuthority.SqrMagnitude > 0)
+            {
+                var capAll = new Vec3(reactionWheelTorque.Pitch, reactionWheelTorque.Yaw, reactionWheelTorque.Roll) + gimbalCapacity + rcsCapacity + surfaceAuthority;
+                // Plan 2104: the guard watches an axis that surfaces fly (a quarter or more of its capacity) and the player is not commanding; its factor backs the
+                // hold's gain off when the rate rings without decaying.
+                var factor = new Vec3(1, 1, 1);
+                if (handover is not null)
+                {
+                    bool Watch(double surface, double all, double playerRate) => !isGroundedAndWheeled && playerRate == 0 && all > 1e-9 && surface / all >= 0.25;
+                    handover.ObserveHold(current.AngularVelocity,
+                        Watch(surfaceAuthority.X, capAll.X, controls.PitchRate),
+                        Watch(surfaceAuthority.Y, capAll.Y, controls.YawRate),
+                        Watch(surfaceAuthority.Z, capAll.Z, controls.RollRate), deltaTime);
+                    factor = handover.HoldFactor;
+                }
+                var wSurf = AttitudeHoldSurfaceNaturalFrequencyRadPerSec;
+                wnAxis = new Vec3(
+                    SurfaceBlend(surfaceAuthority.X, capAll.X, wSurf) * factor.X,
+                    SurfaceBlend(surfaceAuthority.Y, capAll.Y, wSurf) * factor.Y,
+                    SurfaceBlend(surfaceAuthority.Z, capAll.Z, wSurf) * factor.Z);
+            }
+            var gainAxis = wnAxis * (2.0 * AttitudeHoldDampingRatio);
+            holdGainY = gainAxis.Y;
             if (sinHalf > 1e-9)
             {
                 var angle = 2.0 * System.Math.Atan2(sinHalf, w);
@@ -634,12 +714,16 @@ public readonly record struct FlightControls(
                 // gets alphaMax == 0: the braking term is zero, the commanded rate is zero, and the torque is zero.
                 var alphaMax = axisTorqueCapacity / momentOfInertia;
 
-                var rate = angle / AttitudeHoldOuterTimeConstantSeconds;
+                var gEff = unitAxis.X * unitAxis.X * gainAxis.X + unitAxis.Y * unitAxis.Y * gainAxis.Y + unitAxis.Z * unitAxis.Z * gainAxis.Z;
+                var wnEff = unitAxis.X * unitAxis.X * wnAxis.X + unitAxis.Y * unitAxis.Y * wnAxis.Y + unitAxis.Z * unitAxis.Z * wnAxis.Z;
+                var outerTau = gEff / (wnEff * wnEff);
+                var innerTau = 1.0 / gEff;
+                var rate = angle / outerTau;
                 // Plan 436: the stopping distance of a rate v is v^2 / (2 a) plus the distance covered while the rate loop catches up
                 // (v times its lag), with only AttitudeHoldBrakingMargin of the torque counted on. Solving v^2 / (2 a) + v * lag = angle
                 // for v gives the fastest rate from which the craft still stops on the target.
                 var usable = alphaMax * AttitudeHoldBrakingMargin;
-                var lagDistance = usable * AttitudeHoldInnerTimeConstantSeconds;
+                var lagDistance = usable * innerTau;
                 var brakingRate = usable <= 0.0 ? 0.0 : -lagDistance + System.Math.Sqrt(lagDistance * lagDistance + 2.0 * usable * angle);
                 if (brakingRate < rate)
                     rate = brakingRate;
@@ -652,7 +736,8 @@ public readonly record struct FlightControls(
             // Demand = I · g · (rate − ω): with the outer loop's gain that is I ωn² per radian of error and I · g per rad/s of
             // damping, the PD law of AttitudeHoldNaturalFrequencyRadPerSec. Not clamped here; the blend below takes what the gimbal,
             // the wheels, RCS and the surfaces can make. A 4 degree error now asks for ~5 kN m on the owner's craft (~0.95 kN m before).
-            holdTorque = (holdRate - omegaNow) * (momentOfInertia * AttitudeHoldRateGainPerSec);
+            var holdError = holdRate - omegaNow;
+            holdTorque = new Vec3(holdError.X * gainAxis.X, holdError.Y * gainAxis.Y, holdError.Z * gainAxis.Z) * momentOfInertia;
             holdActive = true;
 
             // The player's own commands, as before; the hold axes ignore this rate (their demand is the hold torque above).
@@ -673,7 +758,7 @@ public readonly record struct FlightControls(
         {
             demand = new Vec3(
                 controls.PitchRate == 0 ? holdTorque.X : demand.X,
-                controls.YawRate == 0 && !yawDamperOnly ? holdTorque.Y : demand.Y,
+                controls.YawRate == 0 && !yawDamperOnly ? holdTorque.Y : (yawDamperOnly ? demand.Y * (holdGainY * responseTimeSeconds) : demand.Y),
                 controls.RollRate == 0 ? holdTorque.Z : demand.Z);
         }
 
@@ -691,8 +776,40 @@ public readonly record struct FlightControls(
         }
 
         // Plan 2083: the actuators deliver the demand through a short lag (a stop of a spinning craft would otherwise saturate every actuator in one tick).
+        // Plan 2093 (B): the lag's state is held inside what the craft can make on each axis (wheels, the gimbal at this throttle, RCS when on, the surfaces'
+        // authority). A full key press or the hold's rate term asks for many times the capacity (63 MN m of a 3.3 MN m craft); a lag that followed that wound up,
+        // and when the demand reversed the actuators stayed on their stop until the state had fallen back through the capacity (0.15 s times the logarithm of the
+        // ratio, up to 0.4 s of full torque the wrong way), which the hold then answered with a swing stop to stop. With the state held the lag leaves the stop
+        // the tick the demand reverses, and plan 2088's prediction from it is the rate that torque gives. The raw demand still goes into the lag, so a saturated
+        // demand reaches the stop within a tick or two and the lag only shapes demands inside the capacity: a short key tap keeps its push (owner, 2026-11-28:
+        // taps are how most players steer). Clamping the demand before the lag instead also ends the swing but shrank six 0.2 s taps on the owner's craft from
+        // 2.8 to 0.27 degrees (the plan's Outcome).
         if (handover is not null)
-            demand = handover.Lag(demand, deltaTime);
+        {
+            var lagCapacity = new Vec3(reactionWheelTorque.Pitch, reactionWheelTorque.Yaw, reactionWheelTorque.Roll) + gimbalCapacity + rcsCapacity + surfaceAuthority;
+            var rawDemand = demand;
+            handover.Lag(demand, deltaTime);
+            demand = handover.ClampLag(lagCapacity);
+            // Plan 2105: the lag is the model of a wheel or a nozzle taking time to make torque. A surface has its own lag (our own surface actuator, or the aerodynamics
+            // mod's time constant), so the share of an axis that surfaces supply is not lagged a second time: with it the plane's loop had 0.4 s of lag (0.15 of ours and
+            // 0.25 of the mod's surface), which is 170 degrees of phase at the airframe's own short-period mode (1 to 2 Hz in thin air). The rate feedback then pushed that
+            // mode instead of damping it, at any gain (the guard of plan 2104 cut the gain to its floor and the mode kept ringing), while with the assist off it died in two
+            // seconds. A rocket has no surface share and is unchanged.
+            if (surfaceAuthority.SqrMagnitude > 0)
+            {
+                double Unlagged(double surface, double all, double raw, double lagged)
+                {
+                    if (all <= 1e-9)
+                        return lagged;
+                    var share = System.Math.Clamp(surface / all, 0.0, 1.0);
+                    return lagged + (System.Math.Clamp(raw, -all, all) - lagged) * share;
+                }
+                demand = new Vec3(
+                    Unlagged(surfaceAuthority.X, lagCapacity.X, rawDemand.X, demand.X),
+                    Unlagged(surfaceAuthority.Y, lagCapacity.Y, rawDemand.Y, demand.Y),
+                    Unlagged(surfaceAuthority.Z, lagCapacity.Z, rawDemand.Z, demand.Z));
+            }
+        }
 
         // TRIM INTEGRATOR (plan 355). Under assist the demand is proportional in the rate error, so a steady disturbance
         // (an aerodynamic moment about the centre of mass) leaves a steady attitude error. On the axes whose actuator is
@@ -754,7 +871,9 @@ public readonly record struct FlightControls(
             var fractionX = gimbalCapacity.X > 0 ? gimbal.X / gimbalCapacity.X : 0.0;
             var fractionY = gimbalCapacity.Y > 0 ? gimbal.Y / gimbalCapacity.Y : 0.0;
             var step = gimbalRate * deltaTime / maxGimbalCone;
-            var slewed = handover.SlewGimbal(fractionX, fractionY, step);
+            var slewed = SteerExperiment.GimbalExponential // plan 2093 (experiment): the speed as a first-order rate, 1/s
+                ? handover.EaseGimbal(fractionX, fractionY, 1.0 - System.Math.Exp(-gimbalRate * (180.0 / System.Math.PI) * deltaTime))
+                : handover.SlewGimbal(fractionX, fractionY, step);
             gimbal = new Vec3(gimbalCapacity.X * slewed.X, gimbalCapacity.Y * slewed.Y, 0);
         }
 
@@ -777,9 +896,9 @@ public readonly record struct FlightControls(
         // given torque. It is the capacity-weighted mean of the mounts' arm-Z sign, so the usual
         // all-aft craft gets -1 and the convention above.
         if (gimbalCapacity.X > 0)
-            gimbalPitchRadians = armSign * (gimbal.X / gimbalCapacity.X) * maxGimbalCone;
+            gimbalPitchRadians = armSign * (gimbal.X / gimbalCapacity.X) * maxPitchCone;
         if (gimbalCapacity.Y > 0)
-            gimbalYawRadians = armSign * (gimbal.Y / gimbalCapacity.Y) * maxGimbalCone;
+            gimbalYawRadians = armSign * (gimbal.Y / gimbalCapacity.Y) * maxYawCone;
 
         // Blending after gimbal (plan 029): when RCS is enabled and has capacity, it takes
         // the remainder before wheels — matching the original game where RCS fires for player
@@ -881,6 +1000,12 @@ public readonly record struct FlightControls(
     /// return the proportional demand the caller should integrate (zero when the axis is commanded, has no surface
     /// authority, or the total demand already exceeds the capacity in the direction of the error: anti-windup).
     /// </summary>
+    private static double SurfaceBlend(double surface, double all, double wSurf)
+    {
+        var share = all <= 1e-9 ? 0.0 : System.Math.Clamp(surface / all, 0.0, 1.0);
+        return AttitudeHoldNaturalFrequencyRadPerSec + (wSurf - AttitudeHoldNaturalFrequencyRadPerSec) * share;
+    }
+
     private static double TrimAxis(ref Vec3 demand, int axis, double playerRate, double authority, double trim, double capacity)
     {
         if (playerRate != 0 || authority <= 1e-9)

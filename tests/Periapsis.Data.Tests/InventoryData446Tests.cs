@@ -38,6 +38,18 @@ public class InventoryData446Tests
         Assert.Equal(new[] { "mystery", "EXTRA" }, data.UnreadKeys);
     }
 
+    /// <summary>Plan 2132: the stock panel's volume is the stock module's own <c>packedVolumeLimit</c>; a mod's inventory module on the same part (KIS's <c>maxVolume</c>) never feeds it.</summary>
+    [Fact]
+    public void Stock_volume_limit_is_the_stock_modules_own_not_a_mods_inventory_module()
+    {
+        var part = Part("PART { name = box\n MODULE { name = ModuleInventoryPart\n InventorySlots = 9\n packedVolumeLimit = 650 }\n MODULE { name = ModuleKISInventory\n maxVolume = 123\n slotsX = 3\n slotsY = 4 } }");
+        var data = InventoryModuleData.TryRead(part)!;
+        Assert.Equal(650.0, data.PackedVolumeLimit, 9);
+        Assert.Equal(9, data.Slots);
+        // Negative control: the mod's module alone is no stock inventory.
+        Assert.Null(InventoryModuleData.TryRead(Part("PART { name = kisonly\n MODULE { name = ModuleKISInventory\n maxVolume = 650\n slotsX = 3\n slotsY = 4 } }")));
+    }
+
     [Fact]
     public void Inventory_module_missing_slots_or_volume_is_not_read()
     {

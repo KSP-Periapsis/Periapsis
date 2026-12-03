@@ -87,12 +87,14 @@ public static class BugReport
     }
 
     /// <summary>The issue body up to the log: the build facts and the headings the reporter fills in.</summary>
-    public static string BuildBodyHead(BugReportInfo info) =>
+    /// <param name="sections">Plan 2019: extra sections (the mods, the warnings and errors), each ending in a blank line, written before "What happened".</param>
+    public static string BuildBodyHead(BugReportInfo info, string? sections = null) =>
         "**Version:** " + info.Version + "\n"
         + "**Scene:** " + info.Scene + "\n"
         + "**OS:** " + info.OperatingSystem + "\n"
         + "**GPU:** " + info.Gpu + "\n"
         + "**Quality preset:** " + info.Quality + "\n\n"
+        + (string.IsNullOrEmpty(sections) ? "" : sections)
         + "### What happened\n\n\n"
         + "### Steps to reproduce\n\n1. \n\n"
         + "### Expected\n\n\n"
@@ -162,5 +164,8 @@ public static class BugReport
         return flat.Length <= MaxLineLength ? flat : flat.Substring(0, MaxLineLength - 1) + "…";
     }
 
-    private static int Encoded(string text) => Uri.EscapeDataString(text).Length;
+    private static int Encoded(string text) => EncodedLength(text);
+
+    /// <summary>The length of <paramref name="text"/> once it is URL-encoded (what the address budget counts; plan 2019 sizes its sections with it).</summary>
+    public static int EncodedLength(string text) => Uri.EscapeDataString(text).Length;
 }

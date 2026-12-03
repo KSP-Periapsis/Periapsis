@@ -31,6 +31,7 @@ public sealed partial class CameraInputCheck
     private Func<bool>? _scriptUntil;
     private double _zoomProduct = 1.0;
     private double _zoomDirection;
+    private Vector2 _switchClickAt;
     private bool _zoomHeld;
     private Dictionary<string, object?> _keys = new();
 
@@ -387,6 +388,87 @@ public sealed partial class CameraInputCheck
             Check(session.PrimaryKind == Periapsis.Sim.World.VesselKind.Craft, $"B outside must board the craft again, the controlled vessel is {session.PrimaryKind}");
         }, 3);
         _keys["physicalKeysAndBoarding"] = nordic;
+
+        // ---- a double click on another person takes control of them; on a craft it only focuses (owner, playtest) ----
+        var switchLog = new List<object?>();
+        var crewNames = Array.Empty<string>();
+        var evaKind = Periapsis.Sim.World.VesselKind.Eva;
+        int IndexOfKind(Periapsis.Sim.World.VesselKind kind, bool notControlled)
+        {
+            for (var i = 0; i < session.World.Vessels.Count; i++)
+            {
+                if (session.World.Vessels[i].Kind == kind && (!notControlled || i != DemoFreePlaySession.PrimaryVesselIndex))
+                    return i;
+            }
+            return -1;
+        }
+        void DoubleClickOn(MapCameraRules.CameraFocus target, string what)
+        {
+            var at = flight.ScreenPositionOf(target);
+            Check(at is not null && view.GetVisibleRect().HasPoint(at.Value), $"{what}: the target must be on screen to click, it is at {at}");
+            switchLog.Add(new Dictionary<string, object?> { ["target"] = what, ["screen"] = at is { } p ? new[] { p.X, p.Y } : null });
+            if (at is { } hit)
+            {
+                FlowCheckInput.Click(view, hit);
+                _switchClickAt = hit;
+            }
+        }
+        Add(() =>
+        {
+            crewNames = session.PrimaryCrew.Values.SelectMany(n => n).ToArray();
+            switchLog.Add(new Dictionary<string, object?> { ["crew"] = string.Join(",", crewNames) });
+            Check(crewNames.Length >= 2, $"the double click on a person needs two people aboard, the craft has {crewNames.Length}");
+            if (crewNames.Length >= 2)
+                Check(session.GoEva(crewNames[0]) is null, "the first person must go outside");
+        }, 120);
+        Add(() =>
+        {
+            if (crewNames.Length < 2)
+                return;
+            Check(session.SwitchControlTo(IndexOfKind(Periapsis.Sim.World.VesselKind.Craft, true)) is null, "control must go back to the craft");
+        }, 5);
+        Add(() =>
+        {
+            if (crewNames.Length >= 2)
+                Check(session.GoEva(crewNames[1]) is null, "the second person must go outside");
+        }, 120);
+        // the first person fell to the pad, the second hangs on the pod's ladder 25 m up: the camera looks at the one on the pad (the screen centre, clear of the navball) with the other above
+        Add(() =>
+        {
+            camera.Distance = 70.0;
+            flight.FlightKeys!.Focus = MapCameraRules.CameraFocus.OnCraft(IndexOfKind(evaKind, true));
+        }, 10);
+        Add(() => Shot("input-person-before-doubleclick.png"), 2);
+        WaitSeconds(MapCameraRules.DoubleClickSeconds * 2.0);
+        Add(() =>
+        {
+            var other = IndexOfKind(evaKind, true);
+            Check(other >= 0, "the first person must still be outside");
+            DoubleClickOn(MapCameraRules.CameraFocus.OnCraft(other), "the other person");
+        }, 3);
+        Add(() => FlowCheckInput.Click(view, _switchClickAt), 8);
+        Add(() =>
+        {
+            Check(session.PrimaryKind == evaKind && session.EvaPerson == crewNames[0], $"a double click on the other person must give them control, the controlled person is {session.EvaPerson}");
+            Check(flight.CameraFocus == MapCameraRules.CameraFocus.OnCraft(DemoFreePlaySession.PrimaryVesselIndex), $"the camera must follow the newly controlled person, the focus is {flight.CameraFocus}");
+            switchLog.Add(new Dictionary<string, object?> { ["afterDoubleClickOnPerson"] = session.EvaPerson, ["focus"] = flight.CameraFocus.ToString() });
+            Shot("input-person-after-doubleclick.png");
+        }, 10);
+        // a double click on the craft only focuses it
+        WaitSeconds(MapCameraRules.DoubleClickSeconds * 2.0);
+        Add(() => camera.Distance = 60.0, 6);
+        Add(() => DoubleClickOn(MapCameraRules.CameraFocus.OnCraft(IndexOfKind(Periapsis.Sim.World.VesselKind.Craft, true)), "the craft"), 3);
+        Add(() => FlowCheckInput.Click(view, _switchClickAt), 8);
+        Add(() =>
+        {
+            Check(session.PrimaryKind == evaKind && session.EvaPerson == crewNames[0], "a double click on a craft must not move control");
+            Check(flight.CameraFocus == MapCameraRules.CameraFocus.OnCraft(IndexOfKind(Periapsis.Sim.World.VesselKind.Craft, true)), $"a double click on a craft must focus it, the focus is {flight.CameraFocus}");
+            switchLog.Add(new Dictionary<string, object?> { ["afterDoubleClickOnCraft"] = session.EvaPerson, ["focus"] = flight.CameraFocus.ToString() });
+            _keys["doubleClickSwitch"] = switchLog;
+            // the staging steps below fly the craft
+            Check(session.SwitchControlTo(IndexOfKind(Periapsis.Sim.World.VesselKind.Craft, true)) is null, "control must go back to the craft");
+            flight.FlightKeys!.Focus = MapCameraRules.CameraFocus.OnCraft(DemoFreePlaySession.PrimaryVesselIndex);
+        }, 5);
 
         // ---- last: full throttle and stage (this changes the craft count, so it is after every focus check): thrust-to-weight is a number, the fuel bar sits on a burning row ----
         AddTap(Bind(flight, "flight.throttle_max"), () => { });

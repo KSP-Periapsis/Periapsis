@@ -85,7 +85,7 @@ public sealed partial class DemoFreePlaySession
         };
         world.BiomesOf = _ => System.Array.Empty<BiomeValue>();
         world.CityLocation = (body, city) => CityPlace(body, city) is { } p ? new LocationValue(body, p.Latitude, p.Longitude) : null;
-        world.FacilityLevel = name => Facilities is { Leveled: true } levels ? levels.LevelOf(name) : FacilityBuildings.MaxLevel;
+        world.FacilityLevel = name => Facilities is { Leveled: true } levels ? levels.StockLevelOf(name) : FacilityBuildings.MaxLevel; // plan 1666: contract configs count three levels
         world.TechResearched = name => !TechEnabled || (Tech?.Has(name) ?? true);
         world.Funds = FundsActive ? Funds?.Balance ?? 0.0 : 0.0;
         world.Reputation = Reputation?.Value ?? 0.0;

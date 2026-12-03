@@ -9,6 +9,7 @@ using Periapsis.Data.Craft;
 using Periapsis.Data.Model;
 using Periapsis.Data.Parts;
 using Periapsis.Sim.Math;
+using Periapsis.Sim.World;
 
 namespace Periapsis.GodotHead;
 
@@ -81,7 +82,7 @@ public sealed class EditorPartModels
     /// <param name="variantName">The part's saved variant (plan 380), or null for its default: the objects shown, the texture drawn.</param>
     /// <param name="b9Choices">The part's saved B9 part switch subtypes (plan 678), or null for the defaults: the objects shown.</param>
     public Node3D Instance(string partName, bool bottomOccupied, bool flagShown = true, bool flagMirrored = false, string? variantName = null, FairingShell? fairing = null,
-        IReadOnlyDictionary<string, string>? b9Choices = null, bool shroudHidden = false)
+        IReadOnlyDictionary<string, string>? b9Choices = null, bool shroudHidden = false, string? hiddenModelObjects = null, double sizeRatio = 1.0)
     {
         // (Plan 350: the flag decals of the part show the craft's flag, FlagProvider.)
         var holder = new Node3D { Name = partName };
@@ -89,9 +90,12 @@ public sealed class EditorPartModels
         var template = Template(partName);
         var clone = (Node3D)template.Duplicate();
         SkinNodes.CopyFor(template, clone); // plan 664: its own skinned meshes, posed by its own bones (a duplicate shares the template's mesh)
+        // Plan 1789: a part a DLL module resized (TweakScale's size) is drawn at that size; the factor is the one the module left (1 = stock).
+        if (Math.Abs(sizeRatio - 1.0) > 1e-9)
+            clone.Scale *= (float)sizeRatio;
         if (Definition(partName) is { } definition)
         {
-            PartVisibility.Apply(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden);
+            PartVisibility.Apply(clone, definition, variantName, bottomOccupied, b9Choices, shroudHidden, hiddenModelObjects: hiddenModelObjects); // plan 1763: the objects the part's modules turned off
             PartVisibility.HideBrokenWheelObject(clone, definition); // plan 1745: an editor wheel is intact; its broken object is hidden as the flight model's is
             _skin.Apply(clone, definition, variantName); // plan 380: the variant's texture, after the objects it shows are known
             // Plan 1472: the glow of a part at rest (engine off, cold). The models carry the colour a throttle or heat colour changer starts from at full (a ReStock booster's nozzle is authored
@@ -181,6 +185,114 @@ public sealed class EditorPartModels
         var size = GodotFrames.ToModelVector(max - min);
         return (new Vec3(centre.X, centre.Y, centre.Z), new Vec3(Math.Abs(size.X), Math.Abs(size.Y), Math.Abs(size.Z)));
     }
+
+    /// <summary>
+    /// Plan 1868: draws a placed part with the meshes its DLL modules generated (<see cref="ExternalPartMesh"/>) in place of the config model's meshes of the
+    /// same names. Each generated mesh is one surface, converted from the mod's own numbers as the model reader converts a model's
+    /// (<see cref="ModelBuilder.ConvertIndices"/>, <see cref="GodotFrames"/>), in the material and layer of the model mesh it replaces (the first model mesh's
+    /// when none has its name). The holder's clone is the one the editor copied from the template.
+    /// </summary>
+    public void ReplaceWithGeneratedMeshes(Node3D holder, IReadOnlyList<ExternalPartMesh> generated, IReadOnlyList<ExternalModelObject>? modelObjects = null)
+    {
+        if (holder.GetChildCount() == 0 || holder.GetChild(0) is not Node3D clone || generated.Count == 0)
+            return;
+        ApplyModelObjects(clone, modelObjects);
+        var models = Meshes(clone).ToList();
+        var fallback = models.FirstOrDefault();
+        foreach (var g in generated)
+        {
+            var source = models.FirstOrDefault(m => m.Name == g.Name) ?? fallback;
+            var parent = clone; // the copy's root: the model's own nodes ("sides" and such) may be hidden by the module's hidden-object list
+            var layers = source?.Layers ?? EditorLayer;
+            var material = source?.Mesh?.SurfaceGetMaterial(0);
+            // Plan 1910: the texture the mod's renderer draws with (Procedural Parts sets it on the renderer's instance, so the config model's material has
+            // none of it and the tank was drawn white). Its file loads through the model builder's cache; the material's scale and offset go with it.
+            if (g.TexturePath is not null && Textures.Load(g.TexturePath) is { } texture)
+            {
+                var textured = new StandardMaterial3D { AlbedoTexture = texture, CullMode = BaseMaterial3D.CullModeEnum.Disabled, Roughness = 0.6f };
+                if (g.UvTransform is { Length: 4 } uv)
+                {
+                    textured.Uv1Scale = new Vector3(uv[0], uv[1], 1f);
+                    textured.Uv1Offset = new Vector3(uv[2], uv[3], 0f);
+                }
+                material = textured;
+            }
+            var positions = new Vector3[g.Positions.Length / 3];
+            for (var i = 0; i < positions.Length; i++)
+                positions[i] = GodotFrames.ModelPoint(new Vector3(g.Positions[i * 3], g.Positions[i * 3 + 1], g.Positions[i * 3 + 2]));
+            var arrays = new Godot.Collections.Array();
+            arrays.Resize((int)Mesh.ArrayType.Max);
+            arrays[(int)Mesh.ArrayType.Vertex] = positions;
+            if (g.Normals.Length == g.Positions.Length)
+            {
+                var normals = new Vector3[positions.Length];
+                for (var i = 0; i < normals.Length; i++)
+                    normals[i] = GodotFrames.ModelNormal(new Vector3(g.Normals[i * 3], g.Normals[i * 3 + 1], g.Normals[i * 3 + 2]));
+                arrays[(int)Mesh.ArrayType.Normal] = normals;
+            }
+            // Plan 1910: the mesh's texture coordinates, as the provider read them (the same rows, no flip, as ModRenderNodes draws a mod's mesh).
+            if (g.TexturePath is not null && g.Uvs is { } uvs && uvs.Length == 2 * positions.Length)
+            {
+                var texCoords = new Vector2[positions.Length];
+                for (var i = 0; i < texCoords.Length; i++)
+                    texCoords[i] = new Vector2(uvs[2 * i], uvs[2 * i + 1]);
+                arrays[(int)Mesh.ArrayType.TexUV] = texCoords;
+            }
+            arrays[(int)Mesh.ArrayType.Index] = ModelBuilder.ConvertIndices(g.Triangles);
+            var built = new ArrayMesh();
+            built.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            if (material is not null)
+                built.SurfaceSetMaterial(0, material);
+            // Named apart from the model's objects: a module's hidden-object list names those ("sides", "ends") and would hide the generated mesh too.
+            parent.AddChild(new MeshInstance3D { Name = "generated " + g.Name, Mesh = built, Layers = layers });
+        }
+        // The config model's meshes the mod generated are the mod's to replace. Plan 2110: the others stay (the procedural SRB's bell is a model object the
+        // mod does not generate; it was removed with the rest and the placed booster drew as a bare cylinder).
+        var replaced = generated.Select(g => g.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var old in models.Where(m => replaced.Contains(m.Name.ToString())))
+        {
+            old.GetParent()?.RemoveChild(old);
+            old.QueueFree();
+        }
+    }
+
+    /// <summary>
+    /// Plan 2113: the objects of the model blocks after the first (<c>clone_NAME</c> under the copy's root) stand where the modules left them. Procedural Parts
+    /// takes the SRB's bell models (<c>LowRatioBell</c>, <c>HighRatioBell</c>, each in a block of its own in the config) under its bell object, puts that at
+    /// the bottom of the new length and switches the bell models on and off; the editor's copy has them where the config puts them (at the default length's
+    /// bottom: the bell sank into the tank when the length grew, and the booster looked bell-less). An object moves by its position only (its turn and scale are
+    /// the config's); it is found by its model object name (only names that are the only one in the part are reported).
+    /// </summary>
+    private static void ApplyModelObjects(Node3D clone, IReadOnlyList<ExternalModelObject>? modelObjects)
+    {
+        if (modelObjects is null)
+            return;
+        var byName = new Dictionary<string, ExternalModelObject>(StringComparer.Ordinal);
+        foreach (var o in modelObjects)
+            byName[o.Name] = o;
+        foreach (var child in clone.GetChildren())
+            if (child is Node3D block && block.Name.ToString().StartsWith("clone_", StringComparison.Ordinal))
+                ApplyObjects(block, Transform3D.Identity, byName);
+    }
+
+    /// <summary>Applies the reported pose to <paramref name="node"/> and the objects under it; <paramref name="parentToClone"/> is the node's parent's transform in the copy's root frame.</summary>
+    private static void ApplyObjects(Node3D node, Transform3D parentToClone, Dictionary<string, ExternalModelObject> byName)
+    {
+        if (node is not MeshInstance3D && node.HasMeta(ModelBuilder.ModelNodeNameMeta) && byName.TryGetValue(node.GetMeta(ModelBuilder.ModelNodeNameMeta).AsString(), out var o))
+        {
+            // The block's own frame is the copy's (the copy's root carries the first block's transform, taken out of the later blocks): the part-frame point, in
+            // the model's axes, is the copy's own point, and the node's origin goes there.
+            var target = GodotFrames.ModelPoint(new Vector3(o.X, o.Y, o.Z));
+            node.Position = parentToClone.AffineInverse() * target;
+            if (node.Visible != o.Active)
+                node.Visible = o.Active;
+        }
+        var here = parentToClone * node.Transform;
+        foreach (var child in node.GetChildren())
+            if (child is Node3D inner)
+                ApplyObjects(inner, here, byName);
+    }
+
 
     /// <summary>Every visible mesh under a holder (the meshes a ray can hit).</summary>
     public static IEnumerable<MeshInstance3D> Meshes(Node node)
@@ -291,9 +403,11 @@ public sealed class EditorPartModels
                     var model = MuMeshExtractor.ExtractFile(path).WithoutRootRotation(); // plan 1588
                     _extracts[partName] = model;
                     var root = model.RootObject is { } tree ? WheelColliderPose.Neutralise(tree, def) : null;
-                    var built = _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, textureMap: PartTextureMap.Read(def, _gameData), blockScale: BlockScale(def), blockPosition: BlockPosition(def), blockRotation: BlockRotation(def));
+                    // Plan 2113: a part whose modules generate its meshes (Procedural Parts) switches model objects on and off (the SRB's bell models): they are built hidden too.
+                    var modelSwitches = Periapsis.Sim.World.ExternalModules.PartScale(def, null)?.ModelObjects is not null;
+                    var built = _builder.Build(model, Path.GetDirectoryName(path)!, def.ModelScale, root, buildInactive: modelSwitches || PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, textureMap: PartTextureMap.Read(def, _gameData), blockScale: BlockScale(def), blockPosition: BlockPosition(def), blockRotation: BlockRotation(def));
                     // Plan 990: the part's later MODEL blocks (an engine plate's shrouds) are part of the same template.
-                    _builder.AddExtraBlocks(built, def, _gameData, PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, PartTextureMap.Read(def, _gameData), error => LogOnce(partName, $"editor part '{partName}': {error}"));
+                    _builder.AddExtraBlocks(built, def, _gameData, modelSwitches || PartVariantsData.ReadPart(def) is not null || def.B9Modules.Count > 0, PartTextureMap.Read(def, _gameData), error => LogOnce(partName, $"editor part '{partName}': {error}"));
                     // Plan 373: a lamp's flare is drawn only while lit (never in the editor), and its flare and diffuser are not part of a hover, an outline or a ray's target.
                     PartVisibility.HideDepthMasks(built, def); // plan 1472
                     PartLightNodes.PrepareTemplate(built, def, model);

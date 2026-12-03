@@ -66,4 +66,27 @@ public static class MomentOfInertia
         // (it was (2/9)·m·(a²+b²+c²), the formula for half-extents, applied to DragCube.Extent, which docs/09 §1.5.1 Result 1 establishes is the full size; the term was 4x too large).
         return MassBlocks.InertiaOf(parts, centreOfMass, partsExtents);
     }
+
+    /// <summary>
+    /// Plan 1683: the inertia about each axis of the assembly frame through <paramref name="centreOfMass"/> (kg m²): the point masses' <c>Σ m (|d|² − d_a²)</c>
+    /// plus the shape share of <paramref name="scalar"/> (the value <c>Compute</c> gave, whose shape terms are already an average over three axes and are
+    /// added whole to each axis [P]). The diagonal of the point-mass tensor in the assembly frame, not a diagonalisation: a craft built along its own axes
+    /// has its principal axes there. The flight's dynamics still turn the craft with the scalar; this is what a mod's attitude controller is told.
+    /// </summary>
+    public static Vec3 PerAxis(IReadOnlyList<CraftAssemblyPart> parts, Vec3 centreOfMass, double scalar)
+    {
+        Guard.ThrowIfNull(parts);
+        double sx = 0, sy = 0, sz = 0;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            if (parts[i].MassKg is not double m)
+                continue;
+            var d = parts[i].MassPoint - centreOfMass;
+            sx += m * d.X * d.X;
+            sy += m * d.Y * d.Y;
+            sz += m * d.Z * d.Z;
+        }
+        var shape = System.Math.Max(0.0, scalar - (sx + sy + sz));
+        return new Vec3(sy + sz + shape, sx + sz + shape, sx + sy + shape);
+    }
 }

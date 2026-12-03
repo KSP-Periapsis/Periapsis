@@ -385,6 +385,7 @@ public static class EditorAssemblyDraftCraftWriter
         var deployChoice = settings?.Deploy ?? PartLaunchSettings.DeployChoice.Unset;
         var isWheel = false;
         bool wheelDeployed = false;
+        Periapsis.Sim.World.ExternalPartScale? moduleResources = null; // Plan 1776: the resources a DLL module gives the part (written here, not from its kept RESOURCE nodes)
 
         if (catalogue.TryGet(entry.PartName, out var def) && def is not null)
         {
@@ -630,20 +631,43 @@ public static class EditorAssemblyDraftCraftWriter
                 elements.Add(module);
             }
 
-            // --- Instance RESOURCE nodes ---
-            if (settings?.ResourceFills is not null)
+            // --- Instance RESOURCE nodes (plan 1775: a resource a kept node already holds, with its capacity a mod left, is written from that node) ---
+            if (settings?.ResourceFills is not null && HasConfigResources(def))
             {
-                EmitResourceNodes(def, settings.Value.ResourceFills, nodes, elements);
+                EmitResourceNodes(def, settings.Value.ResourceFills, nodes, elements, KeptResourceNames(entry.KeptModules));
+            }
+            else if (!HasConfigResources(def) && Periapsis.Sim.World.ExternalModules.PartScale(def, entry.KeptModules) is { ResourceMaxAmounts.Count: > 0 } moduleScale)
+            {
+                // Plan 1776: a part whose resources a DLL module makes (Procedural Parts' tank: its config names none) saves them as the module left them,
+                // the player's fills overriding the amounts; its kept RESOURCE nodes (the capacities of the last save) are left out below.
+                moduleResources = moduleScale;
+                EmitModuleResourceNodes(moduleScale, settings?.ResourceFills, nodes, elements);
             }
         }
 
         // --- Modules this build does not implement (plan 663): the nodes the loaded craft had, written back as read ---
         if (entry.KeptModules is { } keptModules)
         {
+            var fillsOfKept = settings?.ResourceFills;
             foreach (var kept in keptModules)
             {
-                nodes.Add(kept);
-                elements.Add(kept);
+                // Plan 1776: a module-made resource is written from the module's current capacity above, not from the kept node's last save.
+                if (moduleResources is not null && kept.Name == "RESOURCE")
+                    continue;
+                // Plan 1616: a copy, because the action groups below add their ACTIONS into a MODULE of the same name, and the draft's node must stay as it is
+                // (an external module's kept node gained one ACTIONS block per save).
+                // Plan 1775: a kept RESOURCE node (a rescaled part's capacity) takes the fill of its resource, as EmitResourceNodes gives a config one.
+                var copy = kept.Name == "RESOURCE" && fillsOfKept is not null && kept.GetValues("name") is { Count: > 0 } rn && fillsOfKept.TryGetValue(rn[0].Trim(), out var fill)
+                    && kept.GetValues("maxAmount") is { Count: > 0 } rm
+                    ? new ConfigNode("RESOURCE", new ConfigElement[]
+                    {
+                        new ConfigPair("name", rn[0].Trim()),
+                        new ConfigPair("amount", PartLaunchSettings.FormatDouble(fill)),
+                        new ConfigPair("maxAmount", rm[0]),
+                    })
+                    : new ConfigNode(kept.Name, kept.Children);
+                nodes.Add(copy);
+                elements.Add(copy);
             }
         }
 
@@ -672,6 +696,50 @@ public static class EditorAssemblyDraftCraftWriter
         return null;
     }
 
+    /// <summary>Plan 1776: whether the part's config names any RESOURCE node (a DLL module's resources are read from its stand-in instead).</summary>
+    private static bool HasConfigResources(PartDefinition def) =>
+        def.SourceNode.Nodes.Any(node => string.Equals(node.Name, "RESOURCE", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Plan 1776: one RESOURCE node per resource a DLL module gave the part (name, capacity and amount as the module left it). The player's fill of a
+    /// resource wins over the module's amount.
+    /// </summary>
+    private static void EmitModuleResourceNodes(
+        Periapsis.Sim.World.ExternalPartScale scale,
+        IReadOnlyDictionary<string, double>? fills,
+        List<ConfigNode> nodes,
+        List<ConfigElement> elements)
+    {
+        foreach (var (name, max) in scale.ResourceMaxAmounts)
+        {
+            var amount = fills is not null && fills.TryGetValue(name, out var fill) ? fill
+                : scale.ResourceAmounts.TryGetValue(name, out var moduleAmount) ? moduleAmount
+                : max;
+            var resNode = new ConfigNode("RESOURCE", new ConfigElement[]
+            {
+                new ConfigPair("name", name),
+                new ConfigPair("amount", PartLaunchSettings.FormatDouble(amount)),
+                new ConfigPair("maxAmount", PartLaunchSettings.FormatDouble(max)),
+            });
+            nodes.Add(resNode);
+            elements.Add(resNode);
+        }
+    }
+
+    /// <summary>
+    /// Plan 1775: the resource names a kept node list already holds RESOURCE nodes for (the part's saved capacities); those are written from the kept node.
+    /// </summary>
+    private static IReadOnlySet<string> KeptResourceNames(IReadOnlyList<ConfigNode>? kept)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        if (kept is null)
+            return names;
+        foreach (var node in kept)
+            if (node.Name == "RESOURCE" && node.GetValues("name") is { Count: > 0 } n)
+                names.Add(n[0].Trim());
+        return names;
+    }
+
     /// <summary>
     /// Emit instance RESOURCE nodes from the part definition, overriding amounts from the
     /// player's fill settings. Resources not in <paramref name="fills"/> use the definition's
@@ -681,7 +749,8 @@ public static class EditorAssemblyDraftCraftWriter
         PartDefinition def,
         IReadOnlyDictionary<string, double> fills,
         List<ConfigNode> nodes,
-        List<ConfigElement> elements)
+        List<ConfigElement> elements,
+        IReadOnlySet<string> written)
     {
         foreach (var node in def.SourceNode.Nodes)
         {
@@ -690,7 +759,7 @@ public static class EditorAssemblyDraftCraftWriter
 
             var nameValues = node.GetValues("name");
             var maxValues = node.GetValues("maxAmount");
-            if (nameValues.Count == 0 || maxValues.Count == 0)
+            if (nameValues.Count == 0 || maxValues.Count == 0 || written.Contains(nameValues[0]))
                 continue;
 
             var resName = nameValues[0];

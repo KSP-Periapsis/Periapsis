@@ -51,9 +51,10 @@ public static class PartPoseRules
         {
             if (string.IsNullOrEmpty(gimbal.GimbalTransformName))
                 continue;
-            var range = gimbal.GimbalRangeDegrees * SysMath.PI / 180.0;
-            var pitch = SysMath.Clamp(pitchRadians, -range, range);
-            var yaw = SysMath.Clamp(yawRadians, -range, range);
+            var pitchRange = gimbal.PitchDegrees * SysMath.PI / 180.0; // plan 2112: each axis has its own range
+            var yawRange = gimbal.YawDegrees * SysMath.PI / 180.0;
+            var pitch = SysMath.Clamp(pitchRadians, -pitchRange, pitchRange);
+            var yaw = SysMath.Clamp(yawRadians, -yawRange, yawRange);
             result.Add(new GimbalPoseDelta(gimbal.GimbalTransformName, EulerXY(pitch, yaw)));
         }
         return result;
@@ -78,9 +79,10 @@ public static class PartPoseRules
         {
             if (string.IsNullOrEmpty(gimbal.GimbalTransformName))
                 continue;
-            var range = gimbal.GimbalRangeDegrees * SysMath.PI / 180.0;
-            var pitch = SysMath.Clamp(pitchRadians, -range, range);
-            var yaw = SysMath.Clamp(yawRadians, -range, range);
+            var pitchRange = gimbal.PitchDegrees * SysMath.PI / 180.0; // plan 2112: each axis has its own range
+            var yawRange = gimbal.YawDegrees * SysMath.PI / 180.0;
+            var pitch = SysMath.Clamp(pitchRadians, -pitchRange, pitchRange);
+            var yaw = SysMath.Clamp(yawRadians, -yawRange, yawRange);
             if (!partToNode.TryGetValue(gimbal.GimbalTransformName, out var toNode))
             {
                 result.Add(new GimbalPoseDelta(gimbal.GimbalTransformName, EulerXY(pitch, yaw)));

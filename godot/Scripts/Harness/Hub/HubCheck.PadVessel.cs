@@ -171,9 +171,17 @@ public sealed partial class HubCheck
                 Next(Step.PvBack2);
                 break;
             case Step.PvBack2 when _frames >= 3 && flight.HubActive && hub.Markers.ButtonFor(SpawnSite.Pad) is { } marker:
+            {
+                // Debris lies on the pad beside the craft (a copy of the craft's record typed Debris, held on the pad): the marker asks about the craft first, and Remove clears the debris afterwards.
+                var debris = session.World.Vessels[0] with { Pid = Periapsis.Sim.World.World.NewPid(), TypeName = "Debris", Kind = Periapsis.Sim.World.VesselKind.Craft, Crew = null, Vessel = new Periapsis.Sim.Vessel.RailsVessel(session.World.Vessels[0].Vessel.DominantBodyId, session.World.Vessels[0].Vessel.Elements, session.World.Vessels[0].Vessel.UniversalTime, "Pad Debris") };
+                session.World.AddVessel(debris);
+                session.World.SetLandedBodyFixed(session.World.Vessels.Count - 1, session.PadBodyFixedPosition);
+                hub.Markers.Invalidate();
+                Check(session.VesselsOnSite(SpawnSite.Pad).Count == 2, "the debris must stand on the pad beside the craft");
                 Click(CentreOf(marker));
                 Next(Step.PvRecover);
                 break;
+            }
             case Step.PvRecover when _frames >= 3:
                 Check(flight.SiteVesselConfirm is not null, "the marker must ask again in the hub that came back");
                 flight.SiteVesselConfirm?.ConfirmButton?.EmitSignal(BaseButton.SignalName.Pressed);
@@ -186,16 +194,38 @@ public sealed partial class HubCheck
                 _report["recoveredVessels"] = session.VesselCount;
                 _report["recoverySummaryShown"] = flight.RecoverySummaryView is not null;
                 _report["padMarkerAfterRecovery"] = hub.Markers.ButtonFor(SpawnSite.Pad) is not null;
-                Check(session.VesselCount == 0, "Recover must remove the vessel from the world");
+                Check(session.VesselCount == 1 && session.World.Vessels[0].Vessel.Name == "Pad Debris", "Recover must remove the craft and leave the debris");
                 Check(_padCrew.All(n => session.Roster.Find(n)?.Status == CrewStatus.Available), "Recover must put the crew back to available");
                 Check(flight.RecoverySummaryView is not null, "a recovery ends in the summary window");
-                Check(hub.Markers.ButtonFor(SpawnSite.Pad) is null, "the marker must be gone once the pad is clear");
-                Check(!hub.View.ResumeButton.Visible, "with no vessel left the hub must not offer Resume flight");
+                Check(hub.Markers.ButtonFor(SpawnSite.Pad) is not null, "the debris keeps the marker until it is removed");
                 Shot("hub-pad-recovered.png");
                 flight.CloseRecoverySummary();
-                Finish();
+                if (hub.Markers.ButtonFor(SpawnSite.Pad) is { } debrisMarker)
+                    Click(CentreOf(debrisMarker));
+                Next(Step.PvDebris);
                 break;
             }
+            case Step.PvDebris when _frames >= 5:
+            {
+                var dialog = flight.SiteVesselConfirm;
+                Check(dialog is not null, "the marker must ask about the debris");
+                var label = dialog?.ConfirmButton?.Text;
+                _report["debrisQuestion"] = dialog?.Message;
+                _report["debrisConfirmLabel"] = label;
+                Check(label == Periapsis.Data.Localization.OwnText.Get("#PERI_hub_site_vessel_remove"), "debris must be offered Remove, not Recover");
+                Shot("hub-pad-debris-dialog.png");
+                dialog?.ConfirmButton?.EmitSignal(BaseButton.SignalName.Pressed);
+                Next(Step.PvDebrisGone);
+                break;
+            }
+            case Step.PvDebrisGone when _frames >= 5:
+                _report["debrisRemoved"] = session.VesselCount == 0;
+                Check(session.VesselCount == 0, "Remove must take the debris off the pad");
+                Check(hub.Markers.ButtonFor(SpawnSite.Pad) is null, "the marker must be gone once the pad is clear");
+                Check(!hub.View.ResumeButton.Visible, "with no vessel left the hub must not offer Resume flight");
+                Shot("hub-pad-debris-removed.png");
+                Finish();
+                break;
         }
     }
 }

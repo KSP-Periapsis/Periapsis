@@ -36,6 +36,11 @@ public sealed class StressTopology
     /// <summary>The part names, in list order.</summary>
     public string[] Names { get; }
 
+    private Dictionary<string, int> _index = new(System.StringComparer.Ordinal);
+
+    /// <summary>Plan 2093: the list index of the part with this instance id, or -1 (a load that names its part by id is put on that part).</summary>
+    public int IndexOf(string? partInstanceId) => partInstanceId is not null && _index.TryGetValue(partInstanceId, out var i) ? i : -1;
+
     private StressTopology(int count, int[] parent, int[] postOrder, double[] limitForce, double[] limitMoment, int[] strutsAcross, string[] ids, string[] names)
     {
         Count = count;
@@ -162,7 +167,7 @@ public sealed class StressTopology
                     struts[j]++;
             }
         }
-        return new StressTopology(n, parent, post, limitForce, limitMoment, struts, ids, names);
+        return new StressTopology(n, parent, post, limitForce, limitMoment, struts, ids, names) { _index = index };
     }
 }
 
@@ -190,8 +195,15 @@ public sealed class StressFrame
     /// <summary>The body's angular velocity, rad/s.</summary>
     public Vec3 Omega;
 
-    /// <summary>The body's angular acceleration, rad/s^2.</summary>
+    /// <summary>The body's angular acceleration, rad/s^2. Read only while <see cref="DeriveAlpha"/> is false.</summary>
     public Vec3 Alpha;
+
+    /// <summary>
+    /// Plan 2093: true makes the solver take the angular acceleration from this frame's own loads (<see cref="JointStressSolver.AlphaOf"/>) instead of
+    /// <see cref="Alpha"/>, so the craft the joints are charged for is the one these forces and moments move: nothing is left over at the root. A flight sets it;
+    /// a hand-made frame that states its own acceleration leaves it false.
+    /// </summary>
+    public bool DeriveAlpha;
 
     /// <summary>The strength multiplier of the game (the difficulty setting).</summary>
     public double Strength = 1.0;
@@ -237,6 +249,12 @@ public sealed class StressResult
     /// <summary>The felt acceleration of the centre of mass (external force over mass), m/s^2.</summary>
     public double FeltAcceleration;
 
+    /// <summary>The angular acceleration the pass charged, rad/s^2 (the frame's own, or the one derived from its loads).</summary>
+    public Vec3 Alpha;
+
+    /// <summary>Plan 2093: what is left at the roots after the sweep: the sum of every root's force (N) and moment about the frame's origin (N m). Zero for a consistent frame.</summary>
+    public Vec3 RootForce, RootMoment;
+
     /// <summary>The topology the counters belong to; a new one starts them over.</summary>
     public StressTopology? Topology;
 
@@ -277,6 +295,65 @@ public static class JointStressSolver
     /// <summary>Consecutive ticks a joint must be over its limit before it breaks (owner decision 7, 2026-11-11).</summary>
     public const int TicksToBreak = 3;
 
+    /// <summary>
+    /// Plan 2093: the square of the radius of gyration every part is given about its own centre, m^2 <c>[H]</c> (a part is not a point: a solid cylinder 1.25 m across
+    /// has 0.2 m^2 about its axis). It keeps the inertia of a straight stack about its own axis above zero, so a roll torque has an answer; only a frame with
+    /// <see cref="StressFrame.DeriveAlpha"/> uses it, in the derived acceleration and in the load alike.
+    /// </summary>
+    public const double OwnGyrationRadiusSquared = 0.25;
+
+    /// <summary>
+    /// Plan 2093: the angular acceleration the frame's own loads give its own masses: <c>I alpha = tau - omega x (I omega)</c>, with the moment <c>tau</c> taken about
+    /// the frame's centre of mass (<paramref name="centre"/>: the mass-weighted mean of the positions, which need not be the origin to the last bit) and <c>I</c> the
+    /// inertia of the part masses as points about it plus each part's own <see cref="OwnGyrationRadiusSquared"/>. With this acceleration the inertial loads the
+    /// sweep subtracts add up to exactly the external loads, so no force or moment is left at the root: what a frame does not hold (a load nobody put in it) is
+    /// then simply not charged, instead of appearing as a moment on every joint between the root and the bulk of the mass. One pass over the parts, no allocation.
+    /// </summary>
+    public static Vec3 AlphaOf(StressFrame frame, int n, double totalMass, Vec3 totalForce, out Vec3 centre)
+    {
+        var mass = frame.Mass;
+        var pos = frame.Position;
+        var torque = frame.Torque;
+        centre = Vec3.Zero;
+        var tau = Vec3.Zero;
+        for (var i = 0; i < n; i++)
+        {
+            centre += pos[i] * mass[i];
+            tau += torque[i];
+        }
+        centre /= totalMass;
+        tau -= Vec3.Cross(centre, totalForce);
+        double xx = totalMass * OwnGyrationRadiusSquared, yy = xx, zz = xx, xy = 0, xz = 0, yz = 0;
+        for (var i = 0; i < n; i++)
+        {
+            var r = pos[i] - centre;
+            var m = mass[i];
+            xx += m * (r.Y * r.Y + r.Z * r.Z);
+            yy += m * (r.X * r.X + r.Z * r.Z);
+            zz += m * (r.X * r.X + r.Y * r.Y);
+            xy -= m * r.X * r.Y;
+            xz -= m * r.X * r.Z;
+            yz -= m * r.Y * r.Z;
+        }
+        var w = frame.Omega;
+        var iw = new Vec3(xx * w.X + xy * w.Y + xz * w.Z, xy * w.X + yy * w.Y + yz * w.Z, xz * w.X + yz * w.Y + zz * w.Z);
+        var rhs = tau - Vec3.Cross(w, iw);
+        // The inverse of the symmetric matrix by its cofactors (it is positive definite: every part adds its own inertia on the diagonal).
+        var c00 = yy * zz - yz * yz;
+        var c01 = xz * yz - xy * zz;
+        var c02 = xy * yz - xz * yy;
+        var det = xx * c00 + xy * c01 + xz * c02;
+        if (!(det > 0))
+            return Vec3.Zero;
+        var c11 = xx * zz - xz * xz;
+        var c12 = xy * xz - xx * yz;
+        var c22 = xx * yy - xy * xy;
+        return new Vec3(
+            (c00 * rhs.X + c01 * rhs.Y + c02 * rhs.Z) / det,
+            (c01 * rhs.X + c11 * rhs.Y + c12 * rhs.Z) / det,
+            (c02 * rhs.X + c12 * rhs.Y + c22 * rhs.Z) / det);
+    }
+
     /// <summary>Runs the pass for one tick.</summary>
     [System.Runtime.CompilerServices.MethodImpl((System.Runtime.CompilerServices.MethodImplOptions)512)]
     public static void Solve(StressTopology topology, StressFrame frame, StressResult result)
@@ -308,17 +385,33 @@ public static class JointStressSolver
         result.FeltAcceleration = felt.Magnitude;
         var omega = frame.Omega;
         var alpha = frame.Alpha;
+        // Plan 2093: a flight's frame is charged with the rotation its own loads give it, about its own centre of mass, each part with its own share of inertia.
+        var centre = Vec3.Zero;
+        var ownInertia = 0.0;
+        if (frame.DeriveAlpha)
+        {
+            alpha = AlphaOf(frame, n, totalMass, totalForce, out centre);
+            ownInertia = OwnGyrationRadiusSquared;
+        }
+        result.Alpha = alpha;
 
         var subF = result.SubForce;
         var subM = result.SubMoment;
+        var rootForce = Vec3.Zero;
+        var rootMoment = Vec3.Zero;
         for (var i = 0; i < n; i++)
         {
             var r = pos[i];
-            var a = felt + Vec3.Cross(alpha, r) + Vec3.Cross(omega, Vec3.Cross(omega, r));
+            var arm = r - centre;
+            var a = felt + Vec3.Cross(alpha, arm) + Vec3.Cross(omega, Vec3.Cross(omega, arm));
             var inertial = a * mass[i];
             subF[i] = force[i] - inertial;
-            subM[i] = torque[i] - Vec3.Cross(r, inertial);
+            subM[i] = torque[i] - Vec3.Cross(r, inertial) - alpha * (mass[i] * ownInertia);
+            rootForce += subF[i];
+            rootMoment += subM[i];
         }
+        result.RootForce = rootForce;
+        result.RootMoment = rootMoment;
 
         var parent = topology.Parent;
         var post = topology.PostOrder;

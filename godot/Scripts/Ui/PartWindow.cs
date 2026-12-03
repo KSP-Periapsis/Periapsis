@@ -38,12 +38,34 @@ public sealed partial class PartWindow : DraggablePanel
     private readonly List<string> _sliderOrder = new();
     private readonly HashSet<string> _sliderDragging = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Plan 1868: true while the window copies the model into its sliders. A range's own signal then is the model's write, not the player's: the
+    /// change of a slider's minimum or maximum clamps its value and Godot emits a change, which would send the mod's field change again (Procedural Parts
+    /// moves its length and diameter bounds with each change: the loop of 825 changes and the stalled frame).
+    /// </summary>
+    private bool _copyingModel;
+
     /// <summary>A round step for a slider over a range (plan 432): a power of ten with at least 500 notches (180 degrees: 0.1; 1.6 m: 0.001), so 40 degrees can be set exactly.</summary>
     internal static double SliderStep(double min, double max)
     {
         var range = System.Math.Max(1e-9, max - min);
         return System.Math.Pow(10.0, System.Math.Floor(System.Math.Log10(range / 500.0)));
     }
+
+    /// <summary>Plan 2111: a slider row's step: the field's own increment when it has one, else the fine step the range suggests.</summary>
+    internal static double RowStep(PartWindowSliderRow row) => row.Step > 0.0 ? row.Step : SliderStep(row.Min, row.Max);
+
+    /// <summary>Plan 2111: the option choosers of the mod fields as drawn, by action id: the dropdown that shows the current option's label.</summary>
+    private readonly Dictionary<string, (PartWindowChoiceRow Row, OptionButton Choice, Button Previous, Button Next)> _choiceRows = new(StringComparer.Ordinal);
+
+    /// <summary>Plan 2111: the previous (<paramref name="next"/> false) or next arrow of an option chooser row by its action id, or null.</summary>
+    public Button? ChoiceArrow(string actionId, bool next) => _choiceRows.TryGetValue(actionId, out var row) ? next ? row.Next : row.Previous : null;
+
+    /// <summary>Plan 2111: the option chooser's action ids in order.</summary>
+    public IReadOnlyList<string> ChoiceIds => _choiceRows.Keys.ToList();
+
+    /// <summary>Plan 2111: the dropdown of an option chooser row by its action id, or null.</summary>
+    public OptionButton? ChoiceFor(string actionId) => _choiceRows.TryGetValue(actionId, out var row) ? row.Choice : null;
 
     /// <summary>The slider of a servo or rotor row (plan 432) by its action id, or null.</summary>
     public HSlider? SliderFor(string actionId) => _sliderRows.TryGetValue(actionId, out var row) ? row.Slider : null;
@@ -68,6 +90,9 @@ public sealed partial class PartWindow : DraggablePanel
 
     /// <summary>What a click on a row runs: the action id and the value (the thrust limit's, 0 otherwise). Set by the owner.</summary>
     public Action<string, double>? Execute { get; set; }
+
+    /// <summary>Editor: a click on slot <c>n</c> of the container; the owner puts the part held on the cursor there, if one is held.</summary>
+    public Action<int>? HandDrop { get; set; }
 
     /// <summary>The close button was pressed (the owner closes the window).</summary>
     public event Action<PartWindow>? CloseRequested;
@@ -319,6 +344,7 @@ public sealed partial class PartWindow : DraggablePanel
         _sliderRows.Clear();
         _sliderOrder.Clear();
         _sliderDragging.Clear();
+        _choiceRows.Clear();
         _invCells.Clear();
         _invChoices.Clear();
         _invSummaries.Clear();
@@ -478,14 +504,26 @@ public sealed partial class PartWindow : DraggablePanel
             {
                 var id = row.Id;
                 var text = UiKit.Text(row.Text, UiTheme.FontBody, UiTheme.Text);
-                var slider = UiKit.Slider(row.Value, row.Min, row.Max, SliderStep(row.Min, row.Max));
+                var slider = UiKit.Slider(row.Value, row.Min, row.Max, row.Stops is null ? RowStep(row) : 0.0);
                 slider.DragStarted += () => _sliderDragging.Add(id);
                 slider.DragEnded += _ => _sliderDragging.Remove(id);
                 slider.ValueChanged += value =>
                 {
+                    if (_copyingModel)
+                        return; // plan 1868: the model's own write (a bound moved), not a player's change
                     var current = _sliderRows[id].Row;
+                    // Plan 1804: a scale control snaps to its stock stops; holding Shift frees the drag (the value is sent marked free).
+                    var free = current.Stops is not null && Input.IsKeyPressed(Key.Shift);
+                    if (current.Stops is { Count: > 0 } stops && !free)
+                    {
+                        value = Periapsis.Sim.World.ExternalModules.NearestStop(stops, value);
+                        if (System.Math.Abs(slider.Value - value) > 1e-9)
+                            slider.SetValueNoSignal(value);
+                    }
+                    if (current.Step > 0.0 && current.Stops is null)
+                        value = current.Snap(value); // plan 2111: a float range's own step increment
                     text.Text = (current with { Value = value }).Text;
-                    Execute?.Invoke(id, System.Math.Round(value, 6));
+                    Execute?.Invoke(free ? id + Periapsis.Sim.World.ExternalModules.FreeSliderSuffix : id, System.Math.Round(value, 6));
                 };
                 var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
                 box.AddThemeConstantOverride("separation", UiTheme.PxI(2f));
@@ -494,6 +532,45 @@ public sealed partial class PartWindow : DraggablePanel
                 _body.AddChild(box);
                 _sliderRows[id] = (row, text, slider);
                 _sliderOrder.Add(id);
+            }
+        }
+
+        // Plan 2111: a mod field that is a list of options (a Procedural Parts tank's texture and shape): the label, then arrows around a dropdown naming the
+        // current option; an arrow steps to the next option (wrapping), the dropdown picks one. The action takes the option index.
+        if (m.Choices.Count > 0)
+        {
+            Divider();
+            foreach (var row in m.Choices)
+            {
+                var id = row.Id;
+                var options = row.Options;
+                var count = options.Count;
+                var dropdown = new OptionButton { Name = "OptionChoice",SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.None, ClipText = true };
+                dropdown.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
+                foreach (var option in options)
+                    dropdown.AddItem(option);
+                if (row.Index >= 0 && row.Index < count)
+                    dropdown.Select(row.Index);
+                dropdown.ItemSelected += index =>
+                {
+                    UiKit.Clicked?.Invoke();
+                    Execute?.Invoke(id, index);
+                };
+                var previous = UiKit.GlyphButton("OptionPrevious", Txt.Get("#PERI_l4_pw_tip_prev_option"), false, (icon, _, s, tint) => UiKit.DrawChevron(icon, s, tint, true));
+                var next = UiKit.GlyphButton("OptionNext", Txt.Get("#PERI_l4_pw_tip_next_option"), false, (icon, _, s, tint) => UiKit.DrawChevron(icon, s, tint, false));
+                previous.Pressed += () => Execute?.Invoke(id, _choiceRows[id].Row.Stepped(-1));
+                next.Pressed += () => Execute?.Invoke(id, _choiceRows[id].Row.Stepped(1));
+                var line = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+                line.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
+                line.AddChild(previous);
+                line.AddChild(dropdown);
+                line.AddChild(next);
+                var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+                box.AddThemeConstantOverride("separation", UiTheme.PxI(2f));
+                box.AddChild(UiKit.Text(row.Label, UiTheme.FontBody, UiTheme.Text));
+                box.AddChild(line);
+                _body.AddChild(box);
+                _choiceRows[id] = (row, dropdown, previous, next);
             }
         }
 
@@ -613,10 +690,20 @@ public sealed partial class PartWindow : DraggablePanel
         {
             if (!_sliderRows.TryGetValue(row.Id, out var shown) || _sliderDragging.Contains(row.Id))
                 continue; // the slider is in the hand: its own value stands
-            shown.Slider.MinValue = row.Min;
-            shown.Slider.MaxValue = row.Max;
-            shown.Slider.Step = SliderStep(row.Min, row.Max);
-            shown.Slider.SetValueNoSignal(row.Value);
+            // Plan 1868: the bounds and the value are the model's, so no change signal goes out (see _copyingModel).
+            var wasCopying = _copyingModel;
+            _copyingModel = true;
+            try
+            {
+                shown.Slider.MinValue = row.Min;
+                shown.Slider.MaxValue = row.Max;
+                shown.Slider.Step = row.Stops is null ? RowStep(row) : 0.0; // plan 1804: stops snap in the handler
+                shown.Slider.SetValueNoSignal(row.Value);
+            }
+            finally
+            {
+                _copyingModel = wasCopying;
+            }
             shown.Text.Text = row.Text;
             _sliderRows[row.Id] = (row, shown.Text, shown.Slider);
         }
@@ -677,6 +764,9 @@ public sealed partial class PartWindow : DraggablePanel
             };
             button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontCaption));
             UiKit.SetButtonLook(button, cell.PartName is null ? UiKit.ButtonLook.Dim : UiKit.ButtonLook.Idle);
+            // A part held on the cursor goes into the slot clicked (the click is the GUI's, so it never reaches the placement's own click); a refusal leaves it in hand.
+            if (editor)
+                button.Pressed += () => HandDrop?.Invoke(slot);
             if (editor && cell.PartName is not null)
                 button.RemoveFromSource = () => Execute?.Invoke(PartWindowModel.EditorActionInvRemovePrefix + slot.ToString(System.Globalization.CultureInfo.InvariantCulture), 0.0);
             // A click on a filled cell of a container with a person beside it sends the stack across (no drag needed); the editor has no such pair.
@@ -692,6 +782,13 @@ public sealed partial class PartWindow : DraggablePanel
                 var ownerVessel = row.OwnerVessel;
                 button.TooltipText = Txt.Get("#PERI_l4_pw_place", cell.Tooltip);
                 button.Pressed += () => Execute?.Invoke(DemoFreePlaySession.ActionInvPlace + ownerVessel.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + ownerPart + ":" + slot.ToString(System.Globalization.CultureInfo.InvariantCulture), 0.0);
+            }
+            // Plan 2131: released over the world (outside every window), a stack of a container or of the person's own slots puts one item on the ground in front of the person, as the original does;
+            // the drop target is PartWindows' world overlay, which takes any inventory drag no window took.
+            if (!editor && cell.PartName is not null && row.OwnerPart is { } dragOwner)
+            {
+                var ids = row.OwnerVessel.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + dragOwner + ":" + slot.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                button.RemoveFromSource = () => Execute?.Invoke(DemoFreePlaySession.ActionInvPlace + ids, 0.0);
             }
             grid.AddChild(button);
             cells.Add(button);

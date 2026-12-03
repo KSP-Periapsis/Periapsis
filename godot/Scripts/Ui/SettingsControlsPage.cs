@@ -4,7 +4,9 @@ using System;
 using Txt = Periapsis.Data.Localization.OwnText;
 using System.Collections.Generic;
 using Godot;
+using System.Linq;
 using Periapsis.Data.Settings;
+using Periapsis.Sim.World;
 
 namespace Periapsis.GodotHead.Ui;
 
@@ -140,6 +142,14 @@ public sealed partial class SettingsControlsPage : VBoxContainer
                     continue;
                 AddChild(BuildRow(action));
             }
+        }
+        // Plan 2119 (slice 2): the keys a loaded mod reads for a person outside (KIS's, from its own settings file), read only, so a key of ours on the same one shows.
+        var modKeys = ExternalModules.Provider?.InputKeys() ?? Array.Empty<ExternalKeyUse>();
+        if (modKeys.Count > 0)
+        {
+            AddChild(UiKit.Section(Txt.Get("#PERI_ctl_mod_keys_section")));
+            foreach (var use in modKeys)
+                AddChild(BuildModKeyRow(use));
         }
         _note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         // Plan 1488: the Reset button is the page's footer, pinned by the window under the scroll area.
@@ -278,9 +288,75 @@ public sealed partial class SettingsControlsPage : VBoxContainer
         return row;
     }
 
+    private readonly List<(ExternalKeyUse Use, Button Key, Label Name)> _modRows = new();
+
+    /// <summary>Plan 2119: the key of a mod's action, read only (the mod's own settings file sets it), with the head's own action on the same key marked.</summary>
+    private Control BuildModKeyRow(ExternalKeyUse use)
+    {
+        var row = new HBoxContainer { CustomMinimumSize = new Vector2(0, UiTheme.Px(UiTheme.SettingsRowHeight)) };
+        row.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap));
+        var name = UiKit.Text(use.Action, UiTheme.FontBody);
+        name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        name.VerticalAlignment = VerticalAlignment.Center;
+        name.TooltipText = Txt.Get("#PERI_ctl_mod_key_tip", use.Owner, use.Action);
+        row.AddChild(name);
+        var keyButton = new Button
+        {
+            Name = "ModKey_" + use.KeyName + "_" + _modRows.Count,
+            CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsKeyWidth), 0),
+            FocusMode = FocusModeEnum.None,
+            Disabled = true,
+            MouseFilter = MouseFilterEnum.Pass,
+        };
+        keyButton.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton + 2));
+        row.AddChild(keyButton);
+        var fixedLabel = UiKit.Text(Txt.Get("#PERI_ctl_fixed"), UiTheme.FontCaption, UiTheme.TextDim);
+        fixedLabel.CustomMinimumSize = new Vector2(UiTheme.Px(UiTheme.SettingsButtonWidth), 0);
+        fixedLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        fixedLabel.VerticalAlignment = VerticalAlignment.Center;
+        row.AddChild(fixedLabel);
+        _modRows.Add((use, keyButton, name));
+        return row;
+    }
+
+    /// <summary>The text of a mod key's button, by the key's neutral name (the harness reads it), or empty.</summary>
+    public string ModKeyTextFor(string neutralKeyName) => _modRows.FirstOrDefault(r => r.Use.KeyName == neutralKeyName).Key?.Text ?? "";
+
+    /// <summary>How many mod key rows the page lists.</summary>
+    public int ModKeyRowCount => _modRows.Count;
+
+    /// <summary>The conflict line of a mod key's row (the head's own action on the same key), or empty.</summary>
+    public string ModKeyConflictFor(string neutralKeyName)
+    {
+        var row = _modRows.FirstOrDefault(r => r.Use.KeyName == neutralKeyName);
+        return row.Key is null ? "" : row.Key.TooltipText;
+    }
+
+    private void RefreshModKeys(ControlsSettings? controls)
+    {
+        foreach (var (use, key, _) in _modRows)
+        {
+            key.Text = KeyMap.Display(use.KeyName);
+            string? ours = null;
+            foreach (var action in InputActionCatalog.All)
+            {
+                if (action.IsDeveloperAction)
+                    continue;
+                if (string.Equals(ControlsRules.EffectiveKeyName(controls, action.Id), use.KeyName, StringComparison.OrdinalIgnoreCase))
+                {
+                    ours = ActionName(action);
+                    break;
+                }
+            }
+            key.TooltipText = ours is null ? "" : Txt.Get("#PERI_ctl_mod_key_conflict", ours, use.Owner);
+            key.AddThemeColorOverride("font_disabled_color", ours is null ? UiTheme.Text : UiTheme.Warning);
+        }
+    }
+
     private void Refresh()
     {
         var controls = _settings.Current.Controls;
+        RefreshModKeys(controls);
         foreach (var row in _rows.Values)
         {
             var id = row.Definition.Id;

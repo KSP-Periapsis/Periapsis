@@ -340,6 +340,18 @@ public sealed class PatchApply660Tests : IDisposable
     }
 
     [Fact]
+    public void A_leading_slash_in_a_reference_starts_at_the_part()
+    {
+        // Plan 2106: B9 Aerospace's `#$/MODULE[x]/key$` and `#$/mass$` read from the top-level node, from inside a nested node or a module.
+        var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg",
+            "@PART[a]\n{\n MODULE\n {\n  name = M8\n  area = 6\n }\n RESOURCE\n {\n  name = R9\n  ratio = #$/MODULE[M8]/area$\n }\n @MODULE[M8]\n {\n  heat = #$/mass$\n }\n}\n"));
+        var a = Part(db, "a");
+        Assert.Equal("6", Val(a.Nodes.First(n => Val(n, "name") == "R9"), "ratio"));
+        Assert.Equal("2", Val(a.Nodes.First(n => Val(n, "name") == "M8"), "heat"));
+        Assert.Empty(db.PatchReport.Skips);
+    }
+
+    [Fact]
     public void Zero_match_statements_are_listed()
     {
         var db = Db(("Mod/p.cfg", BaseParts), ("Mod/q.cfg", "@PART[nothing]\n{\n @mass = 1\n}\n"));
@@ -408,16 +420,14 @@ public sealed class PatchApply660Tests : IDisposable
     }
 
     /// <summary>
-    /// The corpus acceptance (plan 623 phase 5): the modded copy (<c>PERIAPSIS_MOD_CORPUS</c>, else the real install) is patched with no unexplained skip.
-    /// Prints the report. Returns early without a mod folder.
+    /// The corpus acceptance (plan 623 phase 5): the modded copy (<c>PERIAPSIS_MOD_CORPUS</c>) is patched with no unexplained skip.
+    /// Prints the report. Skipped without a modded copy.
     /// </summary>
     [Trait("Tier", "Install")]
-    [InstallFact]
+    [ModFact]
     public void Corpus_is_patched_with_no_unexplained_skip()
     {
-        var root = Environment.GetEnvironmentVariable("PERIAPSIS_MOD_CORPUS") ?? KspCorpus.RealInstallRoot;
-        if (root == null || !ModFolderReport.HasModFolders(Path.Combine(root, "GameData")))
-            return;
+        var root = ModTier.RootRequired();
         var db = ConfigDatabase.Build(Path.Combine(root, "GameData"));
         var report = db.PatchReport;
         _output.WriteLine(report.ToText(25));
@@ -426,7 +436,15 @@ public sealed class PatchApply660Tests : IDisposable
             _output.WriteLine("  zero " + z);
         Assert.True(report.Statements > 0);
         Assert.Equal(0, report.UnexplainedSkips);
-        Assert.Empty(report.Skips);
+        // Plan 2106: one statement of the corpus skips its references on three parts, which is the mod's own data (the Science.cfg refusal ended with plan 2108).
+        // FuelTanksPlus' Firespitter fuel-switch statement (FuelSwitch_FS.cfg:247, NEEDS[Firespitter|InterstellarFuelSwitch&!...&!FTP_B9PS]) reads
+        // `#$../RESOURCE[LiquidFuel]/maxAmount$` of the three radial tanks TPtankR01 to R03, which have no RESOURCE nodes left by then (an earlier patch
+        // took them; which one is not traced) while the statement still applies: its '|' binds weaker than '&' here (docs/40), so Firespitter alone
+        // satisfies it. Whether Module Manager reads that gate the same way is not checked: owner's call (plan 2106).
+        var tolerated = report.Skips.Where(s => s.File == "FuelTanksPlus/PatchManager/ActiveMMPatches/FuelSwitch_FS.cfg" && s.Reason == "NotApplied:ReferenceUnresolved"
+            && s.Line is >= 254 and <= 283).ToList();
+        _output.WriteLine("tolerated skips (FuelTanksPlus Firespitter fuel switch): " + tolerated.Count);
+        Assert.Empty(report.Skips.Except(tolerated));
         Assert.Empty(db.FailedFiles);
 
         // Evidence the references and the temporary-node idiom resolved: the B9 switch modules the fuel patches add have a numeric volume, no temp node is left.

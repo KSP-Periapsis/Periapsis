@@ -59,6 +59,36 @@ public sealed class ControlSurfaceState
             System.Math.Clamp(next.Z, -limit.Z, limit.Z));
     }
 
+    /// <summary>
+    /// Plan 1682: two copies of a hosted aerodynamics mod's control-surface lag (per control axis, a fraction of full command): <see cref="ExternalLeadSame"/>
+    /// fed with the command of the step being flown, <see cref="ExternalLeadLate"/> with the command the mod's tick saw (the step before). Their difference
+    /// times the mod's authority is the torque the mod's surfaces would have added had the command reached them in the same tick.
+    /// </summary>
+    public Vec3 ExternalLeadSame { get; private set; }
+
+    /// <summary>Plan 1682: see <see cref="ExternalLeadSame"/>.</summary>
+    public Vec3 ExternalLeadLate { get; private set; }
+
+    /// <summary>
+    /// Plan 1682: advances both lag copies by <paramref name="deltaTime"/> (time constant <paramref name="timeConstantSeconds"/>; 0 or less follows at once) and
+    /// returns the control-frame torque (N m) the same-tick command adds over what the mod computed: <paramref name="authority"/> times the difference.
+    /// </summary>
+    internal Vec3 AdvanceExternalLead(Vec3 command, Vec3 commandSeen, Vec3 authority, double timeConstantSeconds, double deltaTime)
+    {
+        var f = timeConstantSeconds > 0 ? 1.0 - System.Math.Exp(-deltaTime / timeConstantSeconds) : 1.0;
+        ExternalLeadSame += (command - ExternalLeadSame) * f;
+        ExternalLeadLate += (commandSeen - ExternalLeadLate) * f;
+        var d = ExternalLeadSame - ExternalLeadLate;
+        return new Vec3(d.X * authority.X, d.Y * authority.Y, d.Z * authority.Z);
+    }
+
+    /// <summary>Plan 1682: forget the lag copies (no hosted load this step).</summary>
+    internal void ResetExternalLead()
+    {
+        ExternalLeadSame = Vec3.Zero;
+        ExternalLeadLate = Vec3.Zero;
+    }
+
     /// <summary>Forget the trim (assist off, controls lost, no surfaces).</summary>
     internal void ResetTrim() => AssistTrim = Vec3.Zero;
 

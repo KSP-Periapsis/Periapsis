@@ -101,11 +101,51 @@ public static class CraftActionGroups
         foreach (var byModule in wanted.GroupBy(k => (k.Key.Module, k.Key.Ordinal)).OrderBy(g => g.Key.Module, StringComparer.Ordinal).ThenBy(g => g.Key.Ordinal))
         {
             var module = ModuleAt(nodes, elements, byModule.Key.Module, byModule.Key.Ordinal);
+            var existingAt = module.Children.FindIndex(c => c is ConfigNode n && string.Equals(n.Name, ActionsNode, StringComparison.Ordinal));
+            if (existingAt >= 0)
+            {
+                // Plan 2091: a module the writer kept verbatim (an unsupported module) already holds its ACTIONS; merge into a copy of it in place, so the
+                // file keeps one ACTIONS node whose text is unchanged when the assignments are (the old code appended a second one on every save).
+                module.Children[existingAt] = Merged((ConfigNode)module.Children[existingAt], byModule);
+                continue;
+            }
             var actions = new ConfigNode(ActionsNode);
             foreach (var kv in byModule.OrderBy(k => k.Key.Action, StringComparer.Ordinal))
-                actions.Add(new ConfigNode(kv.Key.Action, new ConfigElement[] { new ConfigPair(GroupKey, ActionGroups.Format(kv.Value)) }));
+                actions.Add(ActionNode(kv.Key.Action, kv.Value));
             module.Add(actions);
         }
+    }
+
+    private static ConfigNode ActionNode(string action, ActionGroupFlags flags) =>
+        new(action, new ConfigElement[] { new ConfigPair(GroupKey, ActionGroups.Format(flags)) });
+
+    /// <summary>A copy of <paramref name="existing"/> with each wanted action's group set: an action node already there gets its <c>actionGroup</c> value replaced (other values kept), a new one is added at the end.</summary>
+    private static ConfigNode Merged(ConfigNode existing, IEnumerable<KeyValuePair<ActionKey, ActionGroupFlags>> wanted)
+    {
+        var copy = new ConfigNode(existing.Name, existing.Children) { SourceFile = existing.SourceFile };
+        foreach (var kv in wanted.OrderBy(k => k.Key.Action, StringComparer.Ordinal))
+        {
+            var value = ActionGroups.Format(kv.Value);
+            var at = copy.Children.FindIndex(c => c is ConfigNode n && string.Equals(n.Name, kv.Key.Action, StringComparison.Ordinal));
+            if (at < 0)
+            {
+                copy.Add(ActionNode(kv.Key.Action, kv.Value));
+                continue;
+            }
+            var action = (ConfigNode)copy.Children[at];
+            var children = new List<ConfigElement>(action.Children);
+            var pairAt = children.FindIndex(c => c is ConfigPair p && string.Equals(p.Key, GroupKey, StringComparison.Ordinal));
+            if (pairAt >= 0)
+            {
+                if (string.Equals(((ConfigPair)children[pairAt]).Value.Trim(), value, StringComparison.Ordinal))
+                    continue;
+                children[pairAt] = new ConfigPair(GroupKey, value);
+            }
+            else
+                children.Add(new ConfigPair(GroupKey, value));
+            copy.Children[at] = new ConfigNode(action.Name, children) { SourceFile = action.SourceFile };
+        }
+        return copy;
     }
 
     private static ConfigNode ModuleAt(List<ConfigNode> nodes, List<ConfigElement> elements, string name, int ordinal)

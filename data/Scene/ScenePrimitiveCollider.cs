@@ -109,3 +109,22 @@ public static class ScenePrimitiveCollider
         return new SceneCapsuleCollider(common, radius, height, direction, cx, cy, cz);
     }
 }
+
+/// <summary>
+/// Plan 1799: a WheelCollider (Unity's wheel collider, tag 29 of a <c>.mu</c> object). Its payload is 19 floats after the tag, 80 bytes incl. the tag:
+/// mass, radius, suspension distance, centre (x, y, z), the suspension spring (spring, damper, target position), then the forward and the sideways
+/// friction curves (extremum slip, extremum value, asymptote slip, asymptote value, stiffness each). Payload order read from the files and checked on
+/// the Firespitter biplane gear (mass 0.1, radius 0.55, travel 0.055, centre 0; the two friction curves are Unity's defaults 1, 20000, 2, 10000, 1).
+/// </summary>
+public sealed record SceneWheelCollider(
+    float Mass,
+    float Radius,
+    float SuspensionDistance,
+    float CenterX,
+    float CenterY,
+    float CenterZ,
+    float SpringStiffness,
+    float SpringDamper,
+    float SpringTarget,
+    float[] ForwardFriction,
+    float[] SidewaysFriction);
