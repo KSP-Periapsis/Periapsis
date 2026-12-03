@@ -172,3 +172,7 @@ FAR's `FARAeroData.LoadGlobals` throws `InvalidOperationException: Collection wa
 ### Procedural Parts: a picked-up part's ghost is drawn at the default size (plan 2110) - [source identified]
 
 `EditorScene.SetGhost` draws the generated meshes of a part at its default size (`ExternalModules.PartScale(definition, null)`); it is given no kept modules, so a procedural part that was resized and then picked up shows its default shape in the hand, and the placed copy takes its own. Needed: the ghost's meshes from the picked-up entry's kept nodes. Also: the slider of an unlimited size stops 20 units past its minimum (`NativeModuleProvider.FiniteSliderMax`); the original types the number.
+
+### The flag patch on a person's backpack shows the prefab's own texture, not the agency flag (plan 2166) - [diagnosed]
+
+Plan 2166 made the patch (`model01/jetpack01/kbEVA_flagDecals`) follow the pack's bone; nothing paints it with the game's flag, so it keeps the prefab's own texture.
