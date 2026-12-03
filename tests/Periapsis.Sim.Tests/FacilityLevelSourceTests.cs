@@ -46,6 +46,48 @@ public sealed class FacilityLevelSourceTests
         return (new FacilityLevels("Career", state, 1, prices, funds, null, limits), funds);
     }
 
+    /// <summary>Plan 2157: a host's mod prices (<see cref="FacilityPrices.WithCosts"/>, taken by <see cref="FacilityLevels.ReplacePrices"/>) set what an upgrade costs and how many levels a building has; other buildings keep the install's figures.</summary>
+    [Fact]
+    public void A_hosts_prices_replace_the_install_figures_and_level_counts_of_the_buildings_it_priced()
+    {
+        var stock = FacilityPrices.Of(new Dictionary<string, double[]>
+        {
+            [FacilityBuildings.Vab] = new[] { 0.0, 50.0, 100.0 },
+            [FacilityBuildings.TrackingStation] = new[] { 0.0, 10.0, 20.0 },
+        });
+        var (levels, funds) = Career(stock, FacilityLimitsTable.Default);
+        levels.SetLevel(FacilityBuildings.Vab, 1);
+        levels.SetLevel(FacilityBuildings.TrackingStation, 1);
+        Near(50.0, levels.UpgradeBasePrice(FacilityBuildings.Vab));
+
+        levels.ReplacePrices(levels.Prices.WithCosts(new Dictionary<string, double[]>
+        {
+            [FacilityBuildings.Vab] = new[] { 56.0, 225.0, 845.0 },
+            [FacilityBuildings.TrackingStation] = new[] { 38.0, 150.0, 563.0, 2185.0 },
+        }));
+
+        Near(225.0, levels.UpgradeBasePrice(FacilityBuildings.Vab));
+        Assert.Equal(3, levels.MaxLevelOf(FacilityBuildings.Vab));
+        Assert.Equal(4, levels.MaxLevelOf(FacilityBuildings.TrackingStation));
+        // An upgrade charges the mod's price: 1,000 funds buy the station's level 2 (150) and 3 (563), then the fourth (2185) is refused.
+        Assert.Null(levels.TryUpgrade(FacilityBuildings.TrackingStation));
+        Assert.Null(levels.TryUpgrade(FacilityBuildings.TrackingStation));
+        Near(1000 - 150 - 563, funds.Balance);
+        Assert.False(levels.IsMaxLevel(FacilityBuildings.TrackingStation));
+        Assert.NotNull(levels.TryUpgrade(FacilityBuildings.TrackingStation));
+        Assert.Equal(3, levels.LevelOf(FacilityBuildings.TrackingStation));
+    }
+
+    [Fact]
+    public void Prices_for_no_building_leave_the_install_figures_and_counts_alone()
+    {
+        var stock = FacilityPrices.Of(new Dictionary<string, double[]> { [FacilityBuildings.Vab] = new[] { 0.0, 50.0, 100.0 } });
+        var same = stock.WithCosts(new Dictionary<string, double[]>());
+        Near(50.0, same.UpgradeCost(FacilityBuildings.Vab, 2));
+        Assert.Equal(3, same.LevelCount(FacilityBuildings.Vab));
+        Assert.Empty(same.LevelCounts);
+    }
+
     [Fact]
     public void With_no_source_the_stock_figures_are_unchanged()
     {

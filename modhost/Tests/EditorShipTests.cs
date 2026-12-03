@@ -169,6 +169,48 @@ public sealed class EditorShipTests : IDisposable
     }
 
     /// <summary>
+    /// Plan 2158: Community Category Kit adds its filters as subcategories of the function filter when the editor's toolbar is ready
+    /// (<c>GameEvents.onGUIEditorToolbarReady</c>). The scene start must fire the event over a function category the mod finds by its display name, and the
+    /// provider must hand the head each filter with its picture, its name and the parts its own test accepts: before, no event fired and nothing reached the head.
+    /// </summary>
+    [ModCorpusFact]
+    public void A_category_kit_filter_reaches_the_head_with_its_parts_and_picture()
+    {
+        var p = CorpusCopy.Provider(new[] { "CommunityCategoryKit" });
+        IExternalModuleProvider provider = p;
+        try
+        {
+            p.EnterScene(ExternalScene.SpaceCentre);
+            Assert.Empty(provider.PartFilters()); // no editor start yet: the mod has not added anything
+            p.EnterScene(ExternalScene.Editor);
+            var filters = provider.PartFilters();
+            _out.WriteLine(string.Join("; ", filters.Select(f => $"{f.Group}/{f.Title} [{f.TextureName}] {f.Parts.Count} parts")));
+            Assert.NotEmpty(filters);
+            Assert.All(filters, f => Assert.NotEmpty(f.Parts)); // the mod skips a filter with no part (its own log line)
+            Assert.All(filters, f => Assert.False(string.IsNullOrWhiteSpace(f.Title)));
+            Assert.All(filters, f => Assert.False(string.IsNullOrWhiteSpace(f.Group))); // each sits under the function category the mod found
+            var parts = PartLoader.LoadedPartsList;
+            var eva = filters.FirstOrDefault(f => f.TextureName.EndsWith("KIS/Textures/EVAItemsFilterIcon", StringComparison.Ordinal)); // a picture the host published: "external-texture:<n>:<name>"
+            Assert.NotNull(eva);
+            Assert.Equal("EVA Items", eva!.Title);
+            Assert.NotNull(eva);
+            // Every part the filter lists carries the filter's tag (the mod's test), and none that carries it is left out.
+            var tag = parts.Where(x => eva!.Parts.Contains(x.name)).SelectMany(x => x.tags.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Where(t => t.StartsWith("cck-eva", StringComparison.Ordinal)).Distinct().ToList();
+            Assert.Contains("cck-eva-items", tag);
+            Assert.Equal(parts.Count(x => x.tags.Contains("cck-eva-items", StringComparison.Ordinal)), eva!.Parts.Count);
+            // A second editor start does not add the filters again.
+            p.EnterScene(ExternalScene.SpaceCentre);
+            p.EnterScene(ExternalScene.Editor);
+            Assert.Equal(filters.Count, provider.PartFilters().Count);
+        }
+        finally
+        {
+            KSP.UI.Screens.PartCategorizer.PeriapsisBeginEditor(); // the categorizer is process-wide: take this test's filters away
+            KSP.UI.Screens.PartCategorizer.PeriapsisEndEditor();
+        }
+    }
+
+    /// <summary>
     /// Plan 1626: the two scenes start and tick (Dynamic Battery Storage: no exception). Plan 1627: SCANsat too, from its start-up through all three scenes;
     /// plan 1631: its coverage save goes through the restricted binary-formatter stand-in, so no exception is left.
     /// </summary>

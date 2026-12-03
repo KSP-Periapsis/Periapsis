@@ -17,6 +17,25 @@ Entries are marked with how much confidence to place in them:
 
 ## Open
 
+### Aeris 4A spawned on the runway: its wheels fall through the runway (owner, 2026-11-29) - [owner report]
+
+On the mod branch build with plans 2096, 2098 and 2099 (built 2026-11-29, native host on, all mods), launching the stock `Aeris 4A` on the runway left its wheels
+falling through the runway surface. Not diagnosed; not re-checked since the mod branch was merged into main (2026-12-03). Suspects: the wheel colliders come from
+`NativeModuleProvider.ColliderWheelOf` (the first `WheelPartData.BuildByPartName` triggers the native host's loaded loader), and plans 2098/2099 changed when the
+native host's start runs (over frames), so the wheel data may be read before it is ready; or the 2096 change to `FlightControls` (unlikely: it touches torque, not contact).
+(This entry was written on a notes branch that never reached main; restored 2026-12-03.)
+
+### `RoverSuspension341Tests.Report_rover_contacts` (moon -30,100) fails now and then in the full suite - [seen once, passes alone]
+
+The full suite of 2026-12-03 (the batch of plans 2151 to 2161, which touch no rover, wheel or terrain code) failed it once: "all four wheels touch 85.0% of the time
+at rest" (driving 100 %). The class alone passed 14 of 14 right after on the same build. Likely an order or timing dependence in the at-rest sampling; not traced.
+
+### Kerbal Changelog: its settings save throws "path cannot be empty" when the menu's addons end (found by plan 2161) - [seen in the harness log]
+
+Both of plan 2161's harness runs (`pad-idle`, `hub`, standard list) log an `ArgumentException` from `ConfigNode.Save` in
+`KerbalChangelog.ChangelogSettings.Save`, called from the menu addon's `OnDisable`. Likely the settings file's path comes back empty under the
+harness's write overlay. Not traced; whether a normal start does it is not checked.
+
 ### A modded cold start is 31 to 35 s, a 4.3 s main-thread stall, mod-start frames of up to 1.8 s and one 6 s load-thread call (plans 1841, 2097, 2098, 2099) - [verified]
 
 Owner's reading (2026-11-28, gaming PC, every test3 mod): a cold start to the space centre takes 39 s, and the loading screen stops at "Entering space centre" for a
@@ -49,9 +68,9 @@ the effect must come back without the addon (for example a host-side switch read
 
 `KKAOSS_drill`, `KKAOSS_CrossSection_g` and `KKAOSS_corridor_4` run the same `ModuleKPBSCorridorNodes` as `KKAOSS_corridor_6`, and the editor now reports their hidden objects (plan 1766, `-mods-kpbs-mesh`). Whether those sets match the original game is not checked: the drill's `Base_Front` and the cross-section's corner objects are hidden even with nothing attached, and the rule behind that (`replaceNodeNames`, `showAllWithNoAttachment`) is not verified.
 
-### Near Future blanket arm destroys the part sweep's craft at launch (plan 1727 measured it) - [verified]
+### The part sweep's craft with the Near Future blanket arm topples off the pad - [verified]
 
-Near Future's `nfs-panel-deploying-blanket-arm-1` (a `ModuleDeployableSolarPanel`, breakable; its box 12.9 x 14.4 x 13.7 m, centred 4.2 m below its origin) still destroys the part sweep's craft at launch after plan 1721's cascade change (main `bfae4c22`). Without `PartDatabase.cfg`: "Craft destroyed: Impact at 15.3 m/s". With it: "Command lost". Plan 1727's measurement: our pad deck is a 10 m disk at marker height, while the facility model's centre is a trench floor 4.9 m lower, with deck shoulders only on the -x side out to about 25 m. The arm's ground hull is its 8 box corners, so two corners overhang into the trench and the box tips about 22 degrees. The 15.3 m/s impact is a separate cascade, not yet traced. Likely cause to check next: the hull of a part whose mesh does not fill its box is taken as the box corners. The arm is not in the sweep's default list (plan 1727); named with `-mods-part-list` it now fails the sweep at once with the flight's reason.
+The sweep's craft (stock probe core, the arm 5 m beside it, `nfs-panel-deploying-blanket-arm-1`: a stowed mesh of 12.9 x 14.4 x 13.7 m reaching 11.4 m under its origin, 1.5 t) is not lost any more (plan 2153), but with the pad's collision world attached it tilts from the first seconds, is 62 degrees off the vertical after 7 s and lies on the apron 6 m lower (`DeployableArmPadFlightTests`, which prints the tilt). The hull is the arm's drawn mesh points, not box corners, so this is the craft's centre of mass overhanging the 10 m deck with an 11 m arm, not a hull error. Whether the original game also topples such a craft is not known; the sweep does not care (it presses windows). Without the collision world (a session that never attached one) the same craft falls to the terrain and is destroyed ("Impact at 17 m/s"); a head always attaches it.
 
 ### Editor loose parts are lost on quit, reopen and save under a name (plan 1716 left this) - [verified]
 
@@ -127,10 +146,6 @@ KIS reads an item's volume from its `volumeOverride` or, when it has none, from 
 KIS takes the portrait (and a container's picture) from a camera that renders the part's model into a texture. The stand-in kerbal part has bones and an empty helmet object but no mesh and no texture (`EnsureKerbalRig`; the figure itself is drawn by the head from `CrewFigureReader`'s prefab), so the portrait is empty or shows whatever else the camera sees (a flat grey shape on the full mod set). Needed: build the person's meshes and skin texture from the figure prefab into the stand-in part, as other parts get theirs from `ModelRoots`. The item icons in the slots are as small as the stand-in prefabs' meshes are (a dot for the wrench).
 
 
-### TweakScale: OnStart and Update throw on every modded part, and its error dialog covers the flight view (plan 1844) - [measured in the harness, not fixed]
-
-With the full mod set (`-mods` as in plan 1844), `TweakScale.TweakScale.OnStart` throws a NullReferenceException on each part it is on (`scaler` is null, 60 throws in one editor-stack run), `UpdateFirst` throws on the flight's parts, and TweakScale's "Houston, we have a Problem!" window (Missing Class, Show Stopper) stays open over the pad and the launch pictures. Not traced: why `scaler` is not set (the stand-in or the mod's own load order). Plan 1844 left it. The owner has not seen the window in the game (2026-11-28, save `test3`); not checked whether TweakScale is in that mod set, or whether the throws still happen there.
-
 ### ReStock DepthMask: OnStart throws in the editor on every depth-mask part (plan 1844) - [mod-side, contained]
 
 `ModuleRestockDepthMask.OnLoad` returns early in the editor, so `maskTransformObjects`, `bodyTransformObject` and `depthShader` stay null, and `OnStart`'s `UpdateAllMaterials` dereferences `bodyTransformObject` (32 throws on `sepMotor1` in one `editor-stack` run; plan 1840 counted 21). The stand-in reproduces the mod's own code path, and `Runtime.Guard` contains the throw; in flight `OnLoad` runs and the throw does not occur. Left as it is: the log noise is the mod's, and the mask objects are hidden by name anyway (plan 1788).
@@ -150,32 +165,11 @@ ModuleManager's `Awake` logs this on the pad (its patch election finds no patch 
 
 ### FAR: LoadGlobals "Collection was modified" during an ascent load (plan 2006) - [open, intermittent]
 
-FAR's `FARAeroData.LoadGlobals` throws `InvalidOperationException: Collection was modified` in about one launch of the standard list (not in four traced launches). Most likely the post-load settings reload (FAR's `ConfigAdapter` on a pool thread, started from `ModuleManagerPostLoad`) clears and refills `FARAeroData.AtmosphericData` while the main-thread coroutine enumerates it. Diagnosis and the three host fix options are in `docs/plans/2006-far-loadglobals-collection-modified.md`; the owner's choice of option is open.
-
-### FAR: "Could not find asset CountPixels in bundle" (plan 2031) - [open]
-
-FAR's `CountPixels` is a `ComputeShader` (class 72) in `Assets/farshaders_windows.far` (serialized version 21, which reads). The native host's bundle object switch (`modhost/Runtime/BundlePrefabs.cs`, `Resolve`) makes no object for class 72, so `AssetBundle.LoadAsset("CountPixels")` returns null and FAR logs the warning (two lines per attempt; four in plan 2031's standard-list run). Not a version problem (plan 2031's census). The fix is a `ComputeShader` case in that switch, but FAR's `supportsComputeShaders` is false in the stand-ins, so FAR may then take another path: check its shader-based counting after the change.
-
-### Kopernicus: "ShadowMan instance already existed?" at the space centre (plan 2016) - [open, logged once]
-
-`[ShadowMan][Error] ShadowMan instance already existed?` is logged once per boot on `KSP-modtest` (the standard list, plan 2016's before/after boot runs: 1 line both times). `ShadowMan.Awake` finds a shadow manager from an earlier Awake. Not investigated beyond the log line; the reported `Utils.FixSunsCoronaRenderQueue` NullReferenceException did not reproduce in the same run.
-
-### KSPBurst: the Burst compile stops on an empty Application.dataPath (plan 2017) - [verified in the boot log, cause read from KSPBurst's IL]
-
-With the standard mod list KSPBurst now finds its Burst package (plan 2017 added the members it binds), then `PathUtil.Initialize` takes its paths from `Application.dataPath`, which the host returns as `""` by design (`Stubs/UnityEngine.CoreModule/Camera.cs`), and `BurstOptions.LoadArgs` gives `new Uri` a relative path: `Burst compiler terminated with an exception` (`UriFormatException`) in every boot. The compile itself needs the native Burst toolchain, which the host does not run (Burst is disabled there, the managed path). Open: where KSPBurst may write its generated library (the install is read-only; the mod write overlay is the candidate) and whether the host should run that toolchain at all.
+FAR's `FARAeroData.LoadGlobals` throws `InvalidOperationException: Collection was modified` in about one launch of the standard list (not in four traced launches). Most likely the post-load settings reload (FAR's `ConfigAdapter` on a pool thread, started from `ModuleManagerPostLoad`) clears and refills `FARAeroData.AtmosphericData` while the main-thread coroutine enumerates it. Diagnosis and the three host fix options are in `docs/plans/2006-far-loadglobals-collection-modified.md`. Plan 2008's barrier holds a mod's coroutines while its own tracked tasks run, but only during the load; plan 2152 made the engine start a coroutine from another thread on the main thread (option 2's generic part), which does not reach this case (FAR's `MainThread` queue already starts `LoadGlobals` on the main thread). What is left: keep the per-mod task tracking and the hold for the whole session, which costs a task per mod message and coroutine step every frame; needs a measured design.
 
 ### Config patcher: two mod-data cases the corpus tests name and tolerate (plans 2091, 2106) - [verified in the corpus tests]
 
 `FuelTanksPlus/PatchManager/ActiveMMPatches/FuelSwitch_FS.cfg:247` (`NEEDS[Firespitter|InterstellarFuelSwitch&!...&!FTP_B9PS]`) applies to `TPtankR01` to `R03`, which have no RESOURCE nodes left, so 36 reference items skip there; whether Module Manager reads that `|` and `&` mix the same way (the gate would then be off, FTP_B9PS being present) is not checked. `Kopernicus/Config/SolarPanels.cfg:162` uses `@MODULE:[SSTUModularPart]` (an unknown directive); whether that is the mod's own typo that Module Manager tolerates is not checked. `PatchApply660Tests` and `PatchDialect659Tests` list them by name.
-
-### Kopernicus warning window stays over the flight under the native host (found by plan 2094) - [seen in harness]
-
-With the test3 mod set and `PERIAPSIS_MODHOST_NATIVE=1`, a Kopernicus warning window stays open over the flight scene on a pad launch. The log shows `Kopernicus.Templates` throwing in its type initializer and `PQS.relativeTargetPosition` missing from the native host's stand-ins. The owner has not seen the window in the game (2026-11-28), so it may be a harness-only path (the scripted pad launch skips the space centre); the two failures behind it are what remains, and whether they cost anything in the planet setup is not checked.
-
-### Cloud layer detail texture is never drawn (found by plan 2094) - [verified in the shader]
-
-The hosted cloud layer's detail fade reads `length(VERTEX)` (the shell's own radius) instead of the camera's distance, so the detail texture's fade-in never
-triggers and the detail is never drawn. Plan 2094's Open section has the line.
 
 ### FAR: the finned-rocket SAS launch tilts 2.33 degrees against its 2.08 limit (plans 2104, 2105) - [verified in the test]
 

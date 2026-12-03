@@ -54,6 +54,25 @@ public sealed class FacilityLimitsTable
         return _byLevel.TryGetValue((building, clamped), out var limits) ? limits : FacilityLimits.None;
     }
 
+    /// <summary>
+    /// Plan 2160: this table with every (building, key) that <paramref name="replacement"/> names replaced by the replacement's rows (all its levels, a null value being
+    /// "no limit"); every other row stays. A host's mod that answers a limit gives its rows this way (<see cref="Periapsis.Sim.World.IExternalFacilityLevels"/>).
+    /// </summary>
+    public FacilityLimitsTable WithRows(IReadOnlyList<FacilityLimitRow> replacement)
+    {
+        var named = new HashSet<(string, string)>();
+        foreach (var row in replacement)
+            named.Add((row.Building, row.Key));
+        var rows = new List<FacilityLimitRow>();
+        foreach (var row in Rows)
+        {
+            if (!named.Contains((row.Building, row.Key)))
+                rows.Add(row);
+        }
+        rows.AddRange(replacement);
+        return new FacilityLimitsTable(rows);
+    }
+
     /// <summary>How many rows have a value.</summary>
     public int RecordedCount
     {

@@ -393,6 +393,13 @@ public interface IExternalFacilityLevels
     /// length is the building's level count. Null or empty when the provider priced none.
     /// </summary>
     IReadOnlyDictionary<string, double[]>? FacilityCosts();
+
+    /// <summary>
+    /// Plan 2160: the limit figures (part count, mass, size, crew, contracts, ...) the provider's mod answers for each level of each building, as rows of the career's
+    /// limits table (<see cref="Periapsis.Sim.Career.FacilityLimitRow"/>; a null value is "no limit"). Only the stats the mod itself answers are listed, so the career keeps
+    /// its own figure for every other. Null or empty when the mod answers none.
+    /// </summary>
+    IReadOnlyList<Periapsis.Sim.Career.FacilityLimitRow>? FacilityLimitRows() => null;
 }
 
 public interface IExternalModuleProvider
@@ -694,6 +701,12 @@ public interface IExternalModuleProvider
     /// changes its picture, so a head can compare by reference. Default: none.
     /// </summary>
     IReadOnlyList<ExternalToolbarButton> ToolbarButtons() => Array.Empty<ExternalToolbarButton>();
+
+    /// <summary>
+    /// Plan 2158: the part-list filters the loaded mods added to the editor (a mod adds them when the editor's toolbar is ready, which the scene start fires),
+    /// each with the parts its test accepts now. A new list for every editor start. Default: none.
+    /// </summary>
+    IReadOnlyList<ExternalPartFilter> PartFilters() => Array.Empty<ExternalPartFilter>();
 
     /// <summary>Plan 1619: a press of the toolbar button <paramref name="key"/> (on to off or off to on); the provider runs a GUI pass at once. Default: ignored.</summary>
     void ToolbarPress(string key)

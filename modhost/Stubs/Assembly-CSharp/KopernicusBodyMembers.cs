@@ -271,6 +271,16 @@ public partial class PQS
     public void SetupExternalRender() { }
     public void StartUpSphere() { }
     public UnityEngine.Material fallbackMaterial;
+
+    /// <summary>
+    /// Plan 2154: the point the terrain builds its quads around, relative to the sphere (the visual mod's terrain wrapper, a PQS subclass, zeroes it in
+    /// <c>Apply</c> and sets it each frame; a missing field threw MissingFieldException in that wrapper's Update every frame). Kept; the host builds no quads.
+    /// </summary>
+    public Vector3d relativeTargetPosition;
+
+    /// <summary>Plan 2154: the transform the terrain follows (the visual mod's wrapper sets it to the flight camera's target; kept, not read by the host).</summary>
+    public UnityEngine.Transform target;
+
     public PQS[] get_ChildSpheres() { return System.Array.Empty<PQS>(); }
     public UnityEngine.Color mapOceanColor;
     public static int vi(int p0, int p1) { return default; }

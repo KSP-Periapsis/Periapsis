@@ -3670,6 +3670,44 @@ public sealed partial class NativeModuleProvider : IExternalModuleProvider, IExt
         return _toolbar;
     }
 
+    private IReadOnlyList<ExternalPartFilter>? _partFilters;
+
+    /// <summary>
+    /// Plan 2158: the part-list filters the mods added at the editor's start. Each mod test (a delegate the mod gave) runs once over the loaded part list, here,
+    /// and the list is kept until the next editor start; a test that throws lists no further part and its exception is logged. A picture is the icon's normal
+    /// texture (the head draws one picture, and shows the selected state by its own button look).
+    /// </summary>
+    public IReadOnlyList<ExternalPartFilter> PartFilters()
+    {
+        if (_partFilters is not null)
+            return _partFilters;
+        if (_world is null)
+            return Array.Empty<ExternalPartFilter>();
+        using var installScope = new InstallFolderScope(_installRoot);
+        var made = new List<ExternalPartFilter>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (parent, filter) in KSP.UI.Screens.PartCategorizer.PeriapsisCustomFilters())
+        {
+            var test = filter.PeriapsisFilter;
+            var names = new List<string>();
+            _world.Runtime.Guard(() =>
+            {
+                foreach (var part in PartLoader.LoadedPartsList)
+                    if (part is not null && test(part))
+                        names.Add(part.name);
+            });
+            var id = filter.button.categoryName ?? "";
+            var key = id;
+            for (var n = 2; !seen.Add(key); n++)
+                key = id + "#" + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var normal = filter.PeriapsisIcon?.Normal;
+            var picture = (normal as UnityEngine.Texture2D is { } t ? PublishedTexture(t) : null) ?? normal?.name ?? "";
+            made.Add(new ExternalPartFilter(key, KSP.Localization.Localizer.Format(parent.button.categorydisplayName ?? ""),
+                KSP.Localization.Localizer.Format(filter.button.categorydisplayName ?? id), picture, names));
+        }
+        return _partFilters = made;
+    }
+
     /// <summary>Plan 2067 (harness diagnostic): one line per rail button, the title chosen and the name-like strings found on its callback's target.</summary>
     public List<string> ToolbarTitleLog { get; } = new();
 
@@ -3923,6 +3961,9 @@ public sealed partial class NativeModuleProvider : IExternalModuleProvider, IExt
     private readonly HashSet<Type> _once = new();
     private ExternalScene? _scene;
     private readonly List<MonoBehaviour> _sceneAddons = new();
+
+    /// <summary>Plan 2154: the main menu's addons the staged load made (see <see cref="EndLoadMenuAddons"/>).</summary>
+    private readonly List<MonoBehaviour> _loadMenuAddons = new();
     private readonly List<ScenarioModule> _liveScenarios = new();
     private readonly Dictionary<string, StubNode> _scenarioNodes = new(StringComparer.Ordinal);
 
@@ -4646,6 +4687,21 @@ public sealed partial class NativeModuleProvider : IExternalModuleProvider, IExt
         }
     }
 
+    /// <summary>
+    /// Plan 2154: the main menu's addons made by the staged load, before any scene was entered. The load never sets the scene, so the first scene
+    /// entered (a pad launch goes straight to the flight) did not end the menu, and an every-scene addon of it was alive when the scene made its own:
+    /// Kopernicus's shadow manager logged "ShadowMan instance already existed?" in its Awake. The original destroys the objects of the scene before
+    /// that no addon keeps with <c>DontDestroyOnLoad</c> when a scene loads [P]; only these addons go here (the rest of <see cref="EndScene"/> is not
+    /// run for the menu: a full scene end changed what the autopilot's skin set-up found, measured).
+    /// </summary>
+    private void EndLoadMenuAddons(NativeWorld world)
+    {
+        foreach (var a in _loadMenuAddons)
+            if (a is not null && !a.PeriapsisKeptAcrossScenes && a.gameObject is { PeriapsisKeptAcrossScenes: false } go)
+                world.Runtime.DestroyNow(go);
+        _loadMenuAddons.Clear();
+    }
+
     private void EnterScene(ExternalScene scene, bool tick)
     {
         if (_scene == scene)
@@ -4658,6 +4714,7 @@ public sealed partial class NativeModuleProvider : IExternalModuleProvider, IExt
             _sceneEndedEarly = false; // plan 1642: the flight's first part already ended the scene before
         else if (_scene is not null || _flightAddonsStarted)
             EndScene(world, next);
+        EndLoadMenuAddons(world);
         _scene = scene;
         StartScene(world, scene, next, tick);
     }
@@ -4745,9 +4802,15 @@ public sealed partial class NativeModuleProvider : IExternalModuleProvider, IExt
     /// <summary>
     /// Plan 2024: a mod behaviour whose toolbar-button field is still null when it is disabled (its addon never added a button, so the mod's OnDisable
     /// reads null and throws before it unsubscribes) gets the host's own unlisted button. The button is on no toolbar, so the mod's later removal is a no-op.
+    /// Plan 2161: not in the main menu, which has no toolbar.
     /// </summary>
-    private static void GiveLauncherFallback(MonoBehaviour behaviour)
+    internal static void GiveLauncherFallback(MonoBehaviour behaviour)
     {
+        // Plan 2161: only where there is a toolbar. The main menu has none [P] (Instance is null there), so a button field stays null as in the original:
+        // a mod's own null test skips its removal call (Kopernicus's ToolbarButton.OnDestroy reads Instance only when its button is set, and threw once
+        // a boot when the fallback set it). Kerbal Changelog's case (plan 2024) is a scene with a toolbar, where this still gives the button.
+        if (KSP.UI.Screens.ApplicationLauncher.Instance is null)
+            return;
         for (var type = behaviour.GetType(); type is not null && type != typeof(MonoBehaviour); type = type.BaseType)
             foreach (var field in type.GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
                 | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly))
@@ -4843,6 +4906,12 @@ public sealed partial class NativeModuleProvider : IExternalModuleProvider, IExt
             var ship = EditorLogic.fetch?.ship ?? new ShipConstruct();
             world.Runtime.Guard(() => GameEvents.onEditorLoad.Fire(ship, KSP.UI.Screens.CraftBrowserDialog.LoadType.Normal));
             world.Runtime.Guard(() => GameEvents.onGUIEngineersReportReady.Fire());
+            // Plan 2158: the editor's part list is built and its toolbar is ready: a mod adds its categories now (Community Category Kit's subcategories
+            // of the function filter), which the head reads through PartFilters [P: the original fires this event as the editor's GUI is made].
+            world.Runtime.Guard(KSP.UI.Screens.PartCategorizer.PeriapsisBeginEditor);
+            world.Runtime.Guard(() => GameEvents.onGUIEditorToolbarReady.Fire());
+            world.Runtime.Guard(KSP.UI.Screens.PartCategorizer.PeriapsisEndEditor);
+            _partFilters = null;
         }
         GuiPass();
     }
@@ -5756,6 +5825,7 @@ public sealed partial class NativeModuleProvider : IExternalModuleProvider, IExt
         var menuAddons = _loader.StartAddons(KSPAddon.Startup.MainMenu, _once);
         KeepOnceAddons(menuAddons);
         _sceneAddons.AddRange(menuAddons);
+        _loadMenuAddons.AddRange(menuAddons); // plan 2154
         _world.Tick(0.02); // the addons' Start
         (HighLogic.LoadedScene, HighLogic.LoadedSceneIsFlight, HighLogic.LoadedSceneIsGame, HighLogic.LoadedSceneHasPlanetarium) = (scene, isFlight, isGame, hasPlanetarium);
     }
@@ -5772,6 +5842,8 @@ public sealed partial class NativeModuleProvider : IExternalModuleProvider, IExt
         {
             if (NativeModLoader.PatchOnlyAssemblies.Contains(a.GetName().Name ?? ""))
                 continue; // plan 1648: their post-load hooks set up patches too
+            if (NativeModLoader.ToolchainAssemblies.Contains(a.GetName().Name ?? ""))
+                continue; // plan 2159: no addon of theirs runs, and KSPBurst's hook reads the addon's instance (none)
             Type?[] types;
             try
             {

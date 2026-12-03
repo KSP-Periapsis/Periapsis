@@ -25,8 +25,8 @@ namespace Periapsis.GodotHead;
 public sealed partial class EditorCheck
 {
     /// <summary>
-    /// The default test parts: the mod each stands for, then the part. Plan 1727: the Near Future blanket arm is not here. Its box meets the pad's impact cascade
-    /// (plan 1721 did not stop it), so the craft is destroyed at launch; name it with <c>-mods-part-list</c> to see that failure, which now fails the sweep at once.
+    /// The default test parts: the mod each stands for, then the part. Plan 2153: the Near Future blanket arm is back (plan 1727 had taken it out; it no longer destroys the craft
+    /// at launch, measured with the pad's collision world, and a sweep that does lose its craft still fails at once, plan 1727).
     /// </summary>
     private static readonly (string Mod, string Part)[] PartSweepDefaults =
     {
@@ -35,6 +35,7 @@ public sealed partial class EditorCheck
         ("DMagic", "dmsurfacelaser"),
         ("NearFutureElectrical", "nfe-reactor-0625-1"),
         ("NearFutureElectrical", "nfe-rtg-mmrtg-1"),
+        ("NearFutureSolar", "nfs-panel-deploying-blanket-arm-1"),
         ("SystemHeat", "systemheat-sink-1"),
         ("SystemHeat", "systemheat-exchanger-1"),
         ("Firespitter", "FSnoseEngine"),

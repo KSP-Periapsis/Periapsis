@@ -105,29 +105,83 @@ namespace KSP.UI.Screens
 
     /// <summary>
     /// Plan 1752: the editor's part-list categories, which a mod adds its own filters to (Kerbal Planetary Base Systems' surface structures). The stand-in
-    /// keeps the categories as data: the part list draws its stock categories only, so a mod's filter is recorded and shows no button [H].
+    /// keeps the categories as data. Plan 2158: the filters a mod adds while the editor's toolbar is ready (<see cref="PeriapsisBeginEditor"/> starts that
+    /// pass, then the scene start fires <c>GameEvents.onGUIEditorToolbarReady</c>) are read by the head (<see cref="PeriapsisCustomFilters"/>) and drawn as
+    /// part-list buttons: a subcategory that came with a test lists the parts the test accepts.
     /// </summary>
     public class PartCategorizer
     {
+        /// <summary>The display name of the stock "Filter by function" category, the one Community Category Kit finds by it [P: the key it compares with].</summary>
+        public const string FunctionDisplayName = "#autoLOC_453547";
+
         /// <summary>A category or a subcategory of the part list (its button is data here).</summary>
         public class Category
         {
             public PartCategorizerButton button;
             public List<Category> subcategories = new List<Category>();
 
-            /// <summary>Removes the subcategory's own button (nothing is drawn here, so nothing is removed).</summary>
-            public void DeleteSubcategory()
-            {
-            }
+            /// <summary>Plan 2158: the test a custom subcategory came with (null: a stock category or a custom one that gave none).</summary>
+            public Func<AvailablePart, bool> PeriapsisFilter;
+
+            /// <summary>Plan 2158: the picture a custom category came with (null: none given).</summary>
+            public RUI.Icons.Selectable.Icon PeriapsisIcon;
+
+            /// <summary>Plan 2158: the category this one was added under (null: a top-level one).</summary>
+            public Category PeriapsisParent;
+
+            /// <summary>Plan 2158: true when a mod added it during the editor's toolbar-ready pass, so the next editor start takes it away [H].</summary>
+            public bool PeriapsisFromEditorStart;
+
+            /// <summary>Plan 2158: removes the subcategory from its parent (the head lists what is left).</summary>
+            public void DeleteSubcategory() => PeriapsisParent?.subcategories.Remove(this);
         }
 
         public static PartCategorizer Instance = new PartCategorizer();
 
-        public List<Category> filters = new List<Category>();
+        public List<Category> filters = new List<Category>
+        {
+            new Category { button = new PartCategorizerButton { categoryName = "Filter by Function", categorydisplayName = FunctionDisplayName } },
+        };
+
+        private bool _inEditorStart;
+
+        /// <summary>
+        /// Plan 2158: the editor's toolbar is about to be ready. What a mod added in the last editor start goes (the game builds its categorizer again
+        /// with the editor, so a handler that runs again does not add its filter twice); the filters added from here to <see cref="PeriapsisEndEditor"/>
+        /// are tagged as this start's.
+        /// </summary>
+        public static void PeriapsisBeginEditor()
+        {
+            var self = Instance;
+            self.filters.RemoveAll(c => c.PeriapsisFromEditorStart);
+            foreach (var c in self.filters)
+                c.subcategories.RemoveAll(s => s.PeriapsisFromEditorStart);
+            self._inEditorStart = true;
+        }
+
+        /// <summary>Plan 2158: the toolbar-ready pass is over; a filter added now is not taken away by the next start.</summary>
+        public static void PeriapsisEndEditor() => Instance._inEditorStart = false;
+
+        /// <summary>Plan 2158: every subcategory a mod gave a test for, with the category it sits under (the head's filter buttons), in the order added.</summary>
+        public static List<(Category Parent, Category Filter)> PeriapsisCustomFilters()
+        {
+            var found = new List<(Category, Category)>();
+            foreach (var parent in Instance.filters)
+            {
+                foreach (var sub in parent.subcategories)
+                    if (sub.PeriapsisFilter is not null)
+                        found.Add((parent, sub));
+            }
+            return found;
+        }
 
         public static Category AddCustomFilter(string name, string displayName, RUI.Icons.Selectable.Icon icon, Color color)
         {
-            var category = new Category { button = new PartCategorizerButton { categoryName = name, categorydisplayName = displayName } };
+            var category = new Category
+            {
+                button = new PartCategorizerButton { categoryName = name, categorydisplayName = displayName }, PeriapsisIcon = icon,
+                PeriapsisFromEditorStart = Instance._inEditorStart,
+            };
             Instance.filters.Add(category);
             return category;
         }
@@ -135,7 +189,11 @@ namespace KSP.UI.Screens
         public static Category AddCustomSubcategoryFilter(Category parent, string name, string displayName, RUI.Icons.Selectable.Icon icon,
             Func<AvailablePart, bool> filter)
         {
-            var category = new Category { button = new PartCategorizerButton { categoryName = name, categorydisplayName = displayName } };
+            var category = new Category
+            {
+                button = new PartCategorizerButton { categoryName = name, categorydisplayName = displayName }, PeriapsisFilter = filter, PeriapsisIcon = icon,
+                PeriapsisParent = parent, PeriapsisFromEditorStart = Instance._inEditorStart,
+            };
             parent?.subcategories.Add(category);
             return category;
         }

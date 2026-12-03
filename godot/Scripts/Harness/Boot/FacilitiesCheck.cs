@@ -505,6 +505,29 @@ public sealed partial class FacilitiesCheck : Node, IBootFlowCheck
             _report["facilityPriceSource"] = Levels.Prices.LevelCounts.Count == 0 ? "install (stock)" : "install with a host's re-pricing";
             Check(Levels.Prices.UpgradeCost(FacilityBuildings.Vab, 2) is > 0, "the assembly building's upgrade to level 2 must have a price");
         });
+        // Plan 2160: the limits a host's mod answers (its career variables) are in the career's table; the launch check refuses a craft by the limit the table holds at
+        // the assembly building's level now and allows one at the limit. With no host rows the stock figure is in use and the probe only reports it.
+        Do(() =>
+        {
+            var host = Levels.HostLimitRows;
+            var limit = Levels.LimitsOf(FacilityBuildings.Vab).MaxParts;
+            _report["facilityLimitSource"] = host is null ? "the career's table (stock)" : "the career's table with " + host.Count + " figures from a host's mod";
+            if (host is not null)
+            {
+                var rows = new Dictionary<string, object?>();
+                foreach (var row in host.Where(r => r.Level <= 3 && (r.Key is FacilityLimitKeys.MaxParts or FacilityLimitKeys.MaxMassTonnes or FacilityLimitKeys.MaxCrew or FacilityLimitKeys.MaxContracts or FacilityLimitKeys.MaxLengthMetres)))
+                    rows[row.Building + " " + row.Key + " L" + row.Level] = row.Value;
+                _report["facilityHostLimits"] = rows;
+            }
+            _report["vabPartLimitNow"] = limit;
+            if (limit is not { } n)
+                return;
+            var atLimit = Periapsis.Sim.Career.FacilityLimitRules.LaunchRefusal(Levels, FacilityBuildings.Vab, FacilityBuildings.LaunchPad, new CraftLimitStats(n, 1.0, null));
+            var over = Periapsis.Sim.Career.FacilityLimitRules.LaunchRefusal(Levels, FacilityBuildings.Vab, FacilityBuildings.LaunchPad, new CraftLimitStats(n + 1, 1.0, null));
+            _report["launchCheckAtPartLimit"] = atLimit ?? "allowed";
+            _report["launchCheckOverPartLimit"] = over ?? "allowed";
+            Check(atLimit is null && over is not null && over.Contains("supports " + n, StringComparison.Ordinal), $"the launch check must allow {n} parts and refuse {n + 1} by the limit the table holds (read '{atLimit}' and '{over}')");
+        });
 
         // E. Enough funds: Upgrade takes exactly the price, saves the level and draws the building at level 2.
         Do(() => Flight.Session!.Funds!.SetBalance(_vabPrice + 123.0, FundsReason.Cheat));

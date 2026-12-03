@@ -84,6 +84,18 @@ namespace Periapsis.ModHost.TestMod
     }
 
     /// <summary>
+    /// Plan 2154: an every-scene addon whose Awake and OnDestroy are traced with the scene (Kopernicus's shadow manager logs "instance already existed"
+    /// in its Awake when the scene before's instance has not been destroyed).
+    /// </summary>
+    [KSPAddon(KSPAddon.Startup.EveryScene, false)]
+    public class TestEverySceneAddon : MonoBehaviour
+    {
+        private void Awake() => Trace.Calls.Add("EveryAwake:" + HighLogic.LoadedScene);
+
+        private void OnDestroy() => Trace.Calls.Add("EveryDestroy");
+    }
+
+    /// <summary>
     /// Plan 1680: an autopilot of the flight: it joins the controlled vessel's fly-by-wire chain and, when the pilot holds no pitch, pitches up by half and
     /// sets the throttle to three quarters (what an attitude hold or ascent guidance does to the control state).
     /// </summary>

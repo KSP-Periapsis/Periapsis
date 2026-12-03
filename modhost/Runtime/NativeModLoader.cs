@@ -663,6 +663,16 @@ public sealed class NativeModLoader
     public static readonly HashSet<string> PresentNotStartedAssemblies = new(StringComparer.OrdinalIgnoreCase) { "ClickThroughBlocker", "ToolbarControl", "StockAlarmClockDisabler" };
 
     /// <summary>
+    /// Plan 2159: DLLs whose addon runs the native Burst toolchain, which the host does not run (Burst is off here: the jobs run as managed code).
+    /// KSPBurst compiles the mods' Burst jobs by starting a child process that writes a generated library under the data folder; started here it
+    /// ran that process and logged its failure in every boot. Like <see cref="PresentNotStartedAssemblies"/> the DLL is loaded (the mods that list
+    /// it as a dependency find it) and no addon of it starts, so no process runs, its loading-screen step does not exist and nothing is written; its
+    /// post-load hook, which reads the addon's instance, is not called either. No other mod calls a KSPBurst member (the corpus only names it in
+    /// dependency attributes).
+    /// </summary>
+    public static readonly HashSet<string> ToolchainAssemblies = new(StringComparer.OrdinalIgnoreCase) { "KSPBurst" };
+
+    /// <summary>
     /// Creates every addon whose start is <paramref name="startup"/> on its own object (engine Awake now, Start on the next tick).
     /// A "once" addon already created is not made again. Returns the behaviours made.
     /// </summary>
@@ -672,7 +682,7 @@ public sealed class NativeModLoader
         foreach (var t in _addons)
         {
             var assembly = t.Assembly.GetName().Name ?? "";
-            if (PatchOnlyAssemblies.Contains(assembly) || PresentNotStartedAssemblies.Contains(assembly))
+            if (PatchOnlyAssemblies.Contains(assembly) || PresentNotStartedAssemblies.Contains(assembly) || ToolchainAssemblies.Contains(assembly))
                 continue;
             if (include is not null && !include(t.Assembly)) // plan 2008: one mod's addons (the load barrier)
                 continue;

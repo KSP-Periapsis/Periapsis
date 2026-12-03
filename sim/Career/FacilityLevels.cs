@@ -89,7 +89,38 @@ public sealed class FacilityLevels
     public bool Leveled => _state is not null && GameModeRules.HasFacilityLevels(_mode);
 
     /// <summary>The limit figures in use.</summary>
-    public FacilityLimitsTable Table => _limits ?? FacilityLimitsTable.Current;
+    public FacilityLimitsTable Table
+    {
+        get
+        {
+            var baseTable = _limits ?? FacilityLimitsTable.Current;
+            if (_hostLimitRows is null)
+                return baseTable;
+            if (!ReferenceEquals(baseTable, _mergedBase) || _merged is null)
+            {
+                _merged = baseTable.WithRows(_hostLimitRows);
+                _mergedBase = baseTable;
+            }
+            return _merged;
+        }
+    }
+
+    private IReadOnlyList<FacilityLimitRow>? _hostLimitRows;
+    private FacilityLimitsTable? _merged, _mergedBase;
+
+    /// <summary>
+    /// Plan 2160: the limit rows a host's mod answers (<see cref="Periapsis.Sim.World.IExternalFacilityLevels.FacilityLimitRows"/>) replace the table's figures for the
+    /// stats they name; every other stat keeps the table's. Null puts the table back.
+    /// </summary>
+    public void ReplaceLimitRows(IReadOnlyList<FacilityLimitRow>? rows)
+    {
+        _hostLimitRows = rows is { Count: > 0 } ? rows : null;
+        _merged = null;
+        _mergedBase = null;
+    }
+
+    /// <summary>Plan 2160: the host rows in use, or null.</summary>
+    public IReadOnlyList<FacilityLimitRow>? HostLimitRows => _hostLimitRows;
 
     /// <summary>
     /// Plan 1666: how many levels the building has (the prices' count, which a facility-level mod sets per building; stock three). A node drawn at another

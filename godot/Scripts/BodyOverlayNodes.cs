@@ -59,6 +59,7 @@ void fragment() {
     vec2 uv = vec2(0.5 - UV.x + u_shift, 1.0 - UV.y);
     vec4 c = texture(cloud_tex, uv);
     if (detail_scale > 0.0) {
+        // Plan 2156: in fragment() VERTEX is the view-space position, so length(VERTEX) is the distance from the camera (not the shell's radius, which plan 2094 took it for): checked by drawing it as a colour.
         // Plan 1675: the config's detail multiplies the coarse map near the camera and fades out with distance (gone at 1 / detail_dist metres) [H: the mod's documented keys, blend not checked against it].
         vec4 d = detail_sample(detail_tex, normalize(local_dir), detail_scale);
         c *= mix(d, vec4(1.0), clamp(length(VERTEX) * metres_per_unit * detail_dist, 0.0, 1.0));

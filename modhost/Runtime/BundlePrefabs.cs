@@ -261,6 +261,9 @@ public sealed class BundlePrefabs
             // Plan 1636: a shader by its name (the parsed form's name, which Shader.Find uses; RasterPropMonitor looks its shaders up by it) [P: the
             // engine's serialized shader layout]; nothing is compiled.
             "Shader" => Shader.Find(o.Fields.GetValueOrDefault("m_ParsedForm") is Dictionary<string, object?> pf && pf.GetValueOrDefault("m_Name") is string sn && sn.Length > 0 ? sn : o.Name),
+            // Plan 2152: a compute shader is a named stand-in (no kernel is found, a dispatch does nothing): a mod that loads one by name gets an object,
+            // not a null and a "could not find asset" warning, and takes its own path for the missing kernels.
+            "ComputeShader" => new ComputeShader { name = o.Name },
             _ => null,
         };
         if (made is not null)

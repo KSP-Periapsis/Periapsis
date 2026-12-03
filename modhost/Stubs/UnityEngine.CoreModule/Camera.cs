@@ -181,8 +181,18 @@ namespace UnityEngine
 
         public static string version => "1.12.5";
 
-        /// <summary>The engine data folder [H: empty; a path built from it is relative to the working folder, which the host sets to the install root for mod code (plan 1789).]</summary>
-        public static string dataPath => "";
+        /// <summary>
+        /// Plan 2159: where the host says the data folder is (a stand-in member: the engine has none). Set by the game stand-ins (<c>GameHooks</c>);
+        /// unset, <see cref="dataPath"/> is empty.
+        /// </summary>
+        public static Func<string> DataPathSource;
+
+        /// <summary>
+        /// The engine data folder, <c>&lt;root&gt;/KSP_x64_Data</c> with forward slashes as the player gives it (plan 2159; plan 1789 had it empty, so a
+        /// path built from it was relative to the working folder and a mod that makes a URI of it threw). The root is the one the mods see
+        /// (<c>KSPUtil.ApplicationRootPath</c>), the run's write overlay for a protected install, so what a mod writes under it never reaches the install.
+        /// </summary>
+        public static string dataPath => DataPathSource?.Invoke() ?? "";
 
         public static string persistentDataPath => System.IO.Path.GetTempPath();
 

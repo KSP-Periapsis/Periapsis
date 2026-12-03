@@ -886,6 +886,7 @@ namespace Periapsis.ModHost.Native.Engine
         /// </summary>
         public void StartNow(IEnumerable<MonoBehaviour> behaviours)
         {
+            TakeMainThread();
             foreach (var b in new List<MonoBehaviour>(behaviours))
                 if (b != null && Live(b) && MarkStarted(b))
                     Send(b, "Start");
@@ -898,6 +899,8 @@ namespace Periapsis.ModHost.Native.Engine
         /// </summary>
         public bool AdvanceRoutinesOf(ICollection<MonoBehaviour> owners, float deltaTime)
         {
+            TakeMainThread();
+            StartIncoming();
             foreach (var r in _routines.ToArray())
             {
                 if (r.Done || !owners.Contains(r.Owner) || r.Owner.Destroyed)
@@ -919,15 +922,17 @@ namespace Periapsis.ModHost.Native.Engine
             return _routines.Exists(r => owners.Contains(r.Owner));
         }
 
-        /// <summary>Plan 1648: whether any live object still has a coroutine running.</summary>
-        public bool PeriapsisRoutinesPending => _routines.Exists(r => !r.Done && r.Owner != null && !r.Owner.Destroyed);
+        /// <summary>Plan 1648: whether any live object still has a coroutine running (plan 2152: or has one waiting to be started by the main thread).</summary>
+        public bool PeriapsisRoutinesPending => _routines.Exists(r => !r.Done && r.Owner != null && !r.Owner.Destroyed)
+            || _incoming.Any(r => !r.Done && r.Owner != null && !r.Owner.Destroyed);
 
         /// <summary>
         /// Plan 2008: whether a coroutine of an owner <paramref name="owned"/> accepts is still running and runnable: a wait on a condition that is still
         /// false (<c>WaitUntil</c>/<c>WaitWhile</c>, which only a later scene can satisfy) does not count, so a mod's barrier does not wait for it.
         /// </summary>
         public bool PeriapsisRoutinesPendingOf(Func<MonoBehaviour, bool> owned) => _routines.Exists(r =>
-            !r.Done && r.Owner != null && !r.Owner.Destroyed && owned(r.Owner) && !WaitingOnCondition(r));
+            !r.Done && r.Owner != null && !r.Owner.Destroyed && owned(r.Owner) && !WaitingOnCondition(r))
+            || _incoming.Any(r => !r.Done && r.Owner != null && !r.Owner.Destroyed && owned(r.Owner));
 
         private static bool WaitingOnCondition(Routine r)
         {
@@ -962,6 +967,7 @@ namespace Periapsis.ModHost.Native.Engine
         {
             // Plan 1968: the pass is entered by the caller too (NativeWorld.Tick, for the vessel steps before this); a nested pass sets nothing.
             using var culture = EnterModCulturePass();
+            TakeMainThread();
             RunTick(deltaTime);
         }
 
@@ -1058,6 +1064,9 @@ namespace Periapsis.ModHost.Native.Engine
             PeriapsisPhase = "destroy queue";
             RunDestroyQueue(deltaTime);
             ModLap("mod.phase.destroy-queue", ref lap);
+            // Plan 2152: the coroutines other threads started run their first step here, on this (the main) thread, as a start from an Update would.
+            PeriapsisPhase = "incoming coroutines";
+            StartIncoming();
             PeriapsisPhase = "tick done";
             if (PeriapsisScopeSink is not null)
                 FlushScopes();
@@ -1090,9 +1099,42 @@ namespace Periapsis.ModHost.Native.Engine
             public Coroutine Handle;
         }
 
+        /// <summary>
+        /// Plan 2152: the managed thread that drives the engine (the last caller of <see cref="Tick"/>, <see cref="StartNow"/> or
+        /// <see cref="AdvanceRoutinesOf"/>), -1 until one has run. It stands for the engine's single main thread: every coroutine step runs on it.
+        /// </summary>
+        private int _mainThreadId = -1;
+
+        /// <summary>Plan 2152: coroutines started from a thread other than the main one; the main thread starts them (their first step too) at its next frame.</summary>
+        private readonly System.Collections.Concurrent.ConcurrentQueue<Routine> _incoming = new System.Collections.Concurrent.ConcurrentQueue<Routine>();
+
+        private void TakeMainThread() => System.Threading.Volatile.Write(ref _mainThreadId, System.Environment.CurrentManagedThreadId);
+
+        /// <summary>
+        /// Plan 2152: starts the coroutines other threads asked for. The engine has one main thread and a coroutine's steps run on it, in order, never
+        /// beside the main thread's own work; a start from a pool thread used to run the first step on that pool thread (and add to the list of routines
+        /// the main thread was walking), which could enumerate a collection the main thread was writing.
+        /// </summary>
+        private void StartIncoming()
+        {
+            while (_incoming.TryDequeue(out var r))
+            {
+                if (r.Done)
+                    continue;
+                _routines.Add(r);
+                Step(r);
+            }
+        }
+
         internal Coroutine StartCoroutine(MonoBehaviour owner, IEnumerator body, string name)
         {
             var r = new Routine { Owner = owner, Body = body, Name = name, Handle = new Coroutine(body) };
+            var main = System.Threading.Volatile.Read(ref _mainThreadId);
+            if (main >= 0 && main != System.Environment.CurrentManagedThreadId)
+            {
+                _incoming.Enqueue(r);
+                return r.Handle;
+            }
             _routines.Add(r);
             // The script reference: a coroutine runs up to its first yield at once.
             Step(r);
@@ -1111,7 +1153,7 @@ namespace Periapsis.ModHost.Native.Engine
 
         internal void StopCoroutines(MonoBehaviour owner, string name, IEnumerator body)
         {
-            foreach (var r in _routines)
+            foreach (var r in _routines.Concat(_incoming))
                 if (r.Owner == owner && (name == null && body == null || name != null && r.Name == name || body != null && ReferenceEquals(r.Body, body)))
                     r.Done = true;
         }

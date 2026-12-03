@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Onack and the Periapsis contributors
+using Periapsis.Data.Content;
 using Periapsis.ModHost.Native.Engine;
 using Periapsis.Sim.Presentation;
 using Periapsis.Sim.World;
@@ -303,6 +304,69 @@ public sealed class TweakScaleFromDllTests
         finally
         {
             HighLogic.LoadedSceneIsEditor = editorBefore;
+        }
+    }
+
+    /// <summary>
+    /// Plan 2151 (the plan 1844 known bug, "OnStart and Update throw on every part and the Houston window stays up"): a scaled part in a flight scene
+    /// starts and updates without a throw, its module holds a scaler (built by <c>Setup</c> in OnLoad, which needs the part's <c>partInfo</c> and the
+    /// prefab's ScaleType), the prefab's module holds one too, and TweakScale's start-up check shows no "Missing DLLs" or other Show Stopper window
+    /// (its log line says "was displayed"). The editor scene's throwaway part is built first, under the editor flags.
+    /// </summary>
+    [TweakScaleCorpusFact]
+    public void Scaled_part_starts_and_updates_with_a_scaler_and_no_error_window()
+    {
+        var root = Path.GetFullPath(TweakScaleRoot()!);
+        var gameData = Path.Combine(root, "GameData");
+        var provider = new NativeModuleProvider(root, new[] { "TweakScale" }, root);
+        ExternalModules.Provider = provider;
+        var editorBefore = HighLogic.LoadedSceneIsEditor;
+        try
+        {
+            var data = BootstrapData.Fresh(root, parallel: false);
+            var definition = data.Parts.Value!.ByName["fuelTank"];
+            HighLogic.LoadedSceneIsEditor = true;
+            Assert.NotNull(ExternalModules.PartScale(definition, null));
+            HighLogic.LoadedSceneIsEditor = false;
+
+            // A flight part in a world of its own, with the addons started as a game start does (TweakScale's start-up check runs there).
+            // KSP-Recall is part of the standard set: TweakScale's start-up check looks its version class up by name and shows a Show Stopper window
+            // when it is missing (the original's behaviour; without Recall in the set that window is right).
+            var loader = NativeModLoader.Load(gameData, "TweakScale", "999_KSP-Recall");
+            var world = new NativeWorld(null, null, ConfigDatabase.ForInstall(root));
+            var lines = new List<string>();
+            world.Runtime.LogSink = (kind, text) =>
+            {
+                if (kind != LogKind.Info || text.Contains("Houston", StringComparison.Ordinal) || text.Contains("was displayed", StringComparison.Ordinal))
+                    lines.Add(kind + ": " + text.Split('\n')[0].Trim());
+            };
+            world.Mirror(new VesselView("Home", true, 70000, Vessel.Situations.PRELAUNCH, 70, 0, 0, "LaunchPad", ""));
+            var once = new HashSet<Type>();
+            NativePartHost host = null!;
+            provider.RunInInstallFolder(() => // mod code runs in the install folder, as a real start does (KSP-Recall checks its working folder)
+            {
+                loader.StartAddons(KSPAddon.Startup.Instantly, once);
+                loader.StartAddons(KSPAddon.Startup.MainMenu, once);
+                world.Tick(0.02);
+                host = NativePartHost.Create(world, definition, n => loader.Resolve(n, force: true), 600, new List<(string, double)>(), PartModule.StartState.PreLaunch);
+                for (var i = 0; i < 5; i++)
+                    world.Tick(0.02); // Update: TweakScale's UpdateFirst runs on the first one
+            });
+
+            var module = host.Part.Modules.Cast<PartModule>().Single(m => m.GetType().Name == "TweakScale");
+            const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+            foreach (var l in lines) _out.WriteLine(l);
+            Assert.NotNull(module.GetType().GetField("scaler", all)!.GetValue(module));
+            var prefabModule = host.Part.partInfo.partPrefab.Modules.Cast<PartModule>().Single(m => m.GetType().Name == "TweakScale");
+            Assert.NotNull(prefabModule.GetType().GetField("scaler", all)!.GetValue(prefabModule));
+            Assert.DoesNotContain(lines, l => l.StartsWith("Exception", StringComparison.Ordinal));
+            Assert.DoesNotContain(lines, l => l.Contains("was displayed", StringComparison.Ordinal) || l.Contains("Houston", StringComparison.Ordinal));
+            Assert.DoesNotContain(EngineRuntime.Current.Log, l => l.Kind == LogKind.Exception);
+        }
+        finally
+        {
+            HighLogic.LoadedSceneIsEditor = editorBefore;
+            ExternalModules.Provider = null;
         }
     }
 

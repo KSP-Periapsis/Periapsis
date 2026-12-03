@@ -14,6 +14,12 @@ namespace Periapsis.ModHost.Native.Game
     /// </summary>
     public static class GameHooks
     {
+        static GameHooks()
+        {
+            // Plan 2159: Application.dataPath is under the root the mods see (the overlay for a protected install).
+            UnityEngine.Application.DataPathSource = ModWriteOverlay.DataPath;
+        }
+
         /// <summary>
         /// Plan 1631: the file each mod assembly came from, for an assembly loaded from rewritten bytes (its own <c>Location</c> is then empty).
         /// </summary>

@@ -52,6 +52,20 @@ public sealed class KopernicusStandInTests
     }
 
     [Fact]
+    public void PQS_holds_the_target_point_and_target_the_visual_mods_terrain_wrapper_writes_every_frame()
+    {
+        // Plan 2154: that wrapper is a PQS subclass whose Apply and Update store a Vector3d in relativeTargetPosition and the flight camera's target in
+        // target; the missing field threw MissingFieldException every frame (10 exceptions, then the wrapper was muted).
+        var pqs = new GameObject("p2154-pqs").AddComponent<PQS>();
+        Assert.Equal(typeof(Vector3d), typeof(PQS).GetField("relativeTargetPosition")!.FieldType);
+        Assert.Equal(typeof(Transform), typeof(PQS).GetField("target")!.FieldType);
+        pqs.relativeTargetPosition = new Vector3d(1, 2, 3);
+        pqs.target = pqs.transform;
+        Assert.Equal(2.0, pqs.relativeTargetPosition.y, 9);
+        Assert.Same(pqs.transform, pqs.target);
+    }
+
+    [Fact]
     public void GameEvents_onProtoVesselLoad_is_named_as_the_stock_event_and_takes_a_handler()
     {
         Assert.Equal("onProtoVesselLoad", GameEvents.onProtoVesselLoad.eventName);

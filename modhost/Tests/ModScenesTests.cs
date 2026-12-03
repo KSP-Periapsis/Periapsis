@@ -84,6 +84,34 @@ public sealed class ModScenesTests : IDisposable
         Assert.Equal("kept", (string)Field(scenario, "note"));
     }
 
+    /// <summary>
+    /// Plan 2154: the main menu's addons are made by the staged load before any scene is entered, so the first scene (a pad launch goes straight to the
+    /// flight) found them alive: Kopernicus's shadow manager then logged "ShadowMan instance already existed?" in its Awake. The original destroys the
+    /// menu's addons when the first scene loads, so the scene's own are made with none of the menu's left.
+    /// </summary>
+    [Fact]
+    public void The_first_scene_ends_the_menu_the_staged_load_started_before_it_makes_its_own_every_scene_addons()
+    {
+        var install = InstallWithTestMod();
+        if (StockInstall.Root is null)
+            return;
+        var p = new NativeModuleProvider(install, new[] { "TestMod" }) { StockDataInstallRoot = StockInstall.Root };
+        var steps = ((IExternalStagedStart)p).StartWorldSteps(Array.Empty<ExternalBody>());
+        while (steps.MoveNext())
+        {
+        }
+
+        var trace = Trace(p);
+        var menuAwake = trace.LastIndexOf("EveryAwake:" + GameScenes.MAINMENU);
+        Assert.True(menuAwake >= 0, "the menu made the every-scene addon: " + string.Join(",", trace));
+        Assert.DoesNotContain("EveryDestroy", trace.Skip(menuAwake));
+
+        p.EnterScene(ExternalScene.SpaceCentre);
+        var sceneAwake = trace.LastIndexOf("EveryAwake:" + GameScenes.SPACECENTER);
+        Assert.True(sceneAwake > menuAwake, "the space centre made its own: " + string.Join(",", trace));
+        Assert.Contains("EveryDestroy", trace.Skip(menuAwake).Take(sceneAwake - menuAwake));
+    }
+
     [Fact]
     public void The_corpus_startup_values_map_to_their_scenes()
     {

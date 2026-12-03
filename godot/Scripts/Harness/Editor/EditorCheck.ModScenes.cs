@@ -309,6 +309,75 @@ public sealed partial class EditorCheck
     /// <summary>Plan 2024: the namespace of a window's or a button's owner (its type's full name without the class name).</summary>
     private static string NamespaceOf(string owner) => owner.Contains('.') ? owner[..owner.LastIndexOf('.')] : owner;
 
+    /// <summary>
+    /// Plan 2158, <c>editor-part-mods -mods-category-filters</c> (native mod layer on, the mods naming <c>CommunityCategoryKit</c> and the mods that give it filters):
+    /// the editor's part list shows one button for each filter the mods added when the editor's toolbar became ready (the mod's picture, its name as the tooltip),
+    /// and a press lists exactly the parts the filter's own test accepted that the list holds. Picture: <c>editor-category-filter.png</c>.
+    /// </summary>
+    private void AddCategoryFiltersScript()
+    {
+        var report = new System.Collections.Generic.Dictionary<string, object?>();
+        _report["categoryFilters"] = report;
+        Wait(1.0);
+        string? chosen = null;
+        Do(() =>
+        {
+            var provider = ExternalModules.Provider;
+            Check(provider is not null, "the native mod layer must be on (PERIAPSIS_MODHOST_NATIVE=1)");
+            var made = provider?.PartFilters() ?? System.Array.Empty<ExternalPartFilter>();
+            var panel = Editor.Catalogue;
+            var categories = panel.ModFilterCategories;
+            report["providerFilters"] = made.Select(f => $"{f.Group}/{f.Title}: {f.Parts.Count} parts").ToArray();
+            Check(made.Count > 0, "the mods added at least one part-list filter");
+            Check(categories.Count == made.Count, $"the part list has a button for each filter: {categories.Count} of {made.Count}");
+            var rows = new System.Collections.Generic.List<string>();
+            for (var i = 0; i < categories.Count && i < made.Count; i++)
+            {
+                var button = panel.ModFilterButton(categories[i]);
+                var drawn = button is not null && DrawsPicture(button);
+                rows.Add($"{made[i].Title} tooltip='{button?.TooltipText}' picture={drawn} visible={button?.IsVisibleInTree()}");
+                Check(button is not null && button.TooltipText == made[i].Title, "the button's tooltip is the filter's name: " + button?.TooltipText);
+                Check(drawn, "the button draws the mod's picture: " + made[i].Title);
+            }
+            report["buttons"] = rows.ToArray();
+            // The filter that lists most of the editor's parts is the one pressed.
+            var listed = Editor.PartCatalogue.ListedParts.Select(p => p.Name).ToHashSet(System.StringComparer.Ordinal);
+            if (made.Count == 0 || categories.Count != made.Count)
+                return;
+            var best = made.Select((f, i) => (Filter: f, Category: categories[i], Count: f.Parts.Count(listed.Contains))).OrderByDescending(x => x.Count).First();
+            report["pressed"] = $"{best.Filter.Title} ({best.Count} listed of {best.Filter.Parts.Count})";
+            Check(best.Count > 0, "a filter lists a part the editor shows");
+            chosen = best.Category;
+            panel.ScrollCategoryIntoView(chosen);
+        });
+        Wait(0.3);
+        Do(() =>
+        {
+            var button = chosen is null ? null : Editor.Catalogue.ModFilterButton(chosen);
+            Check(button is not null, "the filter's button exists");
+            button?.EmitSignal(BaseButton.SignalName.Pressed);
+        });
+        Wait(0.8);
+        Do(() =>
+        {
+            var panel = Editor.Catalogue;
+            var made = ExternalModules.Provider?.PartFilters() ?? System.Array.Empty<ExternalPartFilter>();
+            var index = chosen is null ? -1 : panel.ModFilterCategories.ToList().IndexOf(chosen);
+            if (index < 0)
+                return;
+            var expected = made[index].Parts.ToHashSet(System.StringComparer.Ordinal);
+            var listedNames = panel.ListedPartNames.ToList();
+            report["category"] = panel.Category;
+            report["listed"] = listedNames.ToArray();
+            Check(panel.Category == chosen, "the press chose the filter's category: " + panel.Category);
+            Check(listedNames.Count > 0, "the filter lists parts");
+            Check(listedNames.All(expected.Contains), "every listed part is one the filter's test accepted");
+            var shown = Editor.PartCatalogue.ListedParts.Select(p => p.Name).Where(expected.Contains).ToHashSet(System.StringComparer.Ordinal);
+            Check(shown.SetEquals(listedNames), $"every accepted part the editor lists is shown: {shown.Count} against {listedNames.Count}");
+        });
+        Do(() => Shot("editor-category-filter.png"));
+    }
+
     private void AddModSceneToolbarScript()
     {
         var report = new System.Collections.Generic.Dictionary<string, object?>();

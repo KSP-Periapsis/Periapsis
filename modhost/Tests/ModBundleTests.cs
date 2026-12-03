@@ -252,4 +252,16 @@ public sealed class ModBundleTests : IDisposable
             _out.WriteLine("  assets: " + string.Join(", ", names));
         }
     }
+
+    /// <summary>Plan 2152: the aerodynamics mod's compute shader (class 72) in its shader bundle is an asset by name, not a null and a "could not find asset" warning.</summary>
+    [ModCorpusFact]
+    public void A_compute_shader_in_a_bundle_is_a_named_asset()
+    {
+        var path = Path.Combine(DMagicFromDllTests.ModRoot()!, "GameData", "FerramAerospaceResearch", "Assets", "farshaders_windows.far");
+        if (!File.Exists(path))
+            return;
+        var assets = new BundlePrefabs(BundleFile.Read(path)).Assets();
+        var shader = Assert.IsType<UnityEngine.ComputeShader>(assets.Single(a => a.Value is UnityEngine.ComputeShader).Value);
+        Assert.Equal("CountPixels", shader.name);
+    }
 }

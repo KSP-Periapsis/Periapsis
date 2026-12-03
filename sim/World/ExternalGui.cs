@@ -163,6 +163,17 @@ public enum ExternalGuiInputKind
 /// <param name="Title">Plan 2067: the readable name its tooltip shows (the mod's own name, never a type name); "" when none is known.</param>
 public sealed record ExternalToolbarButton(string Key, string Owner, string TextureName, bool On, string Title = "");
 
+/// <summary>
+/// Plan 2158: a part-list filter a mod added to the editor (<see cref="IExternalModuleProvider.PartFilters"/>): a button with a picture and a name that lists the
+/// parts the mod's own test accepts. The test has run already: <see cref="Parts"/> is its answer over the part list.
+/// </summary>
+/// <param name="Key">A name unique among the filters of one editor start.</param>
+/// <param name="Group">The display name of the category it sits under (the original's "Filter by function" for Community Category Kit's), or "".</param>
+/// <param name="Title">The readable name its tooltip shows (localised).</param>
+/// <param name="TextureName">Its picture's database name (a path under GameData without extension), or empty.</param>
+/// <param name="Parts">The names of the parts it lists.</param>
+public sealed record ExternalPartFilter(string Key, string Group, string Title, string TextureName, IReadOnlyList<string> Parts);
+
 /// <summary>Plan 1621: the system clipboard as a head offers it (set by the head; null outside one). A mod's copy buffer reads and writes it.</summary>
 public static class ExternalClipboard
 {

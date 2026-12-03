@@ -76,4 +76,69 @@ public sealed class CustomBarnKitFromDllTests : IDisposable
         Assert.Equal(new double[] { 38000, 150000, 563000 }, costs["Administration"]);
         Assert.Equal(new double[] { 113000, 451000, 1690000 }, costs["ResearchAndDevelopment"]);
     }
+
+    /// <summary>
+    /// Plan 2160: the limits the mod's career-variables subclass answers per level (default.cfg: part count 30 / 255 / none, craft mass 18 / 140 / none, pad size
+    /// 15 x 20 x 15 and 28 x 36 x 28 then none, crew 5 / 12 / none, active contracts 2 / 7 / none) come back as limit rows; a stat the mod does not override is not listed.
+    /// </summary>
+    [ModCorpusFact]
+    public void The_mods_limits_come_back_as_rows()
+    {
+        var provider = CorpusCopy.Provider(new[] { "ModuleManager.4.2.3.dll", "CustomBarnKit" });
+        ModBundleTests.SupplyBodies(provider);
+        ((IExternalModuleProvider)provider).SupplyCareer(new ExternalCareer(true, 1000, 0, 0, Array.Empty<(string, string, bool)>()));
+        foreach (var scene in new[] { ExternalScene.MainMenu, ExternalScene.SpaceCentre })
+        {
+            provider.EnterScene(scene);
+            for (var i = 0; i < 5; i++)
+                provider.SceneStep(0.02);
+        }
+        var rows = ((IExternalFacilityLevels)provider).FacilityLimitRows();
+        Assert.NotNull(rows);
+        foreach (var r in rows!)
+            _out.WriteLine($"{r.Building} L{r.Level} {r.Key} = {(r.Value is { } v ? v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) : "no limit")}");
+        double?[] Of(string building, string key) =>
+            rows.Where(r => r.Building == building && r.Key == key).OrderBy(r => r.Level).Select(r => r.Value).ToArray();
+        Assert.Equal(new double?[] { 30, 255, null }, Of("VehicleAssemblyBuilding", "maxParts"));
+        Assert.Equal(new double?[] { 30, 255, null }, Of("SpaceplaneHangar", "maxParts"));
+        Assert.Equal(new double?[] { 18, 140, null }, Of("LaunchPad", "maxMassTonnes"));
+        Assert.Equal(new double?[] { 20, 36, null }, Of("LaunchPad", "maxHeightMetres"));
+        Assert.Equal(new double?[] { 5, 12, null }, Of("AstronautComplex", "maxCrew"));
+        Assert.Equal(new double?[] { 2, 7, null }, Of("MissionControl", "maxContracts"));
+        // Not overridden by the mod: left to the career's own table.
+        Assert.Empty(Of("TrackingStation", "maneuverNodes"));
+    }
+
+    /// <summary>
+    /// Plan 2160, through the career's rules: the mod's runway box (width 15, height 20, length 15 at level 1) is not the stock table's (height 15, length 20), so a craft
+    /// 18 m long is allowed by the stock figures and refused once the mod's rows are in. The pad's mass limit (18 t, the same in both) is unchanged.
+    /// </summary>
+    [ModCorpusFact]
+    public void The_career_refuses_by_the_mods_runway_length_and_stock_allows_it()
+    {
+        var provider = CorpusCopy.Provider(new[] { "ModuleManager.4.2.3.dll", "CustomBarnKit" });
+        ModBundleTests.SupplyBodies(provider);
+        ((IExternalModuleProvider)provider).SupplyCareer(new ExternalCareer(true, 1000, 0, 0, Array.Empty<(string, string, bool)>()));
+        foreach (var scene in new[] { ExternalScene.MainMenu, ExternalScene.SpaceCentre })
+        {
+            provider.EnterScene(scene);
+            for (var i = 0; i < 5; i++)
+                provider.SceneStep(0.02);
+        }
+        var state = new Periapsis.Sim.Career.CareerState { Funds = 1000 };
+        var funds = new Periapsis.Sim.Career.FundsAccount(state, () => Periapsis.Sim.Career.DifficultyPresets.ForMode("Career"));
+        var levels = new Periapsis.Sim.Career.FacilityLevels("Career", state, 1, Periapsis.Sim.Career.FacilityPrices.None, funds, null, Periapsis.Sim.Career.FacilityLimitsTable.Default);
+        foreach (var building in Periapsis.Sim.Career.FacilityBuildings.All)
+            levels.SetLevel(building, 1);
+        var stats = new Periapsis.Sim.Career.CraftLimitStats(10, 5.0, (Width: 10.0, Height: 10.0, Length: 18.0));
+        string? Refusal() => Periapsis.Sim.Career.FacilityLimitRules.LaunchRefusal(levels, Periapsis.Sim.Career.FacilityBuildings.Sph, Periapsis.Sim.Career.FacilityBuildings.Runway, stats);
+
+        Assert.Null(Refusal()); // the stock table: a 20 m runway
+        levels.ReplaceLimitRows(((IExternalFacilityLevels)provider).FacilityLimitRows());
+        var refusal = Refusal();
+        _out.WriteLine(refusal ?? "allowed");
+        Assert.NotNull(refusal);
+        Assert.Contains("18", refusal);
+        Assert.Contains("15", refusal);
+    }
 }

@@ -118,6 +118,34 @@ public sealed class ModLoadBarrierTests : IDisposable
     }
 
     [Fact]
+    public void A_coroutine_started_from_a_pool_thread_first_steps_on_the_main_thread_at_the_next_frame()
+    {
+        // Plan 2152: the engine has one main thread. A start from another thread used to step the routine up to its first yield on that thread.
+        var rt = EngineRuntime.Current;
+        var behaviour = new GameObject("main-thread-" + Guid.NewGuid().ToString("N")[..6]).AddComponent<ListWriterBehaviour>();
+        rt.Tick(0.02f); // this thread is the main thread now
+        var mainId = Environment.CurrentManagedThreadId;
+        var stepThreads = new List<int>();
+        IEnumerator Body()
+        {
+            stepThreads.Add(Environment.CurrentManagedThreadId);
+            yield return null;
+            stepThreads.Add(Environment.CurrentManagedThreadId);
+        }
+
+        var starter = new Thread(() => behaviour.StartCoroutine(Body())); // a real second thread (Task.Wait may inline a queued task on this one)
+        starter.Start();
+        starter.Join();
+        Assert.Empty(stepThreads); // nothing ran on the pool thread, nor yet on the main thread
+        Assert.True(rt.PeriapsisRoutinesPendingOf(b => ReferenceEquals(b, behaviour)), "a queued start counts as pending for the barrier");
+        rt.Tick(0.02f);
+        Assert.Equal(new[] { mainId }, stepThreads.ToArray());
+        rt.Tick(0.02f);
+        Assert.Equal(new[] { mainId, mainId }, stepThreads.ToArray());
+        Assert.False(rt.PeriapsisRoutinesPendingOf(b => ReferenceEquals(b, behaviour)));
+    }
+
+    [Fact]
     public void A_task_started_under_the_scheduler_is_counted_and_the_action_sees_it_as_current()
     {
         var scheduler = new ModWorkScheduler("counted");

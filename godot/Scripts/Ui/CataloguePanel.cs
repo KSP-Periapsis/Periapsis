@@ -461,7 +461,101 @@ public sealed partial class CataloguePanel : Control
     /// <summary>What a right click on a part's tile does: asks to hide it, or to show it again when it is hidden now.</summary>
     public void ToggleHidden(PartDefinition part) => HideRequested?.Invoke(part, !(HiddenParts?.Invoke()?.Contains(part.Name) ?? false));
 
-    private IReadOnlyList<PartDefinition> ShownIn(string category) => PartCatalogueQuery.Filter(ShownPool(), _displayName, null, category);
+    private IReadOnlyList<PartDefinition> ShownIn(string category) => PartsOf(ShownPool(), category);
+
+    // ---- plan 2158: part-list filters a mod added ----------------------------------------------------------------------------
+
+    /// <summary>The key prefix of a mod filter's category (never a part category's name).</summary>
+    public const string ModFilterPrefix = "mod:";
+
+    private VBoxContainer? _iconBar;
+    private readonly List<(string Category, string Title, HashSet<string> Parts)> _modFilters = new();
+
+    /// <summary>The categories of the mod filters now in the icon bar, in order (the harness reads it).</summary>
+    public IReadOnlyList<string> ModFilterCategories => _modFilters.Select(f => f.Category).ToList();
+
+    /// <summary>The icon-bar button of a mod filter's category, or null.</summary>
+    public Button? ModFilterButton(string category) => CategoryButton(category);
+
+    /// <summary>
+    /// Plan 2158: puts the filters the loaded mods added to the editor into the icon bar, between the part categories and the subassemblies: each is a button with
+    /// the mod's picture and its name as the tooltip, and lists the parts the mod's own test accepted (a filter of Community Category Kit under the original's
+    /// "Filter by function"). The ones from the last start go first; a filter shown when its list goes falls back to the first category.
+    /// </summary>
+    public void SetModFilters(IReadOnlyList<Periapsis.Sim.World.ExternalPartFilter> filters)
+    {
+        if (_iconBar is null)
+            return;
+        foreach (var (category, _, _) in _modFilters)
+        {
+            if (_iconButtons.Remove(category, out var old))
+            {
+                _iconBar.RemoveChild(old.Button);
+                old.Button.QueueFree();
+            }
+        }
+        var wasShown = _modFilters.Any(f => f.Category == _category) ? _category : null;
+        _modFilters.Clear();
+        _iconButtons.TryGetValue(SubassembliesCategory, out var subassemblies);
+        foreach (var filter in filters)
+        {
+            var category = ModFilterPrefix + filter.Key;
+            _modFilters.Add((category, filter.Title, new HashSet<string>(filter.Parts, StringComparer.Ordinal)));
+            var button = BuildModFilterButton(category, filter);
+            _iconBar.AddChild(button);
+            if (subassemblies.Button is { } before)
+                _iconBar.MoveChild(button, before.GetIndex());
+        }
+        if (wasShown is not null && !_modFilters.Any(f => f.Category == wasShown))
+            _category = FirstCategoryWithParts();
+        Rebuild();
+    }
+
+    private Button BuildModFilterButton(string category, Periapsis.Sim.World.ExternalPartFilter filter)
+    {
+        var size = UiTheme.Px(UiTheme.EditorIconButton);
+        var button = new Button { Name = "Category_" + category, TooltipText = filter.Title, FocusMode = FocusModeEnum.None, CustomMinimumSize = new Vector2(size, size) };
+        var picture = ExternalGuiLayer.ToolbarTexture(filter.TextureName);
+        var icon = new TextureRect
+        {
+            Texture = picture, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = MouseFilterEnum.Ignore, Name = "Glyph",
+        };
+        icon.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect, LayoutPresetMode.Minsize, UiTheme.PxI(5));
+        button.AddChild(icon);
+        if (picture is null)
+        {
+            button.Text = filter.Title.Length > 0 ? filter.Title[..1] : "?";
+            button.AddThemeFontSizeOverride("font_size", UiTheme.PxI(UiTheme.FontButton));
+        }
+        button.Pressed += () => SelectCategory(category);
+        _iconButtons[category] = (button, icon);
+        return button;
+    }
+
+    private bool IsModFilter(string category) => category.StartsWith(ModFilterPrefix, StringComparison.Ordinal);
+
+    /// <summary>The parts of <paramref name="pool"/> in a category: a part category's, or the parts a mod filter lists (in the display-name order).</summary>
+    private IReadOnlyList<PartDefinition> PartsOf(IEnumerable<PartDefinition> pool, string category)
+    {
+        if (IsModFilter(category))
+        {
+            foreach (var (name, _, parts) in _modFilters)
+                if (name == category)
+                    return PartCatalogueQuery.Sort(pool.Where(p => parts.Contains(p.Name)), _displayName);
+            return Array.Empty<PartDefinition>();
+        }
+        return PartCatalogueQuery.Filter(pool, _displayName, null, category);
+    }
+
+    /// <summary>The name a category goes by in the count line: a mod filter's title, else the category.</summary>
+    private string CategoryLabel(string category)
+    {
+        foreach (var (name, title, _) in _modFilters)
+            if (name == category)
+                return title;
+        return category;
+    }
 
     private string FirstCategoryWithParts()
     {
@@ -562,7 +656,7 @@ public sealed partial class CataloguePanel : Control
 
         // The category icon bar on the left of everything else.
         _categories = PartCatalogueQuery.CategoriesWithParts(_parts);
-        var iconBar = new VBoxContainer();
+        var iconBar = _iconBar = new VBoxContainer();
         iconBar.AddThemeConstantOverride("separation", UiTheme.PxI(UiTheme.Gap * 0.5f));
         foreach (var category in _categories)
             iconBar.AddChild(BuildIconButton(category));
@@ -729,7 +823,9 @@ public sealed partial class CataloguePanel : Control
         {
             var active = name == _category && !searching;
             UiKit.SetButtonLook(entry.Button, active ? UiKit.ButtonLook.Active : UiKit.ButtonLook.Idle);
-            if (_glyphs?.Get(name, true) is { } glyph)
+            if (IsModFilter(name)) // plan 2158: the mod's own picture stays; only its strength follows the selection
+                entry.Icon.Modulate = active ? UiTheme.NoModulate : new Color(1f, 1f, 1f, 0.7f);
+            else if (_glyphs?.Get(name, true) is { } glyph)
             {
                 entry.Icon.Texture = glyph;
                 entry.Icon.Modulate = active ? UiTheme.NoModulate : new Color(1f, 1f, 1f, 0.7f);
@@ -747,7 +843,7 @@ public sealed partial class CataloguePanel : Control
         var pool = ShownPool();
         var shown = searching
             ? PartCatalogueQuery.Filter(pool, _displayName, _search)
-            : PartCatalogueQuery.Filter(pool, _displayName, null, _category);
+            : PartsOf(pool, _category);
         // Plan 412: the size chips narrow whatever the category or the search found.
         // Plan 2074: the engine sort keys are offered where engines are listed: the Engines category, or a search that finds one.
         var enginesListed = searching
@@ -780,10 +876,10 @@ public sealed partial class CataloguePanel : Control
         UpdateSubassembliesButton();
         if (_count is not null)
         {
-            var hidden = gated && !_showLocked ? PartSizeRules.Filter(searching ? PartCatalogueQuery.Filter(_parts, _displayName, _search) : PartCatalogueQuery.Filter(_parts, _displayName, null, _category), _sizes).Count - shown.Count : 0;
+            var hidden = gated && !_showLocked ? PartSizeRules.Filter(searching ? PartCatalogueQuery.Filter(_parts, _displayName, _search) : PartsOf(_parts, _category), _sizes).Count - shown.Count : 0;
             var one = shown.Count == 1;
             var n = shown.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            _count.Text = (searching ? Txt.Get(one ? "#PERI_cat_n_match_one" : "#PERI_cat_n_match", n) : Txt.Get(one ? "#PERI_cat_n_in_one" : "#PERI_cat_n_in", n, _category))
+            _count.Text = (searching ? Txt.Get(one ? "#PERI_cat_n_match_one" : "#PERI_cat_n_match", n) : Txt.Get(one ? "#PERI_cat_n_in_one" : "#PERI_cat_n_in", n, CategoryLabel(_category)))
                 + (_sizes.Count > 0 ? " " + Txt.Get("#PERI_cat_of_size", string.Join(", ", _sizes.Select(PartSizeRules.LabelOf))) : "")
                 + (hidden > 0 ? " " + Txt.Get("#PERI_cat_hidden_locked", hidden.ToString(System.Globalization.CultureInfo.InvariantCulture)) : "");
         }

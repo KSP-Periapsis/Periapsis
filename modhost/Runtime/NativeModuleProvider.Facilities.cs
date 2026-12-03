@@ -43,6 +43,99 @@ public sealed partial class NativeModuleProvider : IExternalFacilityLevels
     }
 
     /// <summary>
+    /// Plan 2160: the limit figures the mod's career-variables subclass (<c>GameVariables.Instance</c>, replaced by a building-levels mod's addon) answers, for each level of
+    /// each building: the getter's value at the level's normalised position (0 at level 1, 1 at the top, as the stock game passes it). Only a getter the subclass overrides is
+    /// asked, so the career keeps its own figure for every stat the mod leaves alone; the base class's "no limit" answers are never read as the mod's. A "no limit" answer
+    /// (the largest value of the type, or a negative count) is a row with no value. Null when the instance is the stand-in's own or the mod overrides none.
+    /// </summary>
+    public IReadOnlyList<FacilityLimitRow>? FacilityLimitRows()
+    {
+        var vars = GameVariables.Instance;
+        if (vars == null || vars.GetType() == typeof(GameVariables))
+            return null;
+        var rows = new List<FacilityLimitRow>();
+        foreach (var building in FacilityBuildings.All)
+        {
+            var count = _buildingObjects.TryGetValue(building, out var facility) && facility != null && facility.UpgradeLevels is { Length: >= 2 } l ? l.Length : FacilityBuildings.MaxLevel;
+            var isVab = building != FacilityBuildings.Sph && building != FacilityBuildings.Runway;
+            for (var level = 1; level <= count; level++)
+            {
+                var norm = (level - 1) / (float)(count - 1);
+                foreach (var key in FacilityLimitKeys.For(building))
+                {
+                    if (TryLimitAnswer(vars, building, key, norm, isVab, out var value))
+                        rows.Add(new FacilityLimitRow(building, level, key, value, "[mod] the mod's own career variables", "Answered by the host's mod (plan 2160)."));
+                }
+            }
+        }
+        return rows.Count == 0 ? null : rows;
+    }
+
+    /// <summary>One stat's answer at a normalised level: true with the value (null = "no limit"), or false when the mod does not answer it.</summary>
+    private static bool TryLimitAnswer(GameVariables vars, string building, string key, float norm, bool isVab, out double? value)
+    {
+        const float BigFloat = float.MaxValue / 2f;
+        const int BigInt = int.MaxValue / 2;
+        value = null;
+        switch (key)
+        {
+            case FacilityLimitKeys.MaxParts when Overrides(vars, nameof(GameVariables.GetPartCountLimit)):
+                { var v = vars.GetPartCountLimit(norm, isVab); value = v < 0 || v >= BigInt ? null : v; return true; }
+            case FacilityLimitKeys.ActionGroups when Overrides(vars, nameof(GameVariables.UnlockedActionGroupsStock)):
+                value = vars.UnlockedActionGroupsStock(norm, isVab) ? 1.0 : 0.0; return true;
+            case FacilityLimitKeys.CustomActionGroups when Overrides(vars, nameof(GameVariables.UnlockedActionGroupsCustom)):
+                value = vars.UnlockedActionGroupsCustom(norm, isVab) ? 1.0 : 0.0; return true;
+            case FacilityLimitKeys.MaxMassTonnes when Overrides(vars, nameof(GameVariables.GetCraftMassLimit)):
+                { var v = vars.GetCraftMassLimit(norm, isVab); value = v < 0 || v >= BigFloat ? null : v; return true; }
+            case FacilityLimitKeys.MaxHeightMetres when Overrides(vars, nameof(GameVariables.GetCraftSizeLimit)):
+                { var v = vars.GetCraftSizeLimit(norm, isVab).y; value = v < 0 || v >= BigFloat ? null : v; return true; }
+            case FacilityLimitKeys.MaxWidthMetres when Overrides(vars, nameof(GameVariables.GetCraftSizeLimit)):
+                {
+                    // The pad's width is a diameter: the corner-to-corner span of its footprint (stock 15 x 15 reads 21.2); the runway's is the box's own width.
+                    var s = vars.GetCraftSizeLimit(norm, isVab);
+                    var unlimited = s.x < 0 || s.x >= BigFloat || s.z < 0 || s.z >= BigFloat;
+                    value = unlimited ? null : building == FacilityBuildings.LaunchPad ? Math.Sqrt((double)s.x * s.x + (double)s.z * s.z) : s.x;
+                    return true;
+                }
+            case FacilityLimitKeys.MaxLengthMetres when Overrides(vars, nameof(GameVariables.GetCraftSizeLimit)):
+                { var v = vars.GetCraftSizeLimit(norm, isVab).z; value = v < 0 || v >= BigFloat ? null : v; return true; }
+            case FacilityLimitKeys.MaxContracts when Overrides(vars, nameof(GameVariables.GetActiveContractsLimit)):
+                { var v = vars.GetActiveContractsLimit(norm); value = v < 0 || v >= BigInt ? null : v; return true; }
+            case FacilityLimitKeys.FlightPlanning when Overrides(vars, nameof(GameVariables.UnlockedFlightPlanning)):
+                value = vars.UnlockedFlightPlanning(norm) ? 1.0 : 0.0; return true;
+            case FacilityLimitKeys.MaxCrew when Overrides(vars, nameof(GameVariables.GetActiveCrewLimit)):
+                { var v = vars.GetActiveCrewLimit(norm); value = v < 0 || v >= BigInt ? null : v; return true; }
+            case FacilityLimitKeys.Eva when Overrides(vars, nameof(GameVariables.UnlockedEVA)):
+                value = vars.UnlockedEVA(norm) ? 1.0 : 0.0; return true;
+            case FacilityLimitKeys.EvaFlags when Overrides(vars, nameof(GameVariables.UnlockedEVAFlags)):
+                value = vars.UnlockedEVAFlags(norm) ? 1.0 : 0.0; return true;
+            case FacilityLimitKeys.ScienceLimit when Overrides(vars, nameof(GameVariables.GetScienceCostLimit)):
+                { var v = vars.GetScienceCostLimit(norm); value = v < 0 || v >= BigFloat ? null : v; return true; }
+            case FacilityLimitKeys.ResourceTransfer when Overrides(vars, nameof(GameVariables.UnlockedFuelTransfer)):
+                value = vars.UnlockedFuelTransfer(norm) ? 1.0 : 0.0; return true;
+            case FacilityLimitKeys.TrackedObjectClass when Overrides(vars, nameof(GameVariables.UnlockedSpaceObjectDiscovery)):
+                value = vars.UnlockedSpaceObjectDiscovery(norm) ? 1.0 : 0.0; return true;
+            case FacilityLimitKeys.MaxStrategies when Overrides(vars, nameof(GameVariables.GetActiveStrategyLimit)):
+                { var v = vars.GetActiveStrategyLimit(norm); value = v < 0 || v >= BigInt ? null : v; return true; }
+            case FacilityLimitKeys.MaxCommitmentPercent when Overrides(vars, nameof(GameVariables.GetStrategyCommitRange)):
+                value = vars.GetStrategyCommitRange(norm) * 100.0; return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>True when the instance's class (a mod's subclass) overrides the named getter of <see cref="GameVariables"/>.</summary>
+    private static bool Overrides(GameVariables vars, string method)
+    {
+        foreach (var m in vars.GetType().GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public))
+        {
+            if (m.Name == method && m.DeclaringType != typeof(GameVariables) && m.GetBaseDefinition().DeclaringType == typeof(GameVariables))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Plan 1898: the upgrade cost of each level of each building the space centre's stand-in objects carry, by roster name (index = level - 1). A building
     /// with no level above the first priced is left out, so the career keeps its install figures for it. Null when none is priced.
     /// </summary>

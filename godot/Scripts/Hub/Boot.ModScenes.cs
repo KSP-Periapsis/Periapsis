@@ -101,6 +101,8 @@ public partial class Boot
             GD.Print($"[Periapsis] mod scene {scene}: the provider's scene start took {activateClock.ElapsedMilliseconds} ms (one frame)");
         if (scene == ExternalScene.SpaceCentre)
             RefreshFacilityPricesFromHost(); // plan 1898: the space centre's buildings exist now
+        if (scene == ExternalScene.Editor)
+            _editor?.RefreshModFilters(); // plan 2158: the mods' part-list filters, added as the editor's toolbar became ready
         SaveModScenarios();
     }
 
@@ -112,6 +114,11 @@ public partial class Boot
     {
         if (ExternalModules.Provider is not Periapsis.Sim.World.IExternalFacilityLevels host || _session?.Facilities is not { } levels)
             return;
+        if (host.FacilityLimitRows() is { Count: > 0 } limitRows)
+        {
+            levels.ReplaceLimitRows(limitRows); // plan 2160: the mod's own limits (part count, mass, size, crew, contracts, ...)
+            GD.Print("[Periapsis.Godot] facility limits from the host: " + limitRows.Count + " figures");
+        }
         if (host.FacilityCosts() is not { Count: > 0 } costs)
             return;
         levels.ReplacePrices(levels.Prices.WithCosts(costs));

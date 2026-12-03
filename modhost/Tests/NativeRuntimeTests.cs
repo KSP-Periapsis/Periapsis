@@ -198,8 +198,9 @@ public class NativeRuntimeTests
 
         // Addons for the main menu start once.
         var once = new HashSet<Type>();
-        Assert.Single(loader.StartAddons(KSPAddon.Startup.MainMenu, once));
-        Assert.Empty(loader.StartAddons(KSPAddon.Startup.MainMenu, once));
+        // (Plan 2154: the fixture's every-scene addon starts at every call, so the once-only one is picked out by name.)
+        Assert.Single(loader.StartAddons(KSPAddon.Startup.MainMenu, once), a => a.GetType().Name == "TestAddon");
+        Assert.DoesNotContain(loader.StartAddons(KSPAddon.Startup.MainMenu, once), a => a.GetType().Name == "TestAddon");
         world.Tick(0.02);
         Assert.Contains("AddonStart", trace);
     }

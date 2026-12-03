@@ -190,19 +190,22 @@ public class FacilityCollisionWorld263Tests
     private static readonly (double X, double Y, double Z) PadMarker = (447.36, 29.70, 0.0);
 
     /// <summary>Builds the whole roster's collision world at tier 3 from the install; null without an install.</summary>
-    internal static (FacilityCollisionWorld World, Dictionary<string, FacilityCollisionCounts> Counts, SpaceCentreSiteFrame Frame)? BuildRealWorld()
+    internal static (FacilityCollisionWorld World, Dictionary<string, FacilityCollisionCounts> Counts, SpaceCentreSiteFrame Frame)? BuildRealWorld(string? installRoot = null, Vec3? padBodyFixed = null)
     {
-        if (KspCorpus.InstallRoot == null)
+        installRoot ??= KspCorpus.InstallRoot;
+        if (installRoot == null)
             return null;
-        var source = FacilitySiteSource.Open(KspCorpus.InstallRoot);
+        var source = FacilitySiteSource.Open(installRoot);
         if (source == null)
             return null;
         // The sim's stock pad position (latitude/longitude as in DemoFreePlaySession.StockPad*Degrees) a little above the surface.
         var lat = -0.096910 * System.Math.PI / 180.0;
         var lon = -74.557674 * System.Math.PI / 180.0;
         const double radius = 600_140.0;
+        // A session's own pad point anchors the site as the head does (<c>BuildSiteFrame</c>); without one the stock point at a nominal radius.
         var frame = SpaceCentreSiteFrame.Create(
-            new GVec(radius * System.Math.Cos(lat) * System.Math.Cos(lon), radius * System.Math.Cos(lat) * System.Math.Sin(lon), radius * System.Math.Sin(lat)),
+            padBodyFixed is { } own ? new GVec(own.X, own.Y, own.Z)
+                : new GVec(radius * System.Math.Cos(lat) * System.Math.Cos(lon), radius * System.Math.Cos(lat) * System.Math.Sin(lon), radius * System.Math.Sin(lat)),
             PadMarker);
         var world = new FacilityCollisionWorld();
         var builder = new FacilityCollisionWorldBuilder(world, frame);

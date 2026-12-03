@@ -132,6 +132,17 @@ public static class ModWriteOverlay
     }
 
     /// <summary>
+    /// Plan 2159: <c>Application.dataPath</c>, the engine's data folder: <c>&lt;root the mods see&gt;/KSP_x64_Data</c> with forward slashes (the
+    /// player's own form), empty when no install is set. The root is <see cref="ModsRootOr"/>, so for the protected corpus a path a mod builds from it
+    /// (KSPBurst's generated library and logs) is in the overlay, never the install. The folder itself is not made: a mod that writes there makes it.
+    /// </summary>
+    public static string DataPath()
+    {
+        var root = ModsRootOr(GameHooks.InstallRoot);
+        return string.IsNullOrWhiteSpace(root) ? "" : Full(System.IO.Path.Combine(root, "KSP_x64_Data")).Replace('\\', '/');
+    }
+
+    /// <summary>
     /// Sets <see cref="ModsRoot"/> for a provider or world over <paramref name="installRoot"/>: <paramref name="pluginRoot"/> when given (a copy, as the
     /// tests make), else the overlay with <paramref name="folders"/> copied into it when the install is the protected corpus. Neither: nothing changes
     /// (a world made without an install must not reset the root another provider set, the leak that sent writes to the corpus). Returns <see cref="ModsRoot"/>.

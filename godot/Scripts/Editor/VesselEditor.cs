@@ -240,6 +240,13 @@ public sealed partial class VesselEditor : Node
         provider.SupplyCareer(session.ExternalCareerForMods());
     }
 
+    /// <summary>
+    /// Plan 2158: the part-list filters the loaded mods added when the editor's toolbar became ready (Community Category Kit's categories), shown as buttons of the
+    /// part list. Called after the mod layer entered the editor scene (which fires the event); no mod layer shows none.
+    /// </summary>
+    public void RefreshModFilters() =>
+        _cataloguePanel?.SetModFilters(Periapsis.Sim.World.ExternalModules.Provider?.PartFilters() ?? Array.Empty<Periapsis.Sim.World.ExternalPartFilter>());
+
     // ---- plan 417: facility limits ----------------------------------------------------------------------------------------------------
 
     /// <summary>The roster name of the building this editor is in (the vessel assembly building or the spaceplane hangar).</summary>
