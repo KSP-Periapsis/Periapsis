@@ -970,4 +970,9 @@ namespace SaveUpgradePipeline
 /// <summary>Plan 1648: the game's save-upgrade pipeline object.</summary>
 public class KSPUpgradePipeline : SaveUpgradePipeline.SaveUpgradePipeline
 {
+    private static KSPUpgradePipeline _pipeline;
+
+    /// <summary>Plan 2162: the one pipeline object, an empty list of steps. FAR's control-surface fix finds it by reflection (a public static
+    /// "Pipeline" property of this type, read with a null instance) and removes one step from the list; none is listed, so nothing is removed.</summary>
+    public static KSPUpgradePipeline Pipeline => _pipeline ??= new KSPUpgradePipeline();
 }

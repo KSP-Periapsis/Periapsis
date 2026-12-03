@@ -28,6 +28,20 @@ public sealed class FarStandInTests
     }
 
     [Fact]
+    public void The_save_upgrade_pipeline_is_found_by_the_reflection_lookup_the_control_surface_fix_makes_and_lists_no_steps()
+    {
+        // The lookup as the mod makes it: a static property "Pipeline" of the game's pipeline type, read with no instance, cast to the base type.
+        var property = typeof(KSPUpgradePipeline).GetProperty("Pipeline",
+            System.Reflection.BindingFlags.IgnoreCase | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.FlattenHierarchy);
+        var pipeline = property?.GetValue(null) as SaveUpgradePipeline.SaveUpgradePipeline;
+
+        Assert.NotNull(pipeline);
+        Assert.Same(pipeline, property!.GetValue(null));
+        Assert.Empty(pipeline!.upgradeScripts);
+        Assert.Equal(0, pipeline.upgradeScripts.RemoveAll(script => script.Name == "ModuleControlSurface"));
+    }
+
+    [Fact]
     public void A_stand_in_mesh_is_readable_because_it_keeps_its_data()
     {
         var mesh = new Mesh { vertices = new[] { Vector3.zero, Vector3.up, Vector3.right } };

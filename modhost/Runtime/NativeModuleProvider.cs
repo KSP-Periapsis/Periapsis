@@ -254,7 +254,10 @@ public sealed partial class NativeModuleProvider : IExternalModuleProvider, IExt
             _loader = new NativeModLoader();
         }
         foreach (var failure in _loader.Failures)
-            Log?.Invoke("Error", failure.Assembly + (failure.Type.Length > 0 ? " " + failure.Type : "") + ": " + failure.Reason);
+            // A DLL held back on purpose ("not loaded: ...": a dependency that is not installed, a duplicate assembly name, a name the host answers) is
+            // what the original's loader does too: info. Anything else is a real failure.
+            Log?.Invoke(failure.Reason.StartsWith("not loaded:", StringComparison.Ordinal) ? "Info" : "Error",
+                failure.Assembly + (failure.Type.Length > 0 ? " " + failure.Type : "") + ": " + failure.Reason);
         return _loader;
     }
 

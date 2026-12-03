@@ -149,7 +149,7 @@ public static class FlightSessionBootstrap
                         foreach (var (siteName, siteFlatten) in SurfaceSites.Flattens(surfaceRecords, sampler, bodyId, kscRadius))
                         {
                             sampler.AddSiteFlatten(siteFlatten);
-                            log.Warn($"[Periapsis] site flatten registered for '{siteName}': inner={siteFlatten.InnerRadiusMetres:F0} outer={siteFlatten.OuterRadiusMetres:F0} "
+                            log.Info($"[Periapsis] site flatten registered for '{siteName}': inner={siteFlatten.InnerRadiusMetres:F0} outer={siteFlatten.OuterRadiusMetres:F0} "
                                      + $"pinned={(siteFlatten.CentreElevationMetres is { } pin ? pin.ToString("F2") : "natural")}");
                         }
                     }
@@ -158,7 +158,7 @@ public static class FlightSessionBootstrap
                 {
                     log.Warn("[Periapsis] surface-object site flattens NOT registered: " + ex.Message);
                 }
-                log.Warn($"[Periapsis] KSC site flatten registered on body {bodyId} "
+                log.Info($"[Periapsis] KSC site flatten registered on body {bodyId} "
                          + $"radius={kscRadius:F0} "
                          + $"inner={flatten.InnerRadiusMetres:F0} "
                          + $"outer={flatten.OuterRadiusMetres:F0} "
