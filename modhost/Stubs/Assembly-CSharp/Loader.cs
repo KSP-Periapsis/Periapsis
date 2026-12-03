@@ -290,7 +290,7 @@ public class UrlDir
         public UrlFile(UrlDir parent, System.IO.FileInfo info)
         {
             this.parent = parent;
-            fullPath = info.FullName;
+            _diskPath = info.FullName;
             name = System.IO.Path.GetFileNameWithoutExtension(info.Name);
             fileExtension = info.Extension.TrimStart('.').ToLowerInvariant();
             fileType = fileExtension switch
@@ -313,12 +313,12 @@ public class UrlDir
             fixedUrl = fileUrl ?? "";
             var cut = fixedUrl.LastIndexOf('/');
             name = cut < 0 ? fixedUrl : fixedUrl[(cut + 1)..];
-            fullPath = "";
             fileExtension = "cfg";
             fileType = FileType.Config;
         }
 
         private readonly string fixedUrl;
+        private readonly string _diskPath;
 
         public UrlDir parent { get; }
 
@@ -328,7 +328,14 @@ public class UrlDir
 
         public FileType fileType { get; }
 
-        public string fullPath { get; }
+        /// <summary>
+        /// The file's full path on disk. Plan 2163: a file known by its url alone has the path the original gives a database file: the mods' root, <c>GameData</c>,
+        /// the url and <c>.cfg</c> (the mods' root is the run's overlay for a protected install, so a mod's save never reaches the install). It was empty, and
+        /// Kerbal Changelog's save on quit threw "The value cannot be an empty string".
+        /// </summary>
+        public string fullPath => _diskPath ?? (fixedUrl is null || fixedUrl.Length == 0
+            ? ""
+            : System.IO.Path.Combine(Periapsis.ModHost.Native.Game.ModWriteOverlay.ModsRootOr(Periapsis.ModHost.Native.Game.GameHooks.InstallRoot) ?? "", "GameData", fixedUrl.Replace('/', System.IO.Path.DirectorySeparatorChar) + ".cfg"));
 
         /// <summary>The path under GameData without the extension, with forward slashes.</summary>
         public string url => fixedUrl ?? (parent is null || parent.url.Length == 0 ? name : parent.url + "/" + name);
@@ -350,6 +357,8 @@ public class UrlDir
         /// </summary>
         public void SaveConfigs()
         {
+            if (fullPath.Length == 0)
+                return; // a file with no place on disk (a node the host gave with no file) has nothing to write to
             var root = new ConfigNode("root");
             foreach (var c in configs)
                 if (c.config is not null)
@@ -403,8 +412,13 @@ public class UrlDir
         {
             yield return this;
             foreach (var c in children)
-                foreach (var d in c.AllDirectories)
-                    yield return d;
+            {
+                if (c._isPatchMarker && !_isPatchMarker)
+                    yield return c; // the marker itself is a folder of the tree; the folders it lists are the root's own, already walked
+                else
+                    foreach (var d in c.AllDirectories)
+                        yield return d;
+            }
         }
     }
 
@@ -533,8 +547,14 @@ public class UrlDir
             foreach (var f in files)
                 yield return f;
             foreach (var c in children)
+            {
+                // Plan 2163: the root's marker child lists the root's own folders (an alias), so a walk of the root took every file twice and ReStock
+                // logged each of its lists twice. Walked from the marker itself, the folders are listed once.
+                if (c._isPatchMarker && !_isPatchMarker)
+                    continue;
                 foreach (var f in c.AllFiles)
                     yield return f;
+            }
         }
     }
 }

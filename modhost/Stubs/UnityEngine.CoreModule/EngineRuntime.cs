@@ -1333,6 +1333,11 @@ namespace Periapsis.ModHost.Native.Engine
         public void DisableAll()
         {
             var snapshot = new List<MonoBehaviour>(_behaviours);
+            // Plan 2163: Unity sends OnApplicationQuit to every object before it disables and destroys them. KSPTextureLoader sets its quitting flag there
+            // and logs "TextureLoader was destroyed! This should never happen." from OnDestroy when the flag is not set (IL read with modil).
+            foreach (var b in snapshot)
+                if (!b.Destroyed && Started(b) && !_asleep.Contains(b))
+                    Send(b, "OnApplicationQuit");
             foreach (var b in snapshot)
                 if (!b.Destroyed && b.enabled && Started(b) && !_asleep.Contains(b))
                 {

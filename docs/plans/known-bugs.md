@@ -30,12 +30,6 @@ native host's start runs (over frames), so the wheel data may be read before it 
 The full suite of 2026-12-03 (the batch of plans 2151 to 2161, which touch no rover, wheel or terrain code) failed it once: "all four wheels touch 85.0% of the time
 at rest" (driving 100 %). The class alone passed 14 of 14 right after on the same build. Likely an order or timing dependence in the at-rest sampling; not traced.
 
-### Kerbal Changelog: its settings save throws "path cannot be empty" when the menu's addons end (found by plan 2161) - [seen in the harness log]
-
-Both of plan 2161's harness runs (`pad-idle`, `hub`, standard list) log an `ArgumentException` from `ConfigNode.Save` in
-`KerbalChangelog.ChangelogSettings.Save`, called from the menu addon's `OnDisable`. Likely the settings file's path comes back empty under the
-harness's write overlay. Not traced; whether a normal start does it is not checked.
-
 ### A modded cold start is 31 to 35 s, a 4.3 s main-thread stall, mod-start frames of up to 1.8 s and one 6 s load-thread call (plans 1841, 2097, 2098, 2099) - [verified]
 
 Owner's reading (2026-11-28, gaming PC, every test3 mod): a cold start to the space centre takes 39 s, and the loading screen stops at "Entering space centre" for a
