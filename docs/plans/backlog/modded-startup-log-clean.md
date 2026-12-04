@@ -16,12 +16,16 @@ skips are gone (their Outcomes have the numbers).
 - `B9TankSettings: The tank type LiquidFuel/LFO/Xenon already exists`: B9PartSwitch, Mk2Expansion and Near Future Construction
   define the same tank types (plan 2164).
 
+## Kept by owner decision (2026-12-04: "two log lines left is fine")
+
+- `[KSPTextureLoader] Failed to initialize DebugUIManager, skipping debug menu registration`: the mod's debug menu would need the
+  stock debug toolbar's hierarchy, for a menu the host never draws (plan 2162).
+- `[Kopernicus] No main menu object!` (2): `MainMenuFixer` is a main-menu addon and the host has no menu scene (plan 2162).
+
 ## Open
 
 | Line | Finding | Next |
 |---|---|---|
-| `[KSPTextureLoader] Failed to initialize DebugUIManager, skipping debug menu registration` | `DebugUIManager.Initialize` needs `DebugScreenSpawner.Instance` with the screens Debug, Database and Debugging and their children cloned as prefabs, then builds a window from `UIWindowArea`, TMP text and layout groups; an empty spawner still fails (plan 2162) | Owner: accept the line, or build the stock debug toolbar's hierarchy for a menu the host never draws |
-| `[Kopernicus] No main menu object!` (2) | `MainMenuFixer` is a main-menu addon (`FindObjectOfType<MainMenu>` in `Awake` and `Start`); the host starts menu addons at load with no menu scene. A stand-in menu would run unseen menu scenery (plan 2162) | Owner (asked 2026-12-03): accept the line, or hold that addon back |
 | `MuMech.GuiUtils.CopyCompactSkin()` NullReferenceException from `MechJebCore.OnGUI` (`LoadSkin`) | Seen in one of two space-centre runs on 2026-12-04 (61-mod list); a GUI skin member a stand-in leaves null | Find the null member |
 | `[TweakScale] ERROR: Could not check the presense of TweakScale Companion ... No parameterless constructor defined` (`KSPe.Util.AddOnVersionChecker+Versioning`) | Every run, 2026-12-04; the host's activation of that type needs a constructor the original's runtime finds | Check how the original creates it |
 | `Config block not loaded (not closed before end of file)` (4): `Firespitter/Parts/Command/FS_copterCockpit/part.cfg` line 1, `NearFutureLaunchVehicles/Localization/ja.cfg` line 748, `TweakScale/patches/020_ScaleExponents.cfg` line 748, `XenonHallThrusters/NFPropulsionXenonHETsWaterfall.cfg` line 171; and `Config block with no name skipped: TweakScale/patches/Squad/Science.cfg` line 60 | Our own config reader's warnings, 2026-12-04 | Check each file: a real unclosed brace (the original's reader would complain too: keep, list above) or a reader gap (fix) |

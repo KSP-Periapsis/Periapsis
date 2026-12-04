@@ -37,6 +37,3 @@ is in `known-bugs.md` and `backlog/modded-startup-log-clean.md`.
 - [ ] **Person's EVA menu** (plan 2167). Board and Grab ladder are now keys only (B and F, no on-screen ladder prompt yet), and Board is
   also gone from a pod's own menu: say if you want it back there. Open calls listed in `docs/plans/2167-eva-context-menu.md`: keys-only
   for Plant flag, Jetpack, Lamp and Open parachute; the greyed rows; the "board the craft to use this" rows on parts.
-- [ ] **Two log lines left on purpose until you decide** (`backlog/modded-startup-log-clean.md`): Kopernicus "No main menu object!"
-  (accept it, or hold that menu addon back) and KSPTextureLoader "Failed to initialize DebugUIManager" (accept it, or build a stand-in
-  of the original's debug toolbar for a menu that is never drawn).
