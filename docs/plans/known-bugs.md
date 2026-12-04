@@ -195,10 +195,3 @@ Both steps fail the same way on `origin/main` at 76995357 and with plan 2167; no
 On 71f06d12, stock install: `-eva-script ground -site pad` fails `walk` (the person's drawn facing is 64.2 degrees off the walk direction, limit 10) and
 `flagDialog` (the flag dialog does not open); `-eva-script ladder -craft "Kerbal 1.craft"` fails `board`. The pack-flag step passes in the same runs. Whether
 the game or the harness steps are wrong is not known.
-
-### B9PartSwitch: 32 initialization errors on Near Future launch vehicle parts in the editor, with B9's warning dialog (found 2026-12-04) - [not diagnosed]
-
-With the full mod set, opening the editor logs 32 `Initialization errors on ModuleB9PartSwitch` warnings on NFLV parts (`nflv-cluster-mount-upper-75-1`,
-`nflv-cluster-mount-lower-75-2`, ...: "No attach nodes matching 'Node_1' found"), and B9PartSwitch shows its "Serious Warning" dialog listing them. Not in
-the space centre or flight logs. Either the parts' attach nodes reach B9 under other names than the original gives them, or the patches that add the nodes
-did not apply.

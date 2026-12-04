@@ -147,6 +147,35 @@ public sealed class B9PartSwitchFromDllTests : IDisposable
     public void Subtypes_find_their_attach_nodes_on_every_editor_build_crew() => SubtypeNodes("truss-octo-angled-crew-01");
 
     /// <summary>
+    /// Plan 2172: attach nodes written as <c>NODE { name; transform }</c> blocks (a pod's <c>jet1</c>, a cluster mount's <c>Node_1</c>) are on the part B9
+    /// initialises, under the name as written (the original stacks them as nodes of that id), so a subtype's <c>node = jet1</c> finds one.
+    /// </summary>
+    [ModCorpusFact]
+    public void Subtypes_find_attach_nodes_written_as_node_blocks_pod() => NodeBlocks("command-mk4-1");
+
+    [ModCorpusFact]
+    public void Subtypes_find_attach_nodes_written_as_node_blocks_mount() => NodeBlocks("nflv-cluster-mount-lower-75-2");
+
+    private void NodeBlocks(string partName)
+    {
+        var root = DMagicFromDllTests.ModRoot()!;
+        var errors = new List<string>();
+        var provider = new NativeModuleProvider(CorpusCopy.Content, CorpusCopy.Folders(new[] { "B9PartSwitch" }, out var pluginRoot), pluginRoot)
+        {
+            Log = (k, t) => errors.Add(k + ": " + t.Split('\n')[0]),
+        };
+        ExternalModules.Provider = provider;
+        _data ??= BootstrapData.Fresh(root, parallel: false);
+        var def = _data.Parts.Value!.ByName[partName];
+        Assert.NotNull(provider.DescribePart(def));
+        Assert.NotEmpty(ExternalModules.EditorFields(def, null));
+        foreach (var e in errors.Distinct())
+            _out.WriteLine(e);
+        Assert.DoesNotContain(errors, e => e.Contains("attach nodes", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(errors, e => e.Contains("Initialization errors", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
     /// Plan 2114: a part whose subtypes each name a stack node (<c>node = top02</c>) initialises without B9's "No attach nodes matching" error however
     /// often the editor builds it (the part list's search describes it, then each field read builds a throwaway part). The owner saw the warning dialog
     /// while searching the part list.

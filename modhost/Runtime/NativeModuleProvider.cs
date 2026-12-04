@@ -1954,6 +1954,36 @@ public sealed partial class NativeModuleProvider : IExternalModuleProvider, IExt
                 nodeType = AttachNode.NodeType.Stack,
             });
         }
+        // Plan 2172: the part's NODE blocks (name, transform) are attach nodes too, under the name as written (a pod's jet1, a cluster mount's Node_1;
+        // node_stack_top is top). A B9 subtype's node = jet1 finds them there. The position is the model object's when the data layer read it, else the
+        // part's origin: the switcher looks nodes up by id only.
+        foreach (var block in TransformPlacedNodes.BlocksOf(definition))
+        {
+            var key = B9PartSwitch.NodeKeyOf(block.Name);
+            if (!AttachmentNode.IsStackKey(key))
+                continue;
+            var id = key.Substring("node_stack_".Length);
+            if (part.FindAttachNode(id) is not null)
+                continue;
+            var at = Vector3.zero;
+            var up = Vector3.up;
+            if (definition.DynamicNodePoints is { } points && points.TryGetValue(block.Name, out var p))
+            {
+                at = new Vector3((float)p.X, (float)p.Y, (float)p.Z);
+                up = new Vector3((float)p.DirX, (float)p.DirY, (float)p.DirZ);
+            }
+            part.attachNodes.Add(new AttachNode
+            {
+                id = id,
+                owner = part,
+                position = at,
+                orientation = up,
+                originalPosition = at,
+                originalOrientation = up,
+                size = block.Size ?? 1,
+                nodeType = AttachNode.NodeType.Stack,
+            });
+        }
     }
 
     /// <summary>Plan 1713: the stack node of <paramref name="part"/> named by a config key (<c>node_stack_top</c> or <c>top</c>), or null.</summary>
