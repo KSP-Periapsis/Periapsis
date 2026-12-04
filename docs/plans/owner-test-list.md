@@ -12,9 +12,6 @@ is in `known-bugs.md` and `backlog/modded-startup-log-clean.md`.
 
 ## Your machine and your feel
 
-- [ ] **Chute descent at 5x physics warp.** Fall in a pod under a parachute at 5x physics warp, full mod set: fewer yellow or orange
-  warp-marker flashes than before. An agent could not make it go orange here; say whether you still see orange, and how often.
-  Plan 2169.
 - [ ] **FAR flies as before** (feel). Plan 2152.
 - [ ] **Kerbal Changelog remembers its settings** after a quit and restart. The harness writes mod settings to its own overlay, so it
   cannot show this; a normal game can. Plan 2163.
