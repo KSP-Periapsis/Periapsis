@@ -57,7 +57,7 @@ public static class CrewTransfer
         HatchBlocker(probe, boxes, ownPartId) is not null;
 
     /// <summary>The id of the first other part whose box holds the point just outside a part's hatch, or null when nothing does (<see cref="HatchBlocked"/>).</summary>
-    public static string? HatchBlocker(Periapsis.Sim.Math.Vec3 probe, IReadOnlyList<Periapsis.Sim.Physics.PartBox> boxes, string ownPartId)
+    public static string? HatchBlocker(Periapsis.Sim.Math.Vec3 probe, IReadOnlyList<Periapsis.Sim.Physics.PartBox> boxes, string ownPartId, double marginMetres = 0.0)
     {
         foreach (var pb in boxes)
         {
@@ -65,9 +65,9 @@ public static class CrewTransfer
                 continue;
             var box = pb.Box;
             var d = probe - box.Centre;
-            if (System.Math.Abs(Periapsis.Sim.Math.Vec3.Dot(d, box.AxisX)) <= box.HalfExtents.X
-                && System.Math.Abs(Periapsis.Sim.Math.Vec3.Dot(d, box.AxisY)) <= box.HalfExtents.Y
-                && System.Math.Abs(Periapsis.Sim.Math.Vec3.Dot(d, box.AxisZ)) <= box.HalfExtents.Z)
+            if (System.Math.Abs(Periapsis.Sim.Math.Vec3.Dot(d, box.AxisX)) <= box.HalfExtents.X + marginMetres
+                && System.Math.Abs(Periapsis.Sim.Math.Vec3.Dot(d, box.AxisY)) <= box.HalfExtents.Y + marginMetres
+                && System.Math.Abs(Periapsis.Sim.Math.Vec3.Dot(d, box.AxisZ)) <= box.HalfExtents.Z + marginMetres)
                 return pb.PartInstanceId;
         }
         return null;

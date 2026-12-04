@@ -176,6 +176,91 @@ public class Airlock362Tests
         Assert.Equal(5, results.Count(r => r.Answer is null && !r.StillAboard));
     }
 
+    private const string RadialPart = """
+
+        PART
+        {
+            name = test.radial
+            title = Test Radial Frame
+            category = Structural
+            mass = 0.1
+        }
+        """;
+
+    private const string TwoPartCraftText = """
+        ship = Test Pod With Frame
+        version = periapsis-test
+        type = VAB
+        description = One-seat pod with a frame part (not stock), for plan 2170.
+
+        PART
+        {
+            part = test.pod_1
+            pos = 0,0,0
+            rot = 0,0,0,1
+        }
+        PART
+        {
+            part = test.radial_2
+            pos = 0,0,0
+            rot = 0,0,0,1
+        }
+        """;
+
+    /// <summary>
+    /// Plan 2170: the pod on the ground with a hatch on its +X side (way out +X, in the part frame), a frame part whose 1 m box is centred <paramref name="frameX"/> metres out along the body's
+    /// +X (1.0 puts it over the hatch, -1.0 on the far side), the crew member sent outside.
+    /// </summary>
+    private static (string? Answer, bool StillAboard, bool Toasted, string? Blocker) TryGoOutWithFrame(double frameX)
+    {
+        var catalogue = PartCatalogue.FromText(TestCraftHelper.TestPartsText + PodPart + RadialPart);
+        var densities = CraftResourceBuilder.DensityMap(ResourceDefinitionConfig.ParseAll(TestCraftHelper.TestResourcesText));
+        var dir = Path.Combine(TestTemp.Root, "periapsis-airlock-" + System.Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var craftPath = Path.Combine(dir, "pod.craft");
+        File.WriteAllText(craftPath, TwoPartCraftText);
+        var session = DemoFreePlaySession.Create(
+            bodyId: 2, altitudeAboveSurface: DemoFreePlaySession.DefaultAltitudeMetres, bodiesConfigText: BodyText, spawnOnPad: false, elevationSampler: null,
+            externalCraftPath: craftPath, externalPartCatalogue: catalogue, externalResourceDensities: densities, physicsConfig: DemoFreePlayRotationTests.MinimalPhysics());
+        // The frame's box: centred along the assembly axis that is the body's +X, one metre on a side.
+        var assemblyAxis = new[] { Vec3.UnitX, Vec3.UnitY, Vec3.UnitZ, -Vec3.UnitX, -Vec3.UnitY, -Vec3.UnitZ }
+            .First(v => Vec3.Dot(Periapsis.Sim.Craft.CraftAssembly.AssemblyToBodyPosition(v), Vec3.UnitX) > 0.99);
+        var faces = Enumerable.Repeat(new DragCubeFace(1.0, 0.8, 0.5), 6).ToList();
+        var frame = new DragCube("Default", faces, new Periapsis.Data.Geometry.Vec3d(assemblyAxis.X * frameX, assemblyAxis.Y * frameX, assemblyAxis.Z * frameX), new Periapsis.Data.Geometry.Vec3d(1, 1, 1));
+        var extents = new Dictionary<string, DragCube> { ["test.radial"] = frame, ["test_radial"] = frame };
+        var position = new Vec3(Radius + 1.5, 0, 0);
+        session.SetPrimaryPhysics(new Periapsis.Sim.Physics.PhysicsState(2, position, BodyFixedFrame.SurfaceVelocity(position, 21600.0),
+            session.UniversalTime, session.PrimaryInventory?.TotalMassKg ?? 800));
+        session.SetPrimaryAttitude(Quat.FromAxisAngle(Vec3.UnitY, System.Math.PI / 2));
+        for (var i = 0; i < 150; i++)
+            session.Step(0.02);
+        // The boxes are given after the craft has settled, so they do not change how it lies (a box under it would turn the hatch down into the ground).
+        typeof(DemoFreePlaySession).GetField("_partExtentsByPartName", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(session, extents);
+        session.AirlocksByPartName = new Dictionary<string, PartAirlock> { ["test_pod"] = Hatch(1.0) };
+        var podId = session.World.Vessels[0].AssemblyParts!.Single(p => p.PartName.Replace('.', '_') == "test_pod").PartInstanceId;
+        var blocker = session.HatchBlocker(0, podId);
+        var name = session.PrimaryCrew.Values.Single().Single();
+        var answer = session.GoEva(name);
+        var aboard = session.PrimaryKind == VesselKind.Craft && session.PrimaryCrew.Values.Any(n => n.Contains(name));
+        return (answer, aboard, session.Messages.NewestFirst().Any(m => m.Title == "Hatch obstructed"), blocker);
+    }
+
+    [Fact]
+    public void A_part_over_the_hatch_keeps_the_person_inside_and_a_part_on_the_far_side_does_not()
+    {
+        // Plan 2170: the exit point was slid out past any part in the way, so a frame over the hatch never read as blocking; the person walked out through it.
+        var blocked = TryGoOutWithFrame(1.0);
+        Assert.NotNull(blocked.Blocker);
+        Assert.Equal(ActionText.HatchObstructed, blocked.Answer);
+        Assert.True(blocked.StillAboard);
+        Assert.True(blocked.Toasted);
+
+        var clear = TryGoOutWithFrame(-1.0);
+        Assert.Null(clear.Blocker);
+        Assert.Null(clear.Answer);
+        Assert.False(clear.StillAboard);
+    }
+
     private static PartAirlock Hatch(double x) => new("test_pod", "airlock", new LadderVector(x, 0, 0.3), new LadderVector(System.Math.Sign(x), 0, 0));
 
     private static Vec3 Flat(Vec3 v)

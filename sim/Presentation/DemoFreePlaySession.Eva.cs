@@ -589,7 +589,9 @@ public sealed partial class DemoFreePlaySession
         }
 
         // Plan 1488: as in the original, a hatch that is blocked (against the ground, or by the craft's own parts) lets nobody out: they stay inside and are told.
-        if (EvaExitBlocked(body, phys.UniversalTime, position, ladderStart is null && airlockExit is not null, phys.Position, exitBoxes))
+        // Plan 2170: the parts are asked at the hatch itself, on every path (hatch exit, ladder start): the exit point above has already been slid out past any part in the way.
+        if (HatchBlockerAt(entry, s.Key, attitude, exitBoxes) is not null
+            || EvaExitBlocked(body, phys.UniversalTime, position, ladderStart is null && airlockExit is not null, phys.Position, exitBoxes))
         {
             PostMessage(MessageCategory.Crew, MessageSeverity.Warning, Txt.Get("#PERI_eva_hatch_title"), Txt.Get("#PERI_eva_hatch_text", crewName), toast: true);
             return ActionText.HatchObstructed;

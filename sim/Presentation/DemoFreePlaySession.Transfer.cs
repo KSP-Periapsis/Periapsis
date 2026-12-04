@@ -66,10 +66,25 @@ public sealed partial class DemoFreePlaySession
     /// <summary><see cref="HatchBlocker(int, string)"/> against given part boxes.</summary>
     public string? HatchBlocker(int vesselIndex, string partId, IReadOnlyList<PartBox> boxes)
     {
-        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count || HatchPoint(World.Vessels[vesselIndex], partId, Quat.Identity, Vec3.Zero) is not { } hatch)
+        if (vesselIndex < 0 || vesselIndex >= World.Vessels.Count)
             return null;
-        return CrewTransfer.HatchBlocker(hatch.Position + hatch.Outward * (EvaMotion.RadiusMetres + AirlockClearanceMetres), boxes, partId);
+        return HatchBlockerAt(World.Vessels[vesselIndex], partId, Quat.Identity, boxes);
     }
+
+    /// <summary>
+    /// Plan 2170: the part whose box holds the point just outside the hatch of <paramref name="partId"/> (where a person's sphere would stand against the hull), or null. The hatch is carried by
+    /// <paramref name="attitude"/> and <paramref name="boxes"/> are centre-relative at that attitude. Both Go EVA and the crew transfer ask this: the point is the hatch's own, never the place
+    /// <see cref="AirlockExit"/> slides a person out to past the parts in the way (that slide is what hid a blocked hatch from the plan 1488 rule).
+    /// </summary>
+    private string? HatchBlockerAt(WorldVessel entry, string partId, Quat attitude, IReadOnlyList<PartBox> boxes)
+    {
+        if (HatchPoint(entry, partId, attitude, Vec3.Zero) is not { } hatch)
+            return null;
+        return CrewTransfer.HatchBlocker(hatch.Position + hatch.Outward * (EvaMotion.RadiusMetres + AirlockClearanceMetres), boxes, partId, HatchProbeMarginMetres);
+    }
+
+    /// <summary>Plan 2170: how far past a part's box the probe outside a hatch still counts as inside it, metres (the box is a drag-cube extent, a coarse stand-in for the colliders).</summary>
+    public const double HatchProbeMarginMetres = 0.0;
 
     /// <summary>Why <paramref name="crewName"/> cannot move to <paramref name="destinationPartId"/> now, or null (<see cref="CrewTransfer.Refusal"/> with this session's capacities and hatches).</summary>
     public string? CrewTransferRefusal(int vesselIndex, string crewName, string destinationPartId)
