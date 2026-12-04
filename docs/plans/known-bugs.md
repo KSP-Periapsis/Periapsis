@@ -28,15 +28,6 @@ two-part craft, `sim.stepcore` 21, the HUD readouts 13), modded 300 KiB (the mod
 `ext.host.save-state` 10 with spikes of 1 MiB). Whether the owner's orange is these pauses was not confirmed (the harness frame never reaches 20 ms without a synthetic load); a bounded
 carry in `PhysicsClock` past the 3-tick cap would absorb a single pause but changes the owner's stretch-then-drop design of 2026-11-04.
 
-### Aeris 4A spawned on the runway with all mods: its wheels fall through the runway (owner, 2026-11-29) - [owner report, stock does not]
-
-On the mod branch build with plans 2096, 2098 and 2099 (built 2026-11-29, native host on, all mods), launching the stock `Aeris 4A` on the runway left its wheels
-falling through the runway surface. Without mods on main (71f06d12, 2026-12-04) it does not: gear gap -0.003 m after the settle, wheel load 188,888 N against
-weight 189,878 N, a roll of 2,840 m with the wheels in contact (`-harness wheels`/`contacts -site runway`). Not re-checked with the full mod set. Suspects: the wheel colliders come from
-`NativeModuleProvider.ColliderWheelOf` (the first `WheelPartData.BuildByPartName` triggers the native host's loaded loader), and plans 2098/2099 changed when the
-native host's start runs (over frames), so the wheel data may be read before it is ready; or the 2096 change to `FlightControls` (unlikely: it touches torque, not contact).
-(This entry was written on a notes branch that never reached main; restored 2026-12-03.)
-
 ### `RoverSuspension341Tests.Report_rover_contacts` (moon -30,100) fails now and then in the full suite - [seen once, passes alone]
 
 The full suite of 2026-12-03 (the batch of plans 2151 to 2161, which touch no rover, wheel or terrain code) failed it once: "all four wheels touch 85.0% of the time
