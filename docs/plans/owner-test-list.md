@@ -4,7 +4,9 @@ Things the owner checks in the game by hand, because a test or a harness run can
 what to do and what to expect. Tick an item when it is checked; delete it once it is confirmed (or move a failure to
 `known-bugs.md` with what you saw). Newest batch first.
 
-## Batch of 2026-12-03 evening: log clean-up and your reports (plans 2162 to 2168)
+## Batch of 2026-12-03 evening: log clean-up and your reports (plans 2162 to 2169)
+
+Built in your checkout on 2026-12-04 (836a250d).
 
 Full mod set unless an item says otherwise.
 
@@ -15,7 +17,8 @@ Full mod set unless an item says otherwise.
 - [ ] **Kerbal Changelog remembers its settings** after a quit and restart. Plan 2163.
 - [ ] **FuelTanksPlus tanks** offer their fuel-switch setups in the editor (a patch that was skipped now applies). Plan 2164.
 - [ ] **NFLV and SCANsat category icons** are visible in the editor (they were dark on the dark button). The kit's own Containers,
-  Life Support, Rovers and Lights icons are brighter too. Plan 2165. Category membership: still yours to check once parts are unlocked.
+  Life Support, Rovers and Lights icons are brighter too. Plan 2165. Still yours to check once parts are unlocked: each filter lists the
+  right parts (NFLV: 76 parts with everything unlocked). The buttons themselves are confirmed (plan 2158).
 - [ ] **Backpack flag patch** stays on the pack while the person walks, runs, climbs and flies the jetpack. It still shows the
   model's own picture, not your agency flag (known bug). Plan 2166.
 - [ ] **Person's menu on EVA.** Board and Grab ladder are gone (B and F keys only; there is no on-screen ladder prompt yet), Take data
@@ -33,12 +36,8 @@ Full mod set unless an item says otherwise.
 ## Batch of 2026-12-03: mod support gaps (plans 2151 to 2161) and the updater
 
 Play with the full mod set (the modded install, native host on) unless an item says otherwise. Confirmed 2026-12-03: no TweakScale or
-Kopernicus windows, no KSPBurst error, no ShadowMan line, EVA Items lists the KIS items.
-
-### Editor
-- [ ] **Community Category Kit filters.** In the part list, new icon buttons sit between the categories and Subassemblies (Containers,
-  Kerbal Attachment System, EVA Items, NFLV, SCANsat with this mod set). Hover shows the name; a click lists that filter's parts
-  (NFLV: 76 parts). In the original these sit inside "Filter by function"; here they are flat buttons. Plan 2158.
+Kopernicus windows, no KSPBurst error, no ShadowMan line, the Community Category Kit filter buttons are there and EVA Items lists the
+KIS items (the dark icons and the filters' part lists are in the batch above).
 
 ### Flight
 - [ ] **Near Future blanket arm** (`nfs-panel-deploying-blanket-arm-1`, stowed) on a craft on the pad: the craft is not destroyed and
