@@ -12,7 +12,10 @@ is in `known-bugs.md` and `backlog/modded-startup-log-clean.md`.
 
 ## Your machine and your feel
 
-- [ ] **FAR flies as before** (feel). Plan 2152.
+- [ ] **Mk1 pod re-entry with FAR, SAS off.** The pod with chute (and heat shield) turns bottom first and holds within a few degrees
+  instead of tumbling. A spinning craft got a torque that grew with its spin under FAR (its spin rate was handed over in the wrong
+  axes); in the test it now holds 1 to 23 degrees off the airflow and lands. Plan 2171.
+- [ ] **FAR flies as before** (feel), planes and rockets alike: plan 2171 changed what FAR reads of every craft's spin. Plan 2152.
 - [ ] **Kerbal Changelog remembers its settings** after a quit and restart. The harness writes mod settings to its own overlay, so it
   cannot show this; a normal game can. Plan 2163.
 - [ ] **Clouds up close (EVE).** Fly low over a spot with cloud cover: the detail texture shows and fades with distance. The harness

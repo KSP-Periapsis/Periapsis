@@ -2351,9 +2351,13 @@ public sealed partial class NativeModuleProvider : IExternalModuleProvider, IExt
                 }
                 ListenForStaging();
                 // A rigid craft: every part's body turns at the vessel's rate (an autopilot reads it from the root part's body).
+                // Plan 2171: a Rigidbody's angularVelocity is a world vector (a mod turns it with the part's world positions: the aerodynamics mod gives each part
+                // the air speed of its own spot, v + w x r), and the vessel-relative rate is in the vessel's axes, which the vessel's transform turns into the world.
+                // Handed over unturned, the part speeds were wrong by the craft's attitude, and a spinning craft got a torque that grew with its spin.
+                var worldRate = vessel.transform.TransformDirection(vessel.angularVelocity);
                 foreach (var part in vessel.parts)
                     if (part.rb != null)
-                        part.rb.angularVelocity = vessel.angularVelocity;
+                        part.rb.angularVelocity = worldRate;
                 // The orbital velocity and the local directions in the world's axes (an autopilot's orbit and surface references are built on them);
                 // plan 1686: a landed vessel moves with the ground (the body's turn about the inertial +Z, BodyFixedFrame.SurfaceVelocity). It was left
                 // zero, and the autopilot's references built on a zero velocity were NaN on the pad (its attitude controller threw every step).
