@@ -28,10 +28,11 @@ two-part craft, `sim.stepcore` 21, the HUD readouts 13), modded 300 KiB (the mod
 `ext.host.save-state` 10 with spikes of 1 MiB). Whether the owner's orange is these pauses was not confirmed (the harness frame never reaches 20 ms without a synthetic load); a bounded
 carry in `PhysicsClock` past the 3-tick cap would absorb a single pause but changes the owner's stretch-then-drop design of 2026-11-04.
 
-### Aeris 4A spawned on the runway: its wheels fall through the runway (owner, 2026-11-29) - [owner report]
+### Aeris 4A spawned on the runway with all mods: its wheels fall through the runway (owner, 2026-11-29) - [owner report, stock does not]
 
 On the mod branch build with plans 2096, 2098 and 2099 (built 2026-11-29, native host on, all mods), launching the stock `Aeris 4A` on the runway left its wheels
-falling through the runway surface. Not diagnosed; not re-checked since the mod branch was merged into main (2026-12-03). Suspects: the wheel colliders come from
+falling through the runway surface. Without mods on main (71f06d12, 2026-12-04) it does not: gear gap -0.003 m after the settle, wheel load 188,888 N against
+weight 189,878 N, a roll of 2,840 m with the wheels in contact (`-harness wheels`/`contacts -site runway`). Not re-checked with the full mod set. Suspects: the wheel colliders come from
 `NativeModuleProvider.ColliderWheelOf` (the first `WheelPartData.BuildByPartName` triggers the native host's loaded loader), and plans 2098/2099 changed when the
 native host's start runs (over frames), so the wheel data may be read before it is ready; or the 2096 change to `FlightControls` (unlikely: it touches torque, not contact).
 (This entry was written on a notes branch that never reached main; restored 2026-12-03.)
@@ -197,3 +198,16 @@ Plan 2166 made the patch (`model01/jetpack01/kbEVA_flagDecals`) follow the pack'
 ### `-harness eva -eva-script controls`: `jetpackStartsOff` and `jump` fail on main (found by plan 2167) - [not diagnosed]
 
 Both steps fail the same way on `origin/main` at 76995357 and with plan 2167; not looked into.
+
+### `-harness eva` ground and ladder scripts: `walk`, `flagDialog` and `board` fail on main (found 2026-12-04) - [not diagnosed]
+
+On 71f06d12, stock install: `-eva-script ground -site pad` fails `walk` (the person's drawn facing is 64.2 degrees off the walk direction, limit 10) and
+`flagDialog` (the flag dialog does not open); `-eva-script ladder -craft "Kerbal 1.craft"` fails `board`. The pack-flag step passes in the same runs. Whether
+the game or the harness steps are wrong is not known.
+
+### B9PartSwitch: 32 initialization errors on Near Future launch vehicle parts in the editor, with B9's warning dialog (found 2026-12-04) - [not diagnosed]
+
+With the full mod set, opening the editor logs 32 `Initialization errors on ModuleB9PartSwitch` warnings on NFLV parts (`nflv-cluster-mount-upper-75-1`,
+`nflv-cluster-mount-lower-75-2`, ...: "No attach nodes matching 'Node_1' found"), and B9PartSwitch shows its "Serious Warning" dialog listing them. Not in
+the space centre or flight logs. Either the parts' attach nodes reach B9 under other names than the original gives them, or the patches that add the nodes
+did not apply.
